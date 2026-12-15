@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — regions without a readable word are dropped
+
+- Owner's report (second book, *Winterführer durch das Riesen- und Isergebirge*, phone photos): blank pages with
+  specks, a crease or paper texture became "text pages" - Tesseract reads the speckle as `Se Sa EEE`, `FE HP LE era`
+  (the pink inside cover: 672 regions, 214 of them into translation units). Stage 4 (`mark_noise`) now also excludes a
+  region with not one *readable word* (`readable.py`; `exclude_reason: unreadable`): a known German word
+  (`ocrfix.Lexicon`) read with confidence >= 60, a known word of 6+ letters not in capitals, a token of 5+ letters read
+  with >= 75, or a mixed-case token of 7+ letters read with >= 45 (names in a dot-leader table of contents). A single
+  dictionary word is not enough: 27 speckle regions held one by chance (`LAGE`, `IDEE`, `Nase`), all read below 60. A
+  page left with no readable region gets `no_readable_text: true` in `document.json` and a log line ("treated as
+  blank"). Illustrations are not text regions and are never touched. `exclude_reason` is now copied into
+  `document.json` blocks.
+- Regions whose lines have no word confidences (old stage files) are not judged; without the dictionaries only the two
+  confidence rules apply.
+- Winterführer, 34 pages: the speckle regions of the cover (214) and of the title page (39) dropped, 3 pages flagged
+  (cover, `Notizen`, and page V, whose text block stage 1 took for an illustration - a separate problem); on the
+  text pages only dot leaders, a rule read as `EEE TEE` and a smudge went (6 regions), no real text.
+
 ## Unreleased — captions keep their distance from the text below
 
 - Owner's report, page 52: the last caption of the row of drawings (`59 POLICE. PIERŚCIEŃ TRZONU KOLUMNY`) nearly

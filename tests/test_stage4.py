@@ -93,3 +93,56 @@ def test_a_body_size_caption_is_a_body_paragraph_for_linking():
     p2 = {'page': 2, 'input_index': 1, 'regions': [small, big]}
     link_pages([p1, p2])
     assert p1['regions'][0].get('continues_to') == 'cap'
+
+
+# ---------------------------------------------------------------- regions without a readable word (Winterführer)
+class _Lex:
+    """A tiny stand-in for ocrfix.Lexicon."""
+    WORDS = {'lage', 'idee', 'nase', 'allgemeines', 'der', 'winter', 'schnee'}
+
+    def known(self, w):
+        return w.lower() in self.WORDS
+
+
+def _wreg(oid, words, y=100):
+    """A region from (text, conf) words on one line."""
+    text = ' '.join(t for t, _ in words)
+    ln = {'text': text, 'bbox': [200, y, 800, y + 14], 'glyph_height': 14,
+          'words': [{'text': t, 'conf': c, 'bbox': [0, 0, 1, 1]} for t, c in words]}
+    return {'type': 'paragraph', 'translation_status': 'translate', 'object_id': oid, 'text': text,
+            'bbox': [200, y, 800, y + 14], 'lines': [ln]}
+
+
+def test_regions_without_a_readable_word_are_excluded():
+    from stage4 import mark_noise
+    page = {'page': 1, 'regions': [
+        _wreg('noise', [('Se', 30), ('Sa', 20), ('EEE', 40), ('LAGE', 34), ('Nase', 32)]),   # chance words, low conf
+        _wreg('text', [('Der', 91), ('Winter', 88)], 200),
+        _wreg('head', [('A.', 40), ('Allgemeines', 8)], 300),        # a heading Tesseract scored low: long known word
+        _wreg('name', [('5.', 90), ('Krummhübel', 76)], 400),         # a name no dictionary holds, read clearly
+        _wreg('toc', [('Fuchsbergbaude', 64), ('.', 70)], 450),       # a name in a dot-leader table of contents
+        _reg('old', ['Bei der im Jahre 1900'])]}                      # no word confidences: not judged
+    page['regions'][-1]['bbox'][1] = 500
+    mark_noise(page, lex=_Lex())
+    st = {r['object_id']: (r['translation_status'], r.get('exclude_reason')) for r in page['regions']}
+    assert st['noise'] == ('exclude', 'unreadable')
+    assert st['text'][0] == st['head'][0] == st['name'][0] == st['toc'][0] == st['old'][0] == 'translate'
+    assert not page.get('no_readable_text')
+
+
+def test_a_page_of_speckle_is_blank():
+    from stage4 import mark_noise
+    page = {'page': 3, 'regions': [_wreg('a', [('FE', 22), ('HP', 30), ('LE', 25), ('era', 40)]),
+                                   _wreg('b', [('DENN', 27), ('Eee', 20)], 200),
+                                   {'type': 'illustration', 'object_id': 'fig', 'bbox': [0, 0, 50, 50]}]}
+    mark_noise(page, lex=_Lex())
+    assert all(r['translation_status'] == 'exclude' for r in page['regions'][:2])
+    assert 'translation_status' not in page['regions'][2]                # illustrations are not touched
+    assert page['no_readable_text']
+
+
+def test_without_dictionaries_only_clear_long_words_count():
+    import readable as RD
+    assert RD.unreadable(_wreg('x', [('LAGE', 90), ('ab', 95)]), None)         # short: needs the dictionary
+    assert not RD.unreadable(_wreg('y', [('Krummhübel', 80)]), None)
+    assert RD.unreadable(_wreg('z', [('STREBEN', 21), ('KRAGEN', 50)]), None)  # capitals from speckle

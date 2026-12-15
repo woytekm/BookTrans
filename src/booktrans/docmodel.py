@@ -147,6 +147,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         b = {'block_id': rid(r['object_id']), 'kind': 'text', 'role': r['type'], 'bbox': r['bbox'],
              'text': r['text'], 'line_count': r['line_count'],
              'translation_status': r.get('translation_status'),
+             **({'exclude_reason': r['exclude_reason']} if r.get('exclude_reason') else {}),
              'content_context': r.get('content_context'),
              'typography': _typography(r, L, R, page_align)}
         if r['object_id'] in unit_of:
@@ -205,6 +206,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
             'default_alignment': page_align,
         },
         'blocks': blocks,
+        **({'no_readable_text': True} if page.get('no_readable_text') else {}),
     }
 
 

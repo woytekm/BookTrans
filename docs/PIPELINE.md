@@ -53,7 +53,10 @@ This document distinguishes the intended pipeline from the currently implemented
     also repairs stage 2 region errors before linking (found on page 62 of the first real book): *noise regions*
     (fewer than 3 letters once stray marks are removed: `|`, `N`, a page or figure number; or a "paragraph" narrower
     than a quarter of the page's widest) get `translation_status: exclude`, `exclude_reason: noise` (no unit, nothing
-    translated); *stray-mark lines* (`junk_line`: narrower than 12 % of the region, at most 2 letters or digits, e.g.
+    translated); *unreadable regions* - not one readable word (`readable.py`: a known word read with confidence >= 60,
+    a known word of 6+ letters not in capitals, 5+ letters read with >= 75, or a mixed-case token of 7+ letters read
+    with >= 45) - get `exclude_reason: unreadable`, and a page left without a readable region `no_readable_text`
+    (speckle of a blank page read as `Se Sa EEE`; since 2026-12-15); *stray-mark lines* (`junk_line`: narrower than 12 % of the region, at most 2 letters or digits, e.g.
     `)`, `Ef`, `5` from margin marks) are left out of the unit text (`unit_lines`; `pageindex.replay` skips the same
     lines, so word marks stay exact); *paragraphs split on a page* are joined: consecutive body paragraphs of one
     column are linked when the first does not end a sentence and either the second starts with a small letter or the
