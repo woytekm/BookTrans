@@ -1,9 +1,11 @@
 """Dialogs of the main window: new project, environment check, pipeline command, clear project data."""
+import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import envcheck
+import version
 from gui_widgets import MUTED, STATUS_COLORS, copy_to_clipboard, human_bytes, mono_font, run_async
 from project import DEFAULT_PARAMS, LAYOUTS, OCRFIX_MODES, Project, ProjectError, tiffs_in, valid_name
 
@@ -263,6 +265,42 @@ class CommandDialog(tk.Toplevel):
                                      'Files in %s are not touched.' % (b, self.project.review_dir))
         else:
             self.warn.configure(text='')
+
+
+class AboutDialog(tk.Toplevel):
+    """Help > About BookTrans (on macOS: BookTrans > About BookTrans): the version, the commit and the toolkit."""
+
+    def __init__(self, master, icon=None):
+        super().__init__(master)
+        self.title('About BookTrans')
+        self.resizable(False, False)
+        self.transient(master)
+        f = ttk.Frame(self, padding=(28, 22, 28, 16))
+        f.pack(fill='both', expand=True)
+        if icon is not None:
+            try:
+                self._icon = icon.subsample(max(1, icon.width() // 96))   # about 96 px whatever the PNG's size
+                ttk.Label(f, image=self._icon).pack(pady=(0, 10))
+            except tk.TclError:
+                pass
+        ttk.Label(f, text='BookTrans', font=('TkDefaultFont', 20, 'bold')).pack()
+        ttk.Label(f, text='Version %s' % version.__version__, font=('TkDefaultFont', 13)).pack(pady=(2, 0))
+        commit = version.git_commit()
+        self.details = '\n'.join(filter(None, [
+            version.version_string(),
+            'Python %s, Tk %s' % (sys.version.split()[0], tk.TkVersion),
+            version.REPO_URL]))
+        ttk.Label(f, text='commit %s' % commit if commit else 'not run from a git clone', foreground=MUTED).pack()
+        ttk.Label(f, text='Polish editions of old German books from scans:\nlayout, OCR, translation and page rendering.',
+                  justify='center').pack(pady=(12, 6))
+        ttk.Label(f, text='Python %s · Tk %s' % (sys.version.split()[0], tk.TkVersion), foreground=MUTED).pack()
+        ttk.Label(f, text=version.REPO_URL, foreground=MUTED).pack(pady=(0, 12))
+        bar = ttk.Frame(f)
+        bar.pack(fill='x')
+        ttk.Button(bar, text='Close', command=self.destroy).pack(side='right')
+        ttk.Button(bar, text='Copy version info', command=lambda: copy_to_clipboard(self, self.details)).pack(side='right', padx=8)
+        self.bind('<Escape>', lambda _e: self.destroy())
+        self.bind('<Return>', lambda _e: self.destroy())
 
 
 class ClearDataDialog(tk.Toplevel):

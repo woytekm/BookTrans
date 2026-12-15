@@ -181,6 +181,7 @@ def expand_inputs(paths):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('inputs', nargs='+', type=Path, help='TIFF files and/or folders of TIFFs; several = one book (in name order for a folder, as given for files)')
+    ap.add_argument('--version', action='version', version=__import__('version').version_string())
     ap.add_argument('--name', help='book folder name (default: the folder name, or first-last TIFF name)')
     ap.add_argument('--separate', action='store_true', help='several inputs: one result folder per TIFF instead of one book')
     ap.add_argument('--resume', action='store_true', help='book mode: skip spreads whose stages 1-3 are already in the output folder')

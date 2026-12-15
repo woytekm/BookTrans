@@ -115,6 +115,12 @@ python gui.py --demo /tmp/demo
 5. Treat automatic classifications as hypotheses with reasons/confidence where possible. Human correction will be supported rather than pursuing brittle 100% automation.
 6. Keep intermediate representations serializable and versioned.
 
+## Versions
+
+BookTrans versions are `0.<pull request number>` (0.50, 0.51, … 0.123): every pull request sets `__version__` in
+`src/booktrans/version.py` to `0.<its number>` and heads its `CHANGELOG.md` entry `## 0.<number> — …`; a test checks
+the two agree. `python src/booktrans/booktrans.py --version` prints it, and the GUI shows it in Help > About BookTrans.
+
 ## Project documentation
 
 Start with `docs/HANDOFF.md` (what works, how to run it, repository map, open issues, roadmap). Then:

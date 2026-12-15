@@ -1,0 +1,48 @@
+"""The BookTrans version.
+
+Versions are ``0.N``, where N is the number of the GitHub pull request that produced them: every pull request sets
+``__version__`` to ``0.<its number>`` and opens its CHANGELOG entry with ``## 0.<number> — …``.  Numbers only grow
+(0.50, 0.51, … 0.123), and they can skip, as closed pull requests and issues use numbers too.  Compare versions by the
+number after the dot (``version_tuple``), not as decimals: 0.123 is later than 0.50.
+
+``python version.py`` (or ``python booktrans.py --version``) prints the version; run from a git clone it adds the
+commit, and ``+changes`` when the working tree has uncommitted edits.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+__version__ = '0.50'
+
+REPO_URL = 'https://github.com/woytekm/booktrans'
+HERE = Path(__file__).resolve().parent
+
+
+def version_tuple(v=__version__):
+    """'0.123' -> (0, 123)."""
+    return tuple(int(p) for p in v.split('.'))
+
+
+def git_commit():
+    """Short commit of the checkout this file is in, with '+changes' for uncommitted edits; None outside a git clone."""
+    try:
+        sha = subprocess.run(['git', '-C', str(HERE), 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True,
+                             timeout=3)
+        if sha.returncode != 0:
+            return None
+        dirty = subprocess.run(['git', '-C', str(HERE), 'status', '--porcelain', '--untracked-files=no'],
+                               capture_output=True, text=True, timeout=3)
+        return sha.stdout.strip() + ('+changes' if dirty.returncode == 0 and dirty.stdout.strip() else '')
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def version_string(with_commit=True):
+    """'BookTrans 0.50 (commit c2f90bc)'."""
+    c = git_commit() if with_commit else None
+    return 'BookTrans %s%s' % (__version__, ' (commit %s)' % c if c else '')
+
+
+if __name__ == '__main__':
+    print(version_string())
+    sys.exit(0)
