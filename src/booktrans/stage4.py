@@ -32,6 +32,7 @@ import json
 import re
 
 import log
+import readable as RD
 from pathlib import Path
 
 CONJ = {'und', 'oder', 'bzw', 'bzw.', 'sowie', 'noch'}
@@ -100,11 +101,15 @@ def clean_text(r):
     return ' '.join(ln['text'] for ln in unit_lines(r)) if r.get('lines') else r.get('text', '')
 
 
-def mark_noise(page):
+def mark_noise(page, lex=None):
     """Regions that are scan noise, not text: fewer than 3 letters once stray marks are removed (``|``, ``N``, a
     figure or page number), or a "paragraph" narrower than a quarter of the page's widest paragraph (a strip at the
     page edge).  They get ``translation_status: exclude`` (``exclude_reason: noise``): no unit, nothing to translate;
-    the renderer keeps their pixels inside the text column and drops them outside."""
+    the renderer keeps their pixels inside the text column and drops them outside.
+
+    Then regions with not one readable word (``readable.unreadable``: dirt, paper texture, a blank page's speckle read
+    as ``Se Sa EEE``) get ``exclude_reason: unreadable``.  A page whose text regions are all excluded is blank or
+    unreadable (``page['no_readable_text']``).  Illustrations are not text regions and are never touched."""
     paras = [r for r in page['regions'] if r.get('type') == 'paragraph' and r.get('translation_status') == 'translate']
     widest = max((region_width(r) for r in paras), default=0)
     for r in page['regions']:
@@ -115,6 +120,23 @@ def mark_noise(page):
         if letters < 3 or narrow:
             r['translation_status'] = 'exclude'
             r['exclude_reason'] = 'noise'
+    where = ('scan %s page %s' % (page['input_index'], page.get('page'))) if page.get('input_index') else \
+        'page %s' % page.get('page')
+    texts = [r for r in page['regions'] if r.get('lines')]
+    judged = [r for r in texts if r.get('translation_status') == 'translate' and RD.judgeable(r)]
+    if judged:
+        lex = lex if lex is not None else RD.lexicon()
+        dropped = 0
+        for r in judged:
+            if RD.unreadable(r, lex):
+                r['translation_status'] = 'exclude'
+                r['exclude_reason'] = 'unreadable'
+                dropped += 1
+        if dropped:
+            log.info('stage4', '%s: %d region(s) without a readable word excluded' % (where, dropped))
+    if texts and not any(r.get('translation_status') == 'translate' for r in texts):
+        page['no_readable_text'] = True
+        log.info('stage4', '%s: no readable text, treated as blank' % where)
     return page
 
 
