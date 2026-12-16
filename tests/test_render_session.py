@@ -110,3 +110,19 @@ def test_heading_sizes_are_validated_and_used(demo):
     assert head and abs(head[0]['size'] - 3.0 * plan['pages'][0]['body']['size_px']) < 0.05
     i = demo.render_command().index('--heading-sizes')
     assert demo.render_command()[i + 1] == '3,2,1.5,1.2'
+
+
+def test_the_selection_shows_where_its_translation_landed(demo):
+    s = RS.RenderSession(demo).load()
+    s.relayout()
+    bid = s.block_at(0, 300, 250)
+    boxes = s.landed_boxes(0, bid)
+    assert boxes and all(b[2] > b[0] and b[3] > b[1] for b in boxes)
+    assert s.landed_note(0, bid).startswith('Drawn')
+    # pushed down by a long text before it: the note says how far
+    p1, p2 = s.block(0, 's1-p1'), s.block(0, 's1-p2')
+    s.set_text(p1['unit_id'], s.text_of(p1['unit_id'])[1] + ' ' + s.text_of(p1['unit_id'])[1])
+    s.relayout()
+    note = s.landed_note(0, 's1-p2')
+    assert 'lower' in note or note.startswith('Not drawn'), note
+    assert s.landed_boxes(0, 's1-fig1') == []

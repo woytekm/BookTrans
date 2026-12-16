@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.58 — render window: the selection shows where its translation landed
+
+Owner's report: "4. Gefahren des Wintersports" seemed not rendered - it was, four lines lower (the text above it grew),
+but the selection outlined the block's place in the original, where other text now stands.
+
+- Rebuilt page: the selected block's translation is outlined where its lines are drawn (solid; one frame per run of
+  lines in a column); its place in the original is a faint dashed frame. The original page keeps the solid frame.
+- Block tab, body text: "Drawn N line(s) lower / higher than in the original", "Drawn at its place in the original" or
+  "Not drawn on this page (the text before it pushed it on)".
+- `RenderSession.landed_boxes`, `landed_note`.
+- Tests: 1 new.
+
 ## 0.57 — render window: translate a unit that has no translation
 
 Owner's report: an illustration turned into text read well, but the Block tab's *Machine translation* button was
