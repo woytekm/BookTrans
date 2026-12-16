@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = '0.58'
+__version__ = '0.59'
 
 REPO_URL = 'https://github.com/woytekm/booktrans'
 HERE = Path(__file__).resolve().parent

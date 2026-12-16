@@ -28,6 +28,7 @@ from marks import find_marks
 from captions import clip_mask
 
 from imgutil import paper_color
+from reading_order import same_line_order
 
 SCHEMA = '1.1'          # 1.1: lines may carry 'words' (text, bbox, conf) from stage 2
 JUSTIFY_TOL = 6        # px: a line ends "on the edge" if within this of the column edge
@@ -176,6 +177,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
                        'role': m['role'], 'bbox': m['bbox'], 'crop_bbox': m['bbox'], 'file': 'figures/' + fn})
         log.debug('docmodel', 'found %s at %s' % (m['role'], m['bbox']))
     blocks.sort(key=lambda b: (b['bbox'][1], b['bbox'][0]))
+    blocks = same_line_order(blocks)
     for i, b in enumerate(blocks, 1):
         b['reading_order'] = i
     # vertical gap to the nearest block above that shares the column (>= 50 % horizontal overlap)

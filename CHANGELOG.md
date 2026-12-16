@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.59 — reading order: regions starting on the same line are read left to right
+
+Owner's report: on the Winterführer's page 3 the text "Die Ausübung des Wintersports …" came before its heading
+"4. Gefahren des Wintersports.". Stage 2 orders regions by top, then left edge; the region to the right of the run-in
+heading wraps to the left margin on its second line, so its box starts further left (52 against 62) and it was
+ordered first - unit, translation and body flow followed that order.
+
+- `reading_order.same_line_order`: two neighbouring regions whose first lines share a text line (tops within half a
+  line height), the first one wholly to the right of the other's first line, are swapped. Applied to each page's
+  regions in stage 4 (before linking and building the units) and to the blocks in docmodel (`reading_order`).
+- Takes effect with the next pipeline run (`--resume` is enough: stage 4 and later run again). Units are renumbered
+  as on every run; human edits and decisions follow their text, the translation of the swapped units (and of
+  neighbours whose context changed) is redone by the next translation run.
+- Winterführer: page 3 is fixed; other pages with regions on one line (cover scraps, the contents pages, short
+  fragments) are now read left to right as well.
+- Tests: 2 new (`test_reading_order.py`).
+
 ## 0.58 — render window: the selection shows where its translation landed
 
 Owner's report: "4. Gefahren des Wintersports" seemed not rendered - it was, four lines lower (the text above it grew),

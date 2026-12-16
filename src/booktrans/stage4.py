@@ -33,6 +33,7 @@ import re
 
 import log
 import readable as RD
+from reading_order import same_line_order
 from pathlib import Path
 
 CONJ = {'und', 'oder', 'bzw', 'bzw.', 'sowie', 'noch'}
@@ -195,6 +196,7 @@ def link_pages(pages):
     stage 2 split, e.g. at a margin mark)."""
     prev = None
     for page in pages:
+        page['regions'] = same_line_order(page['regions'])   # a run-in heading before the text to its right
         mark_noise(page)
     gh = body_glyph(pages)
     for page in pages:

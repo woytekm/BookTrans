@@ -49,7 +49,7 @@ This document distinguishes the intended pipeline from the currently implemented
    mark in the margin) decide nothing: among the text lines they stay in the paragraph around them (`stray_mark`), apart
    from it (a page number below) they are a region of their own (`isolated_mark`). Before 2026-11-18 such a mark between
    two lines counted as an indented first line and cut the paragraph (page 62: "... im Jahre 1900 | erfolgten ...").
-8a. Stage 4: link paragraphs across page/spread breaks, dehyphenate, build translation units. Since 2026-11-18 it
+8a. Stage 4: link paragraphs across page/spread breaks, dehyphenate, build translation units. Regions whose first lines share a text line are read left to right first (`reading_order.py`, since 0.59: a run-in heading before the text that goes on to its right and wraps below it). Since 2026-11-18 it
     also repairs stage 2 region errors before linking (found on page 62 of the first real book): *noise regions*
     (fewer than 3 letters once stray marks are removed: `|`, `N`, a page or figure number; or a "paragraph" narrower
     than a quarter of the page's widest) get `translation_status: exclude`, `exclude_reason: noise` (no unit, nothing
