@@ -550,10 +550,11 @@ class Project:
         return ' '.join(shlex.quote(str(c)) for c in self.ocrfix_command())
 
     # ------------------------------------------------------------ translation
-    def translate_command(self, pages=None, dry_run=False, force=False):
+    def translate_command(self, pages=None, dry_run=False, force=False, units=None):
         """``translate.py`` for this project: the book's document.json (translate.py itself takes the corrected copy
         beside it unless ``source`` is raw) -> ``translation/translations.json``.  ``pages``: e.g. '3-5' (a partial run
-        keeps the other units); ``force``: ignore cached answers.  Raises ProjectError when there is no document yet."""
+        keeps the other units); ``units``: only these unit ids (likewise); ``force``: ignore cached answers.  Raises
+        ProjectError when there is no document yet."""
         t = self.translation
         doc = self.book_dir() / 'document.json'
         if not doc.exists():
@@ -576,6 +577,8 @@ class Project:
             cmd += ['--figure-edits', str(self.figure_edits_file)]
         if pages and str(pages).strip():
             cmd += ['--pages', str(pages).replace(' ', '')]
+        if units:
+            cmd += ['--only'] + [str(u) for u in units]
         if force:
             cmd.append('--force')
         if dry_run:

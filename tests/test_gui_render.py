@@ -306,6 +306,14 @@ def test_illustration_is_removed_turned_into_text_and_restored(win, monkeypatch)
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert s.figure_text('s1-fig1') == ('paragraph', 'Ein Absatz,\nder als Bild galt.')
     assert w.fig_text.cget('text').startswith('Edit text') and w.fig_remove.cget('text') == 'Restore'
+    # no machine translation yet: the button sends it to the model
+    assert w.text_revert.cget('text') == 'Translate' and str(w.text_revert.cget('state')) == 'normal'
+    monkeypatch.setattr(s, 'translate_unit', lambda uid: s.trans_machine['units'].__setitem__(
+        uid, {'pl': 'Akapit, który uchodził za obraz.'}) or s._apply_text_edits())
+    w.revert_text()
+    pump(app, lambda: not w._translating and not w._busy and 'Laid out' in w.status_lbl.cget('text'))
+    assert w.block_text.get('1.0', 'end-1c') == 'Akapit, który uchodził za obraz.'
+    assert w.text_revert.cget('text') == 'Machine translation' and str(w.text_revert.cget('state')) == 'disabled'
     w.toggle_figure()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert s.block(0, 's1-fig1')['kind'] == 'figure'

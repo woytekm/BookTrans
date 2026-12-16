@@ -212,6 +212,7 @@ class RenderSession:
                 'adjustment': self.block_adjustment(bid),
                 'text': (self.trans['units'].get(uid) or {}).get('pl', '') if uid else '',
                 'edited': bool((self.trans['units'].get(uid) or {}).get('edited')) if uid else False,
+                'machine': self.has_machine(uid) if uid else False,
                 'lines_here': sum(1 for ln in pp.get('lines', []) if ln.get('block') == bid)}
 
     # ------------------------------------------------------------ human text corrections
@@ -238,6 +239,28 @@ class RenderSession:
             self._apply_text_edits()
             self.plan = None
         return TE.warnings(pl)
+
+    def has_machine(self, uid):
+        """True when the translation (translations.json) has a text for unit ``uid``."""
+        return bool(((self.trans_machine or {}).get('units', {}).get(uid) or {}).get('pl', '').strip())
+
+    def translate_unit(self, uid, timeout=None):
+        """Send one unit to the model the usual way (``translate.py --only``, the project's translation settings; the
+        other units are kept), then read the translation again.  Runs in a worker thread.  Raises ProjectError with the
+        end of translate.py's output when it fails."""
+        import subprocess
+        cmd = self.project.translate_command(units=[uid])
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        tail = '\n'.join((r.stdout + r.stderr).strip().splitlines()[-6:])
+        if r.returncode != 0:
+            raise ProjectError('translate.py failed (exit %d):\n%s' % (r.returncode, tail))
+        with self.lock:
+            self.trans_machine = json.loads(self.project.translations_file.read_text(encoding='utf-8'))
+            self._apply_text_edits()
+            self.plan = None
+        if not self.has_machine(uid):
+            raise ProjectError('the model gave no translation for %s:\n%s' % (uid, tail))
+        return self.trans['units'][uid]['pl']
 
     def revert_text(self, uid):
         _, _, machine, _ = self.text_of(uid)
