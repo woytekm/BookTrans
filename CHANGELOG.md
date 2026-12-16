@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.50 — About window and version numbers
+
+- BookTrans has a version: `0.<pull request number>`, starting with this pull request (#50). Every pull request
+  sets `__version__` in `src/booktrans/version.py` to `0.<its number>` and heads its CHANGELOG entry with it
+  (`tests/test_version.py` checks the two agree). Numbers only grow and may skip (closed PRs use numbers too); compare
+  them by the number after the dot: 0.123 is later than 0.50. Entries below this one are from before versions.
+- GUI: Help > About BookTrans (on macOS also BookTrans > About BookTrans) shows the version, the git commit (with
+  `+changes` for uncommitted edits), Python and Tk, the repository, and copies that for a bug report. The main
+  window's title shows the version.
+- `python booktrans.py --version` and `python version.py` print it.
+
 ## Unreleased — regions without a readable word are dropped
 
 - Owner's report (second book, *Winterführer durch das Riesen- und Isergebirge*, phone photos): blank pages with

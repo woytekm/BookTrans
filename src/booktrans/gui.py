@@ -32,12 +32,13 @@ except ImportError as e:
              'Check everything with:  python envcheck.py' % (e, sys.version_info[0], sys.version_info[1]))
 
 from gui_correction import CorrectionWindow          # noqa: E402
-from gui_dialogs import ClearDataDialog, CommandDialog, EnvWindow, NewProjectDialog, change_input_dir   # noqa: E402
+from gui_dialogs import AboutDialog, ClearDataDialog, CommandDialog, EnvWindow, NewProjectDialog, change_input_dir   # noqa: E402
 from gui_run import RunWindow, TranslateWindow                          # noqa: E402
 from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, apply_dark_theme, Legend, copy_to_clipboard,   # noqa: E402
                          human_bytes, reveal_in_file_manager, run_async)
 import ocr_decisions                                   # noqa: E402
 import unit_edits                                      # noqa: E402
+import version                                         # noqa: E402
 from pageindex import DocIndex                       # noqa: E402
 from project import Project, ProjectError, write_json   # noqa: E402
 
@@ -87,7 +88,7 @@ class MainWindow(tk.Tk):
         _mac_app_name()
         super().__init__()
         set_app_icon(self)
-        self.title('BookTrans')
+        self.title('BookTrans %s' % version.__version__)
         self.geometry('1280x780')
         self.minsize(960, 540)
         self.project = None
@@ -107,6 +108,7 @@ class MainWindow(tk.Tk):
         self.protocol('WM_DELETE_WINDOW', self.quit_app)
         if MAC:
             self.createcommand('tk::mac::Quit', self.quit_app)
+            self.createcommand('tk::mac::ShowAbout', self.show_about)     # BookTrans > About BookTrans
         self.show_welcome()
         if project_path:
             self.after(50, lambda: self.open_project(project_path))
@@ -149,6 +151,9 @@ class MainWindow(tk.Tk):
         g.add_command(label='OCR correction for the selected page', accelerator='Return', command=self.open_correction)
         g.add_command(label='Find in JSON', accelerator='%s+F' % MOD_LABEL, command=lambda: (self.find_entry.focus_set(), self.find_entry.selection_range(0, 'end')))
         self.page_menu = g
+        h = tk.Menu(m, tearoff=False, name='help')
+        m.add_cascade(label='Help', menu=h)
+        h.add_command(label='About BookTrans', command=self.show_about)
         self.bind_all('<%s-R>' % MOD, lambda _e: self.run_pipeline())
         self.bind_all('<%s-O>' % MOD, lambda _e: self.rerun_ocrfix())
         self.bind_all('<%s-T>' % MOD, lambda _e: self.run_translation())
@@ -601,6 +606,13 @@ class MainWindow(tk.Tk):
 
     def correction_closed(self, n):
         self.windows.pop(n, None)
+
+    def show_about(self):
+        w = getattr(self, '_about', None)                    # one About window; not in self.windows (page editors)
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        self._about = AboutDialog(self, getattr(self, '_app_icon', None))
 
     def check_env(self):
         EnvWindow(self, project=self.project)

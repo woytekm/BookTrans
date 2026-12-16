@@ -928,3 +928,20 @@ def test_spread_chooser_lists_scans_with_their_state(app):
     d.tree.selection_add('0009')
     d.ok()
     assert d.result == ['0009', '0010']
+
+
+def test_about_window(tmp_path):
+    import version
+    app = gui.MainWindow()
+    app.withdraw()
+    try:
+        app.show_about()
+        w = app._about
+        pump(app)
+        assert w.winfo_exists() and w.title() == 'About BookTrans'
+        assert version.__version__ in w.details and 'Python' in w.details
+        app.show_about()                     # a second call raises the same window
+        assert app._about is w
+        assert app.title() == 'BookTrans %s' % version.__version__
+    finally:
+        app.destroy()
