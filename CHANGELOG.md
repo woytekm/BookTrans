@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.54 — illustrations: remove, or turn into text
+
+Owner's report: on the Winterführer's text pages 2 and 3 stage 1 took text for drawings (line ends "ihre zu- / uns neue
+/ freuen. Bei", the page number and heading "A. Allgemeines.", two pieces at the foot of page 3); they were never read by
+the OCR and were pasted as German pixels. Owner's decision: no automatic OCR of drawings (many carry letters and
+labels) - a human decides per illustration in the render window.
+
+- Render window: a click selects an illustration too. Block tab, *Illustration:* **Remove**, **Turn into text…**
+  (*Edit text…* once it is text), **Restore**.
+- *Remove*: the drawing is not drawn (wiped on a scan background) and no obstacle: the lines that wrapped around it get
+  the full width; untranslatable scraps read inside it are dropped too. The missing words are typed into the paragraph in
+  OCR correction.
+- *Turn into text…*: a one-off OCR of the area (Tesseract, the project's language, upscaled) fills a dialog with the
+  scan, the role (heading / paragraph / caption) and the text, one line per line of the original. OK makes a text block
+  with its own unit `h-<block id>`, placed in the reading order after the text above it; translated like any other unit
+  (translate the page); until then its pixels are kept.
+- `figure_edits.py` (toolkit-free; `review/figure_edits.json`): decisions tied to the page and the drawing's box (stale
+  when stage 1 finds it elsewhere), applied by the render session, `render.py --figure-edits` and
+  `translate.py --figure-edits` (the project's commands pass the file). Page adjustments stay tied: a block made from
+  an illustration does not change the page's hash.
+- Winterführer: page 2's drawing removed, page 3's heading turned into text, the two pieces at its foot removed - the
+  lines run over where the drawings were, the heading is set in Polish. The one-off OCR read "A. Allgemeines," but not
+  the page number "— 3 —" (type it, or leave it out: it is then not printed).
+- Tests: 6 new (`test_figure_edits.py`, one in `test_gui_render.py`).
+
 ## 0.53 — body text: no overprinted lines, no holes; a page can end the text before a new chapter
 
 Owner's report: on the Winterführer's full-text pages the translation did not fit. Three layout bugs:

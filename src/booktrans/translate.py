@@ -702,6 +702,8 @@ def main():
     ap.add_argument('--harvest', type=Path, default=None,
                     help='instead of translating: ask the model, unit by unit, which names and terms the existing translation '
                          '(-o) used, and write the ones the glossary lacks to this JSON (glossary candidates, glossary_harvest.py)')
+    ap.add_argument('--figure-edits', type=Path, default=None,
+                    help='human decisions about illustrations (review/figure_edits.json): one turned into text is a unit to translate')
     ap.add_argument('--raw', action='store_true', help='use document.json even if document.corrected.json (OCR-corrected by ocrfix.py) exists next to it')
     a = ap.parse_args()
     if a.provider == 'anthropic':
@@ -727,6 +729,12 @@ def main():
         log.info('translate', 'using %s (OCR-corrected; --raw uses document.json)' % corrected)
         a.document = corrected
     doc = json.loads(a.document.read_text(encoding='utf-8'))
+    if a.figure_edits:
+        import figure_edits
+        r = figure_edits.apply(doc, figure_edits.load(a.figure_edits))
+        if r['text'] or r['stale']:
+            log.info('translate', 'illustrations turned into text by hand: %d%s' % (
+                len(r['text']), '; %d stale (not applied)' % len(r['stale']) if r['stale'] else ''))
     if a.pages:
         try:
             on = units_on_pages(doc, parse_pages(a.pages))

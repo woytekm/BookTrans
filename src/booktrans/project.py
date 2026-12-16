@@ -353,6 +353,11 @@ class Project:
         return self.review_dir / 'text_edits.json'
 
     @property
+    def figure_edits_file(self):
+        """Human decisions about illustrations: removed, or turned into text (``figure_edits.py``)."""
+        return self.review_dir / 'figure_edits.json'
+
+    @property
     def translation_dir(self):
         return self.root / 'translation'
 
@@ -413,7 +418,7 @@ class Project:
                 return p.lstat().st_size
             return sum(q.lstat().st_size for q in p.rglob('*') if q.is_file() or q.is_symlink()) if p.is_dir() else 0
         cache = self.translations_file.with_name('translations.cache.json')
-        review = [self.edits_file, self.decisions_file, self.overrides_file, self.text_edits_file,
+        review = [self.edits_file, self.decisions_file, self.overrides_file, self.text_edits_file, self.figure_edits_file,
                   self.text_edits_file.with_name('text_edits.json.bak')]
         cand = [
             ('pipeline', 'Pipeline output (OCR, layout, document.json, corrected copy, figures, stages)',
@@ -553,6 +558,8 @@ class Project:
         cmd += ['--timeout', str(t['timeout']), '--retries', str(t['retries'])]
         if t['provider'] == 'openai' and t.get('no_think'):
             cmd.append('--no-think')
+        if self.figure_edits_file.exists():
+            cmd += ['--figure-edits', str(self.figure_edits_file)]
         if pages and str(pages).strip():
             cmd += ['--pages', str(pages).replace(' ', '')]
         if force:
@@ -623,6 +630,8 @@ class Project:
             cmd += ['--overrides', str(self.overrides_file)]
         if self.text_edits_file.exists():
             cmd += ['--text-edits', str(self.text_edits_file)]
+        if self.figure_edits_file.exists():
+            cmd += ['--figure-edits', str(self.figure_edits_file)]
         if pages and str(pages).strip():
             cmd += ['--pages', str(pages).replace(' ', '')]
         if pdf:

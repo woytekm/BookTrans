@@ -215,6 +215,9 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
         if background == 'scan' and b['block_id'] in wipe_ids:
             x1, y1, x2, y2 = [int(round(v * S)) for v in (b['bbox'][0] - 3, b['bbox'][1] - 3, b['bbox'][2] + 3, b['bbox'][3] + 3)]
             canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
+        if b['kind'] == 'removed' and background == 'scan':    # an illustration removed by hand: wiped from the scan
+            x1, y1, x2, y2 = [int(round(v * S)) for v in (b['bbox'][0] - 3, b['bbox'][1] - 3, b['bbox'][2] + 3, b['bbox'][3] + 3)]
+            canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
         if b['kind'] in ('figure', 'graphic'):
             img = Image.open(base / b['file']).convert('RGB')
             x1, y1, x2, y2 = b['crop_bbox']
@@ -437,11 +440,18 @@ def main():
     ap.add_argument('--pdf-dpi', type=float, help='PDF resolution (default: the page resolution, so the PDF has the physical size of the scans)')
     ap.add_argument('--text-edits', type=Path, default=None,
                     help='human corrections of the translation (review/text_edits.json, text_edits.py), set over it')
+    ap.add_argument('--figure-edits', type=Path, default=None,
+                    help='human decisions about illustrations: removed or turned into text (review/figure_edits.json, figure_edits.py)')
     ap.add_argument('--no-page-fit', action='store_true',
                     help='one body size for the whole book (shrunk only when a page cannot hold its text)')
     a = ap.parse_args()
     doc = json.loads(a.document.read_text(encoding='utf-8'))
     doc['_dir'] = str(a.document.parent)
+    if a.figure_edits:
+        import figure_edits
+        r = figure_edits.apply(doc, figure_edits.load(a.figure_edits))
+        log.info('render', 'illustrations: %d removed, %d turned into text by hand%s' % (
+            len(r['removed']), len(r['text']), '; %d stale (not applied): %s' % (len(r['stale']), ', '.join(r['stale'])) if r['stale'] else ''))
     trans = json.loads(a.translations.read_text(encoding='utf-8'))
     if a.text_edits:
         import text_edits as TE

@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+import figure_edits as FE
 import layout as L
 import render as R
 import render_overrides as RO
@@ -43,6 +44,9 @@ class RenderSession:
         self.edited = []                           # units with a human correction
         self.overrides = RO.empty()
         self.stale = []
+        self.doc_pipeline = None                   # document.json as the pipeline wrote it
+        self.figure_edits = FE.empty()             # illustrations removed / turned into text (review/figure_edits.json)
+        self.figure_stale = []
         self.ink, self.ink_info = None, {}
         self._fonts, self._fonts_key, self._ink_key = None, None, None
         self.timings = {}
@@ -61,8 +65,13 @@ class RenderSession:
             raise ProjectError('no document.json yet in %s: run the pipeline first' % p.book_dir())
         if not p.translations_file.exists():
             raise ProjectError('no translation yet (%s): run the translation first' % p.translations_file)
-        self.doc = json.loads(doc_file.read_text(encoding='utf-8'))
-        self.doc['_dir'] = str(doc_file.parent)
+        self.doc_pipeline = json.loads(doc_file.read_text(encoding='utf-8'))
+        self.doc_pipeline['_dir'] = str(doc_file.parent)
+        try:
+            self.figure_edits = FE.load(p.figure_edits_file)
+        except ValueError as e:
+            raise ProjectError(str(e))
+        self._apply_figure_edits()
         self.trans_machine = json.loads(p.translations_file.read_text(encoding='utf-8'))
         if not isinstance(self.trans_machine.get('units'), dict):
             raise ProjectError('%s has no "units"' % p.translations_file)
@@ -165,9 +174,10 @@ class RenderSession:
         return rows
 
     def block_at(self, pi, x, y):
-        """The text block (id) under the working-pixel point (x, y) of page ``pi``: the smallest one containing it."""
+        """The text block or illustration (id) under the working-pixel point (x, y) of page ``pi``: the smallest one
+        containing it (an illustration removed by hand can be selected too, to restore it)."""
         hits = [b for b in self.doc['pages'][pi]['blocks']
-                if b['kind'] == 'text' and b['bbox'][0] - 3 <= x <= b['bbox'][2] + 3 and b['bbox'][1] - 3 <= y <= b['bbox'][3] + 3]
+                if b['kind'] in ('text', 'figure', 'removed') and b['bbox'][0] - 3 <= x <= b['bbox'][2] + 3 and b['bbox'][1] - 3 <= y <= b['bbox'][3] + 3]
         if not hits:
             return None
         return min(hits, key=lambda b: (b['bbox'][2] - b['bbox'][0]) * (b['bbox'][3] - b['bbox'][1]))['block_id']
@@ -181,13 +191,20 @@ class RenderSession:
         if b is None:
             return None
         pp = self.plan['pages'][pi] if self.plan else {}
+        if b['kind'] in ('figure', 'removed'):
+            return {'block': bid, 'role': b.get('role'), 'unit': None, 'figure': b['kind'],
+                    'state': 'removed by hand (not drawn)' if b['kind'] == 'removed' else 'illustration (scan pixels)',
+                    'body': False, 'report': None, 'adjustment': {}, 'text': '', 'edited': False, 'lines_here': 0}
         uid = b.get('unit_id')
         unit = next((u for u in (self.plan or {}).get('report', {}).get('units', []) if u['unit'] == uid), None)
         body = unit is not None and unit.get('kind') == 'body'
         state = 'kept (original pixels)' if bid in pp.get('keep', []) else \
             'dropped (scan noise)' if bid in pp.get('dropped', []) else \
             'body text' if body else ('set in its frame' if unit else 'not translated')
+        if b.get('from_figure') and uid not in self.trans['units']:
+            state = 'turned into text by hand; not translated yet (pixels kept): translate this page'
         return {'block': bid, 'role': b.get('role'), 'unit': uid, 'state': state, 'body': body, 'report': unit,
+                'figure': 'text' if b.get('from_figure') else None,
                 'adjustment': self.block_adjustment(bid),
                 'text': (self.trans['units'].get(uid) or {}).get('pl', '') if uid else '',
                 'edited': bool((self.trans['units'].get(uid) or {}).get('edited')) if uid else False,
@@ -258,6 +275,64 @@ class RenderSession:
     def clear_page(self, pi):
         """Back to the automatic fit (``section_end`` stays: it has its own switch)."""
         self.set_page(pi, size_factor=None, track_delta_em=None)
+
+    # ------------------------------------------------------------ illustrations (figure_edits.py)
+    def _apply_figure_edits(self):
+        doc = json.loads(json.dumps(self.doc_pipeline))
+        self.figure_stale = FE.apply(doc, self.figure_edits)['stale']
+        self.doc = doc
+
+    def _store_figures(self, trial):
+        FE.save(self.project.figure_edits_file, trial)
+        self.figure_edits = trial
+        self._apply_figure_edits()
+        if self.trans_machine is not None:
+            self._apply_text_edits()
+        self.plan = None
+
+    def pipeline_figure(self, pi, bid):
+        """The illustration as stage 1 found it (also when it is removed or turned into text now)."""
+        return next((b for b in self.doc_pipeline['pages'][pi]['blocks'] if b['block_id'] == bid), None)
+
+    def figure_text(self, bid):
+        """(role, text) a human gave an illustration turned into text, or None."""
+        e = self.figure_edits['figures'].get(bid)
+        if not e or e.get('action') != 'text':
+            return None
+        return e['role'], '\n'.join(ln['text'] for ln in e['lines'])
+
+    def remove_figure(self, pi, bid):
+        with self.lock:
+            trial = json.loads(json.dumps(self.figure_edits))
+            FE.set_remove(trial, self.doc_pipeline['pages'][pi], self.pipeline_figure(pi, bid))
+            self._store_figures(trial)
+
+    def figure_to_text(self, pi, bid, role, text, ocr_lines=None):
+        """Raises ValueError (nothing changed) for an empty text or a bad role."""
+        with self.lock:
+            trial = json.loads(json.dumps(self.figure_edits))
+            FE.set_text(trial, self.doc_pipeline['pages'][pi], self.pipeline_figure(pi, bid), role, text, ocr_lines)
+            self._store_figures(trial)
+
+    def restore_figure(self, pi, bid):
+        with self.lock:
+            trial = json.loads(json.dumps(self.figure_edits))
+            FE.clear(trial, bid)
+            self._store_figures(trial)
+
+    def figure_crop(self, pi, bid, pad=6):
+        """The scan's pixels of an illustration's area (working pixels; PIL image)."""
+        from PIL import Image
+        page = self.doc_pipeline['pages'][pi]
+        img = Image.open(Path(self.doc_pipeline['_dir']) / page['image']).convert('RGB')
+        x1, y1, x2, y2 = [int(round(v)) for v in self.pipeline_figure(pi, bid)['bbox']]
+        return img.crop((max(0, x1 - pad), max(0, y1 - pad), x2 + pad, y2 + pad))
+
+    def ocr_figure(self, pi, bid):
+        """One-off OCR of an illustration's area -> [{'text', 'bbox'}] (lines, working pixels)."""
+        page = self.doc_pipeline['pages'][pi]
+        return FE.ocr_region(self.doc_pipeline, page, self.pipeline_figure(pi, bid),
+                             lang=self.project.params.get('lang', 'deu'), upscale=float(self.project.params.get('ocr_scale') or 2.0))
 
     # ------------------------------------------------------------ book settings
     def save_settings(self, new):
