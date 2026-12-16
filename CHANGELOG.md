@@ -7,8 +7,8 @@ Owner's report: on the Winterführer's text pages 2 and 3 stage 1 took text for 
 the OCR and were pasted as German pixels. Owner's decision: no automatic OCR of drawings (many carry letters and
 labels) - a human decides per illustration in the render window.
 
-- Render window: a click selects an illustration too. Block tab, *Illustration:* **Remove**, **Turn into text…**
-  (*Edit text…* once it is text), **Restore**.
+- Render window: a click selects an illustration too. Block tab, section *Illustration*: **Remove** (**Restore** once
+  removed or turned into text) and **Turn into text…** (*Edit text…* once it is text), above Apply / Clear.
 - *Remove*: the drawing is not drawn (wiped on a scan background) and no obstacle: the lines that wrapped around it get
   the full width; untranslatable scraps read inside it are dropped too. The missing words are typed into the paragraph in
   OCR correction.
