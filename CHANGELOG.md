@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.53 — body text: no overprinted lines, no holes, no spill into the next chapter
+
+Owner's report: on the Winterführer's full-text pages the translation did not fit. Three layout bugs:
+
+- **Two lines printed on top of each other, the next line slot empty** (`_even_grid`). Slots were numbered from the
+  run's first top divided by the page's line pitch; in a block whose lines are closer than the page pitch (22 px
+  against 24) two slots got the same number. Page 4: 5 pairs of overprinted lines in "Höchst gefährlich ...", page 1:
+  2. Line numbers are now counted from one slot to the next, and a run whose tops do not lie on one straight grid
+  keeps its measured tops.
+- **An empty line in the middle of a paragraph**: two text lines read by OCR as one tall line left a hole in the
+  block's slots. A missing line (1-2) inside a block gets its slot back.
+- **The end of the table of contents on page 1 of the text**: page V's entries did not fit and ran on over the blank
+  "Notizen" page onto page 1, and everything after drifted a page section later. Body text no longer runs over a
+  gap of pages without body text when the original did not run on there (a new chapter); what does not fit is drawn
+  below that page's text with a warning. A paragraph that crosses a plate in the original still runs on.
+- Winterführer pages 1-5: collisions 9 -> 4 (the rest on the contents pages), drift 14 -> 7; page 1 starts with its
+  own text and page 2 ends where the original ends. Still wrong, separate problems: words taken for drawings in stage 1
+  (page 2 top right, page 3 "4. Gefahren des Wintersports") stay as German pixels and are missing from the
+  translation; table-of-contents pages are flowed like body text.
+
 ## 0.52 — "Find in the text" lands on the flagged word, not on an earlier copy of it
 
 - Owner's report after 0.51: correcting a yellow (watch) word did not turn it green. Clicking a mark put the cursor on

@@ -562,3 +562,42 @@ def test_a_caption_that_cannot_fit_moves_the_text_down_instead_of_touching_it(tm
     cap_bottom = max(l['baseline'] for l in capl) + r['desc'] * capl[0]['size']
     body_top = min(l['baseline'] for l in body) - r['asc'] * body[0]['size']
     assert len(capl) >= 3 and body_top - cap_bottom >= 0.6 * 30 - 1
+
+
+# ---------------------------------------------------------------- Winterführer render bugs (0.53)
+def test_even_grid_never_gives_two_slots_one_line():
+    # a block whose lines are 22 px apart on a page whose pitch is 24: counting line numbers from the first top
+    # gave two slots the same number, two lines were printed on top of each other (Winterführer page 4)
+    slots = [{'block': 'b', 'col': 0, 'top': 136.0 + 22.0 * k, 'pitch': 22.0, 'x1': 0, 'x2': 100} for k in range(18)]
+    out = L._even_grid(slots, 24.0)
+    tops = [s['top'] for s in out]
+    assert len(tops) == 18 and all(b - a > 15 for a, b in zip(tops, tops[1:]))
+
+
+def test_a_line_missing_inside_a_block_gets_its_slot(tmp_path):
+    p = _para('p1', 'u1', 12, 40, 560, 100)
+    del p['lines'][5]                                   # two text lines read as one: the block has a hole
+    doc = _doc(tmp_path, [[p]])
+    plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(1400)}}}, _fonts())
+    tops = sorted(l['baseline'] for l in plan['pages'][0]['lines'] if not l.get('overflow'))
+    assert len(tops) == 12 and max(b - a for a, b in zip(tops, tops[1:])) < 1.5 * PITCH
+
+
+def test_text_does_not_run_over_a_gap_into_the_next_chapter(tmp_path):
+    # contents (page 1), a blank page, then the first text page: in the original nothing runs on from page 1, so
+    # a translation too long for page 1 must not push lines onto page 3 (Winterführer: page V -> page 1)
+    p1 = _para('p1', 'u1', 10, 40, 560, 100)
+    p3 = _para('p3', 'u3', 10, 40, 560, 100)
+    doc = _doc(tmp_path, [[p1], [], [p3]])
+    plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(2400)}, 'u3': {'pl': _pl(600)}}}, _fonts())
+    assert {l['unit'] for l in plan['pages'][2]['lines']} == {'u3'}
+    assert any('next chapter' in w for w in plan['report']['warnings'])
+    assert ''.join(_words_of(plan, 'u1')).replace('-', '') == _pl(2400).replace(' ', '').replace('-', '')
+    # a paragraph that runs on across a plate in the original still does
+    p1b = _para('p1', 'u1', 10, 40, 560, 100, last_short=False)
+    p3b = _para('p3a', 'u1', 3, 40, 560, 100)
+    p3c = _para('p3b', 'u3', 6, 40, 560, 100 + 4 * PITCH)
+    doc = _doc(tmp_path, [[p1b], [], [p3b, p3c]])
+    plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(1300)}, 'u3': {'pl': _pl(400)}}}, _fonts())
+    assert plan['pages'][2]['lines'][0]['unit'] == 'u1'
+    assert not any('next chapter' in w for w in plan['report']['warnings'])
