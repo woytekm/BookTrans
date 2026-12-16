@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.57 — render window: translate a unit that has no translation
+
+Owner's report: an illustration turned into text read well, but the Block tab's *Machine translation* button was
+inactive - there was no way to send the new text to the model from the render window.
+
+- Block tab: for a unit without a machine translation (an illustration turned into text, a unit never translated) the
+  button reads **Translate** and sends that one unit to the model the usual way - `translate.py --only <unit>` with
+  the project's translation settings, glossary and figure edits (the other units of `translations.json` are kept) -
+  in a worker thread; then the translation is read again, the Translation box filled and the book laid out. A failure
+  shows the end of translate.py's output. With a machine translation the button is *Machine translation* as before.
+- `Project.translate_command(units=...)`, `RenderSession.translate_unit`, `has_machine`; block info `machine`.
+- Tests: 1 new, one GUI test extended.
+
 ## 0.56 — heading sizes H1-H4 in corrected text
 
 Owner's request: H1, H2, H3, H4 heading sizes in the render window's formatter.

@@ -116,3 +116,31 @@ def test_render_session_removes_turns_and_restores(tmp_path):
     assert s.figure_crop(0, 's1-fig1').size[0] > 600
     cmd = proj.render_command()
     assert '--figure-edits' in cmd and '--figure-edits' in proj.translate_command()
+
+
+def test_a_unit_without_a_translation_is_sent_to_the_model(tmp_path, monkeypatch):
+    import subprocess
+    proj = gui_demo.make_demo(tmp_path / 'p', translate=True)
+    s = RS.RenderSession(proj).load()
+    s.figure_to_text(0, 's1-fig1', 'heading', 'A. Allgemeines.')
+    uid = 'h-s1-fig1'
+    assert not s.block_info(0, 's1-fig1')['machine']
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        t = json.loads(proj.translations_file.read_text(encoding='utf-8'))
+        t['units'][uid] = {'pl': 'A. Uwagi ogólne.', 'source': 'A. Allgemeines.'}
+        proj.translations_file.write_text(json.dumps(t), encoding='utf-8')
+        return subprocess.CompletedProcess(cmd, 0, 'done', '')
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    assert s.translate_unit(uid) == 'A. Uwagi ogólne.'
+    cmd = calls[0]
+    assert cmd[cmd.index('--only') + 1] == uid and '--figure-edits' in cmd
+    assert s.block_info(0, 's1-fig1')['machine'] and s.block_info(0, 's1-fig1')['text'] == 'A. Uwagi ogólne.'
+    plan = s.relayout()
+    assert [ln for ln in plan['pages'][0]['lines'] if ln['unit'] == uid] and 's1-fig1' not in plan['pages'][0]['keep']
+    monkeypatch.setattr(subprocess, 'run', lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, '', 'no claude'))
+    from project import ProjectError
+    with pytest.raises(ProjectError, match='no claude'):
+        s.translate_unit(uid)

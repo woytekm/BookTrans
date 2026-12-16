@@ -125,6 +125,7 @@ class RenderWindow(tk.Toplevel):
         self._panels = []                      # [(kind, x offset in the image, (dx, dy) content shift in working px)]
         self._origin = (0, 0)
         self.sel = None                        # selected block id
+        self._translating = False              # a unit is being sent to the model
         self._gen = 0                          # bumps with every layout / draw request: stale results are ignored
         self._busy = False
         self._redraw_job = None
@@ -382,7 +383,7 @@ class RenderWindow(tk.Toplevel):
         tb.grid(row=13, column=0, columnspan=3, sticky='w', pady=(6, 0))
         self.text_save = ttk.Button(tb, text='Save text', command=self.save_text)
         self.text_save.pack(side='left')
-        self.text_revert = ttk.Button(tb, text='Machine translation', command=self.revert_text)
+        self.text_revert = ttk.Button(tb, text='Machine translation', width=18, command=self.revert_text)
         self.text_revert.pack(side='left', padx=6)
         mk = ttk.Frame(f)
         mk.grid(row=14, column=0, columnspan=3, sticky='w', pady=(4, 0))
@@ -759,7 +760,9 @@ class RenderWindow(tk.Toplevel):
         self.text_save.configure(state='normal' if ok else 'disabled')
         for bt in getattr(self, 'markup_btns', []):
             bt.configure(state='normal' if ok else 'disabled')
-        self.text_revert.configure(state='normal' if ok and info.get('edited') else 'disabled')
+        untranslated = ok and not info.get('machine')
+        self.text_revert.configure(state='normal' if ok and (info.get('edited') or untranslated) and not self._translating
+                                   else 'disabled', text='Translate' if untranslated else 'Machine translation')
         self.block_text.configure(state='normal' if ok else 'disabled')
         fig = info.get('figure') if info else None
         self.fig_remove.configure(state='normal' if fig else 'disabled',
@@ -868,6 +871,9 @@ class RenderWindow(tk.Toplevel):
         info = self.session.block_info(self.pi, self.sel) if self.sel else None
         if not info or not info['unit']:
             return
+        if not info.get('machine'):                    # no machine translation yet (e.g. a drawing turned into text)
+            self.translate_unit(info['unit'])
+            return
         try:
             self.session.revert_text(info['unit'])
         except (ValueError, OSError) as e:
@@ -875,6 +881,27 @@ class RenderWindow(tk.Toplevel):
             return
         self.relayout('%s is back to the machine translation; laying out the book…' % info['unit'])
         self._fill_edits_row()
+
+    def translate_unit(self, uid):
+        """Send the unit to the model (the project's translation settings) and show its translation."""
+        self._translating = True
+        self._block_state(self.session.block_info(self.pi, self.sel) if self.sel else None)
+        self.status('Translating %s with the model (%s)…' % (uid, self.project.translation.get('provider', '')))
+
+        def done(_res, err):
+            self._translating = False
+            if not self.winfo_exists():
+                return
+            if err is not None:
+                self._fill_block_tab()
+                msg = str(err) if isinstance(err, (ProjectError, OSError)) else '%s: %s' % (type(err).__name__, err)
+                self.status('Translation of %s failed' % uid, 'fail')
+                messagebox.showerror('Translate', msg, parent=self)
+                return
+            self.relayout('%s translated; laying out the book…' % uid)
+            self._fill_block_tab()
+            self._fill_edits_row()
+        run_async(self, lambda: self.session.translate_unit(uid), done)
 
     def _fill_edits_row(self):
         s = self.session
