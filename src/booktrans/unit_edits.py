@@ -145,6 +145,36 @@ def edit_touches(unit, raw_start, raw_end, token=None, ranges=None):
     return False
 
 
+def map_offset(old, new, k):
+    """Where character ``k`` of ``old`` is in ``new`` (an edited version of it); inside a changed stretch the
+    position is clamped to the replacement."""
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if i1 <= k < i2 or (k == i2 and tag == 'equal' and i2 == len(old)):
+            return j1 + (k - i1 if tag == 'equal' else min(k - i1, j2 - j1))
+    return len(new)
+
+
+def current_offset(unit, raw_offset):
+    """Where an offset in ``text_raw`` (a flag, a correction) is in the unit's current ``text``: shifted through the
+    automatic corrections, then through the human edit."""
+    k = text_offset(unit, raw_offset)
+    if unit.get('ocr_edited'):
+        k = map_offset(unit.get('text_ocrfix', unit.get('text_raw', '')), unit.get('text', ''), k)
+    return k
+
+
+def nearest_word(text, word, near):
+    """Start of the occurrence of ``word`` in ``text`` closest to ``near``, preferring whole words (not a piece of a
+    longer word: ``ichn`` in ``Verzeichnis``).  None when the word is not in the text."""
+    hits = list(_find_all(text, word)) if word else []
+    if not hits:
+        return None
+    alnum = lambda c: c.isalnum()
+    whole = [p for p in hits if not (p > 0 and alnum(text[p - 1]) and alnum(word[0]))
+             and not (p + len(word) < len(text) and alnum(text[p + len(word)]) and alnum(word[-1]))]
+    return min(whole or hits, key=lambda p: abs(p - near))
+
+
 def _find_all(text, sub):
     i = text.find(sub)
     while i >= 0:
