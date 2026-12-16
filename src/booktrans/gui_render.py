@@ -262,10 +262,14 @@ class RenderWindow(tk.Toplevel):
         pb.grid(row=3, column=0, columnspan=3, sticky='w', pady=(8, 10))
         ttk.Button(pb, text='Apply', command=self.apply_page).pack(side='left')
         ttk.Button(pb, text='Automatic', command=self.clear_page).pack(side='left', padx=6)
-        ttk.Label(f, text='Checks on this page', font=('TkDefaultFont', 11, 'bold')).grid(row=4, column=0, columnspan=3, sticky='w')
+        self.pv_end = tk.BooleanVar()
+        ttk.Checkbutton(f, text='Text ends on this page (the next text page starts a new chapter)',
+                        variable=self.pv_end, command=self.toggle_section_end).grid(row=4, column=0, columnspan=3,
+                                                                                     sticky='w', pady=(0, 10))
+        ttk.Label(f, text='Checks on this page', font=('TkDefaultFont', 11, 'bold')).grid(row=5, column=0, columnspan=3, sticky='w')
         box = ttk.Frame(f)
-        box.grid(row=5, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
-        f.rowconfigure(5, weight=1)
+        box.grid(row=6, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
+        f.rowconfigure(6, weight=1)
         self.checks = ttk.Treeview(box, columns=('kind', 'detail'), show='headings', selectmode='browse', height=10)
         self.checks.heading('kind', text='Kind')
         self.checks.heading('detail', text='Detail')
@@ -485,12 +489,14 @@ class RenderWindow(tk.Toplevel):
                    '(%+.2f).%s' % (body['used'], body['slots'], body['blank'],
                                    ', %d paragraph(s) pushed to a later page' % body['delayed'] if body['delayed'] else '',
                                    body['size_px'], body['size_factor'], body['tracking_em'], body['track_delta_em'],
-                                   '\nAdjusted by hand.' if adj else '\nChosen automatically.'))
+                                   '\nAdjusted by hand.' if ('size_factor' in adj or 'track_delta_em' in adj)
+                                   else '\nChosen automatically.'))
         else:
             txt = 'No body text on this page (plates, captions only).'
         self.page_info.configure(text=txt)
         self.pv_size.set('' if 'size_factor' not in adj else str(adj['size_factor']))
         self.pv_track.set('' if 'track_delta_em' not in adj else str(adj['track_delta_em']))
+        self.pv_end.set(bool(adj.get('section_end')))
         self.checks.delete(*self.checks.get_children())
         for i, c in enumerate(s.checks_for(self.pi)):
             self.checks.insert('', 'end', iid=str(i), values=(c['kind'], c['detail']), tags=(c['kind'],))
@@ -876,6 +882,16 @@ class RenderWindow(tk.Toplevel):
             messagebox.showerror('Page adjustment', str(e), parent=self)
             return
         self._saved('Page %s' % self.session.page_label(self.pi))
+
+    def toggle_section_end(self):
+        on = bool(self.pv_end.get())
+        try:
+            self.session.set_page(self.pi, section_end=True if on else None)
+        except (ValueError, OSError) as e:
+            messagebox.showerror('Page adjustment', str(e), parent=self)
+            return
+        self._saved('Page %s: %s' % (self.session.page_label(self.pi),
+                                     'text ends here' if on else 'text runs on to the next page'))
 
     def clear_page(self):
         try:

@@ -39,7 +39,7 @@ DEFAULTS = {
     'paragraph_indent_em': None, # None: as in the original
     'page_fit': True,            # fit size/tracking of the body text per page (False: one size, shrink only)
     'blocks': {},                # human adjustments per block id (render_overrides.resolve)
-    'pages': {},                 # human adjustments of the body fit per page index
+    'pages': {},                 # human adjustments per page index: body fit, section_end
 }
 
 # Per-page fit of the body text: (size factor, letter-spacing change in em, visual cost).  Tried in order of
@@ -157,18 +157,26 @@ def is_noise(block):
 def _even_grid(slots, pitch):
     """Put each run of slots of a column on one even line grid: a run ends at a gap of more than 1.6 lines (a figure,
     a heading); within a run, top = a + b * line number, fitted by least squares to the measured tops.  Small gaps
-    between the original paragraph blocks would otherwise appear in the middle of the new paragraphs."""
+    between the original paragraph blocks would otherwise appear in the middle of the new paragraphs.
+
+    Line numbers are counted from one slot to the next (at least one per slot), not from the run's first top divided
+    by the page pitch: when a block's lines are closer than the page's pitch (22 px against 24 on Winterführer page
+    4), the division gave two slots the same number, so two lines were printed on top of each other and the next
+    line slot stayed empty.  A run whose tops do not lie on one straight grid (blocks with different pitches) keeps
+    its measured tops."""
     out, run = [], []
 
     def flush():
         if len(run) >= 3:
-            ks = np.array([round((s_['top'] - run[0]['top']) / pitch) for s_ in run], float)
+            ks = [0.0]
+            for a_, b_ in zip(run, run[1:]):
+                ks.append(ks[-1] + max(1, round((b_['top'] - a_['top']) / pitch)))
+            ks = np.array(ks)
             ts = np.array([s_['top'] for s_ in run], float)
-            if len(set(ks)) >= 2:
-                b, a = np.polyfit(ks, ts, 1)
-                if abs(b - pitch) <= 0.15 * pitch:
-                    for s_, k in zip(run, ks):
-                        s_['top'] = float(a + b * k)
+            b, a = np.polyfit(ks, ts, 1)
+            if abs(b - pitch) <= 0.15 * pitch and np.max(np.abs(a + b * ks - ts)) <= 0.3 * pitch:
+                for s_, k in zip(run, ks):
+                    s_['top'] = float(a + b * k)
         out.extend(run)
 
     for s_ in slots:
@@ -286,7 +294,18 @@ class _Flow:
                         kept[-1] = sl
                     continue
                 kept.append(sl)
-            slots = _even_grid(kept, page_pitch)
+            # a line missing inside a block (two text lines read as one tall OCR line): give it its slot back, or the
+            # paragraph gets an empty line in the middle (Winterführer page 4)
+            filled = []
+            for sl in kept:
+                if filled and filled[-1]['block'] == sl['block'] and filled[-1]['col'] == sl['col']:
+                    step = sl['top'] - filled[-1]['top']
+                    missing = int(round(step / sl['pitch'])) - 1
+                    if 1 <= missing <= 2 and abs(step - (missing + 1) * sl['pitch']) <= 0.35 * sl['pitch']:
+                        for m in range(1, missing + 1):
+                            filled.append(dict(filled[-1], top=filled[-1]['top'] + step / (missing + 1)))
+                filled.append(sl)
+            slots = _even_grid(filled, page_pitch)
             if slots:
                 self.slots[pi] = slots
         self.order = sorted(self.slots)
@@ -375,6 +394,10 @@ class _Flow:
         blank = (n - i) if new_carry is None else 0
         carried = new_carry['lines'] if new_carry else 0
         last_page = k_next >= len(self.order)
+        # a page marked as the end of a section: nothing may be carried to the next text page (the Winterführer's table
+        # of contents, page V, pushed its last entries onto page 1 of the text)
+        if not last_page and self.closes_section(pi):
+            last_page = True
         change = (COST_CHANGE[0] * abs(f - prev[0]) + COST_CHANGE[1] * abs(dtrack - prev[1])) if prev else 0.0
         cost = (vis + change + COST_DELAY * delayed + COST_BLANK * blank + COST_BREAK * breaks
                 + COST_CARRY * max(0, carried - self.orig_carry.get(pi, 0))
@@ -382,6 +405,16 @@ class _Flow:
         stats = {'size': size, 'track': track, 'size_factor': f, 'track_delta_em': dtrack, 'used': i, 'slots': n,
                  'blank': blank, 'delayed': delayed, 'breaks': breaks, 'relaxed': relaxed, 'cost': cost}
         return cost, placed, new_carry, started, stats
+
+    def page_adjustment(self, pi):
+        return self.settings['pages'].get(pi) or self.settings['pages'].get(str(pi)) or {}
+
+    def closes_section(self, pi):
+        """True when the body text must end on page ``pi``: a human marked it so (``section_end`` in the page's
+        render overrides; the next text page starts a new chapter).  Not automatic: a page that ends a paragraph
+        before a plate looks the same to the layout as the end of a chapter before a blank page."""
+        k = self.order.index(pi)
+        return k + 1 < len(self.order) and bool(self.page_adjustment(pi).get('section_end'))
 
     def choose(self, pi, carry, pending, lookahead, prev=None):
         """The best fit for page ``pi``: (total cost, simulate result).  With ``lookahead`` a fit is judged by its
@@ -391,8 +424,8 @@ class _Flow:
         nxt = self.order[k + 1] if lookahead and k + 1 < len(self.order) else None
         best = None
         cands = self.cands
-        adj = self.settings['pages'].get(pi) or self.settings['pages'].get(str(pi))
-        if adj:                                             # a human fixed this page's fit
+        adj = self.page_adjustment(pi)
+        if 'size_factor' in adj or 'track_delta_em' in adj:  # a human fixed this page's fit
             cands = [(float(adj.get('size_factor', 1.0)), float(adj.get('track_delta_em', 0.0)), 0)]
         for ci, cand in enumerate(cands):
             res = self.simulate(pi, cand, carry, pending, prev)
@@ -405,6 +438,30 @@ class _Flow:
             if ci + 1 < len(cands) and best[0] <= cands[ci + 1][2]:
                 break
         return best
+
+    def overflow(self, pi, carry, pending, plan_pages, unit_info):
+        """Lines that do not fit: drawn below the last frame of page ``pi`` (flagged ``overflow``); -> line count."""
+        r = self.ratios['regular']
+        slot = self.slots[pi][-1]
+        size = plan_pages[pi]['body']['size_px']; track = plan_pages[pi]['body']['tracking_em'] * size
+        items = ([carry] if carry else []) + [{'unit': u, 'text': self.tr[u]['pl'].strip(), 'fresh': True} for u in pending]
+        k = 0
+        for it in items:
+            lines, _ = self._typeset(it['text'], size, track, (round(slot['x2'] - slot['x1'], 2),),
+                                     self.indent if it['fresh'] else 0.0)
+            for line in lines:
+                k += 1
+                plan_pages[pi]['lines'].append(_plan_line(line, it['unit'], slot['block'], 'paragraph', 'regular', size,
+                                                          track, slot['x1'], slot['top'] + k * slot['pitch'] + r['asc'] * size,
+                                                          overflow=True))
+            info = unit_info.setdefault(it['unit'], {'unit': it['unit'], 'kind': 'body', 'lines': 0, 'size_px': round(size, 2),
+                                                     'tracking_px': round(track, 2), 'tracking_em': round(track / size, 3),
+                                                     'lines_original': sum(b['line_count'] for _, b in self.chains[it['unit']]),
+                                                     'hyphenated_lines': 0, 'relaxed_spacing': False,
+                                                     'starts_on_page': self.doc['pages'][pi]['page'],
+                                                     'original_page': self.doc['pages'][self.start[it['unit']]]['page']})
+            info['lines'] += len(lines)
+        return k
 
     def run(self, plan_pages, unit_info):
         r = self.ratios['regular']
@@ -440,27 +497,16 @@ class _Flow:
                                                % (page_no, st['delayed']))
             if st['blank'] > 1:
                 self.report['warnings'].append('page %d: %d empty body line(s) at the foot' % (page_no, st['blank']))
+            if self.closes_section(pi):
+                rest = [u for u in pending if self.start[u] <= pi]
+                if carry or rest:
+                    k = self.overflow(pi, carry, rest, plan_pages, unit_info)
+                    self.report['warnings'].append('page %d: %d line(s) do not fit before the end of the section: drawn '
+                                                   'below the text of this page' % (self.doc['pages'][pi]['page'], k))
+                    carry, pending = None, [u for u in pending if u not in rest]
         # whatever is left: below the last frame of the last body page
         if (carry or pending) and self.order:
-            pi = self.order[-1]; slot = self.slots[pi][-1]
-            size = plan_pages[pi]['body']['size_px']; track = plan_pages[pi]['body']['tracking_em'] * size
-            items = ([carry] if carry else []) + [{'unit': u, 'text': self.tr[u]['pl'].strip(), 'fresh': True} for u in pending]
-            k = 0
-            for it in items:
-                lines, _ = self._typeset(it['text'], size, track, (round(slot['x2'] - slot['x1'], 2),),
-                                         self.indent if it['fresh'] else 0.0)
-                for line in lines:
-                    k += 1
-                    plan_pages[pi]['lines'].append(_plan_line(line, it['unit'], slot['block'], 'paragraph', 'regular', size,
-                                                              track, slot['x1'], slot['top'] + k * slot['pitch'] + r['asc'] * size,
-                                                              overflow=True))
-                info = unit_info.setdefault(it['unit'], {'unit': it['unit'], 'kind': 'body', 'lines': 0, 'size_px': round(size, 2),
-                                                         'tracking_px': round(track, 2), 'tracking_em': round(track / size, 3),
-                                                         'lines_original': sum(b['line_count'] for _, b in self.chains[it['unit']]),
-                                                         'hyphenated_lines': 0, 'relaxed_spacing': False,
-                                                         'starts_on_page': self.doc['pages'][pi]['page'],
-                                                         'original_page': self.doc['pages'][self.start[it['unit']]]['page']})
-                info['lines'] += len(lines)
+            k = self.overflow(self.order[-1], carry, pending, plan_pages, unit_info)
             self.report['warnings'].append('body text needs %d more lines than the pages hold: overflow below the last frame' % k)
 
 

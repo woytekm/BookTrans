@@ -18,7 +18,9 @@ Block adjustments (fixed frames: headings, captions, bylines, footnotes; ``keep_
 * ``keep_original`` true: keep the scan's pixels of this block, do not set the translation
 
 Page adjustments (the body text of a page): ``size_factor`` (0.8 ... 1.2) and ``track_delta_em`` (-0.05 ... 0.05)
-replace the automatic per-page fit (see ``layout.PAGE_FIT``).
+replace the automatic per-page fit (see ``layout.PAGE_FIT``).  ``section_end`` true: the body text ends on this page
+(the next text page starts a new chapter); what does not fit is drawn below the text instead of running on - for a
+table of contents before a blank page, say.  Not detected automatically.
 
 ``base`` ties an adjustment to the OCR text it was made for.  Block ids come from the pipeline's regions and stay the
 same on a re-run as long as the page is detected the same way; when the text under an id changes, the adjustment is
@@ -107,6 +109,9 @@ def check_page(adj):
             lo, hi = PAGE_KEYS[k]
             if not isinstance(v, (int, float)) or isinstance(v, bool) or not lo <= v <= hi:
                 raise ValueError('%s must be a number from %g to %g' % (k, lo, hi))
+        elif k == 'section_end':
+            if not isinstance(v, bool):
+                raise ValueError('section_end must be true or false')
         elif k != 'base':
             raise ValueError('unknown page adjustment "%s"' % k)
     return adj
