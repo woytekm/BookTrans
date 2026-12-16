@@ -169,8 +169,11 @@ All three are shown read-only in the main window (stage A); the second is what s
 * **Staleness.** `base` is a hash of the unit's `text_raw`. After a re-run that changed the OCR, an edit whose hash no longer
   matches is *not* applied; the GUI lists it as stale. If unit numbers shifted, an edit is re-attached to the unit with the same
   hash.
-* **Flags of an edited unit are treated as reviewed**: a human read the paragraph. The words that differ from the corrected text
-  get the `human` class.
+* **An edit decides the flags whose word it changed** (`unit_edits.edit_touches`): the flagged word was rewritten, removed or
+  had characters added at either end. Those flags get the `human` class; the other flags of the paragraph stay open (until
+  0.51 every flag of an edited paragraph turned green, also the ones below the corrected word that nobody had looked at).
+  Flag offsets are in `text_raw`; they are shifted through `ocr_corrections` into the corrected text and compared with
+  `difflib` against the human text.
 
 ## 7. From a character offset in a unit to a place on a page
 

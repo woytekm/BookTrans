@@ -132,3 +132,44 @@ def test_booktrans_passes_edits_and_the_aggressive_flag_to_ocrfix(monkeypatch, t
     calls.clear()
     booktrans.ocr_correct(tmp_path, suggest=True)
     assert '--aggressive' not in calls[0] and '--edits' not in calls[0] and '--decisions' not in calls[0] and '--no-suggest' not in calls[0]
+
+
+# ---------------------------------------------------------------- which flags an edit decides
+def _edited(raw, corrected, human, corrections=()):
+    return {'unit_id': 'u9', 'text_raw': raw, 'text_ocrfix': corrected, 'text': human, 'ocr_edited': True,
+            'ocr_corrections': list(corrections)}
+
+
+def test_an_edit_decides_only_the_flags_whose_word_it_changed():
+    # bug report: fixing one red word turned every red word below it green
+    raw = 'Die Kirche ist ein Bau mit Tnrm und Cbor aus dem Jahr Iöl2 neben dem Rathaus.'
+    u = _edited(raw, raw, raw.replace('Tnrm', 'Turm'))
+    flag = lambda w: (raw.index(w), raw.index(w) + len(w), w)
+    assert ue.edit_touches(u, *flag('Tnrm'))
+    assert not ue.edit_touches(u, *flag('Cbor'))                # later flags of the same paragraph stay open
+    assert not ue.edit_touches(u, *flag('Iöl2'))
+    assert not ue.edit_touches(_unit('u1', raw), *flag('Tnrm'))  # no edit, nothing decided
+
+
+def test_flag_offsets_are_mapped_through_the_automatic_corrections():
+    raw = 'Der Spitzbogcn ist ein Bau mit Tnrm und Cbor.'
+    corrected = 'Der Spitzbogen ist ein Bau mit Tnrm und Cbor.'           # same length; and one that changes length:
+    raw2 = 'Das sehr schone Haus mit Tnrm und Cbor.'
+    corr2 = 'Das sehr schöne Haus mit Tnrm und Cbor.'
+    c = [{'offset': raw.index('Spitzbogcn'), 'before': 'Spitzbogcn', 'after': 'Spitzbogen', 'rule': 'x'}]
+    u = _edited(raw, corrected, corrected.replace('Cbor', 'Chor'), c)
+    assert ue.edit_touches(u, raw.index('Cbor'), raw.index('Cbor') + 4, 'Cbor')
+    assert not ue.edit_touches(u, raw.index('Tnrm'), raw.index('Tnrm') + 4, 'Tnrm')
+    c2 = [{'offset': raw2.index('schone'), 'before': 'schone', 'after': 'schöne', 'rule': 'x'},
+          {'offset': raw2.index('Haus'), 'before': 'Haus', 'after': 'Hausse', 'rule': 'x'}]   # +2 characters
+    corr2 = corr2.replace('Haus', 'Hausse')
+    u2 = _edited(raw2, corr2, corr2.replace('Tnrm', 'Turm'), c2)
+    assert ue.edit_touches(u2, raw2.index('Tnrm'), raw2.index('Tnrm') + 4, 'Tnrm')
+    assert not ue.edit_touches(u2, raw2.index('Cbor'), raw2.index('Cbor') + 4, 'Cbor')
+
+
+def test_characters_added_at_the_end_of_a_flagged_word_decide_it():
+    raw = 'Der Spitzbogen fin und mehr Text danach.'
+    u = _edited(raw, raw, raw.replace(' fin ', ' find '))
+    assert ue.edit_touches(u, raw.index('fin '), raw.index('fin ') + 3, 'fin')
+    assert not ue.edit_touches(u, raw.index('Text'), raw.index('Text') + 4, 'Text')

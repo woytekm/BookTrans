@@ -27,6 +27,7 @@ if str(HERE) not in sys.path:
 
 from stage4 import ends_hyphen, join_pair, junk_line   # noqa: E402  (same code that built the unit text)
 import ocr_decisions                       # noqa: E402
+import unit_edits                          # noqa: E402
 
 # [start, end) of a line's stripped text in the unit text; lead = characters stripped from the line start.
 Span = namedtuple('Span', 'block line start end lead')
@@ -218,6 +219,7 @@ class DocIndex:
         for uid, u in self.units.items():
             um = self.unit_map(uid)
             pages = self.unit_pages(uid)
+            edited = unit_edits.edited_ranges(u)
             for c in u.get('ocr_corrections', []):
                 before, off = c.get('before', ''), c['offset']
                 # abbrev_space inserts a blank after "B.": its offset is the end of the token it follows
@@ -227,9 +229,11 @@ class DocIndex:
                                    rule=c.get('rule'), cost=c.get('cost')))
             for f in flags_by_unit.get(uid, []):
                 lo, hi = f['offset'], f['offset'] + len(f.get('token', ''))
-                # a human read the whole paragraph and saved a text: its open flags count as reviewed (docs/GUI.md, section 6)
+                # a flag counts as decided when a human decided it, or edited the paragraph and changed that very word;
+                # the other flags of an edited paragraph stay open (docs/GUI.md, section 6)
                 decision = ocr_decisions.status(self.decisions, f.get('key'), f.get('token'))
-                cls = {'cls': 'human'} if (u.get('ocr_edited') or decision) else {}      # decided: shown green until the next run
+                touched = bool(edited) and unit_edits.edit_touches(u, lo, hi, f.get('token'), edited)
+                cls = {'cls': 'human'} if (touched or decision) else {}      # decided: shown green until the next run
                 marks.append(_mark('flag', uid, um, pages, lo, hi, token=f.get('token'), key=f.get('key'), decision=decision, **cls,
                                    reason=f.get('reason'), severity=f.get('severity'), llm=f.get('llm'),
                                    candidates=[c.get('text') for c in f.get('candidates', [])]))

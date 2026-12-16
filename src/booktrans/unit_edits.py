@@ -12,7 +12,10 @@ on every pipeline run, so an edit is attached to the unit with the same hash, an
 (*stale*: the OCR changed under it).
 
 ``validate_review`` checks a page's review JSON as edited in the GUI: only a unit's ``text`` may change.
+``edit_touches`` tells whether an edit changed the word of an OCR flag (that flag then counts as decided by the human;
+the other flags of the paragraph stay open).
 """
+import difflib
 import hashlib
 import json
 import os
@@ -97,6 +100,56 @@ def revert(unit):
     if unit.get('ocr_edited'):
         unit['text'] = unit.pop('text_ocrfix', unit['text'])
         unit.pop('ocr_edited', None)
+
+
+def text_offset(unit, raw_offset):
+    """Offset in the pipeline's corrected text (``text_ocrfix``) of an offset in ``text_raw``: the automatic corrections
+    before it (``ocr_corrections``, offsets in ``text_raw``) shift it by their change in length."""
+    shift = 0
+    for c in unit.get('ocr_corrections', []):
+        before, after, off = c.get('before', ''), c.get('after', ''), c['offset']
+        start = off - len(before) if c.get('rule') == 'abbrev_space' else off   # abbrev_space: offset is the token's end
+        if start + len(before) <= raw_offset:
+            shift += len(after) - len(before)
+    return raw_offset + shift
+
+
+def edited_ranges(unit):
+    """The ranges of the pipeline's corrected text that the human edit changed, ``[(start, end)]`` in ``text_ocrfix``
+    coordinates (an insertion is an empty range).  Empty for a unit without an edit."""
+    if not unit.get('ocr_edited'):
+        return []
+    old = unit.get('text_ocrfix', unit.get('text_raw', ''))
+    sm = difflib.SequenceMatcher(None, old, unit.get('text', ''), autojunk=False)
+    return [(i1, i2) for tag, i1, i2, _j1, _j2 in sm.get_opcodes() if tag != 'equal']
+
+
+def edit_touches(unit, raw_start, raw_end, token=None, ranges=None):
+    """True when the human edit of ``unit`` changed the word at ``[raw_start, raw_end)`` of ``text_raw`` (an OCR flag):
+    the word itself was rewritten, removed or had characters added at either end.  Words elsewhere in the paragraph
+    are not affected by the edit.  ``ranges``: ``edited_ranges(unit)`` when the caller has it already."""
+    if not unit.get('ocr_edited'):
+        return False
+    ranges = edited_ranges(unit) if ranges is None else ranges
+    old = unit.get('text_ocrfix', unit.get('text_raw', ''))
+    lo, hi = text_offset(unit, raw_start), text_offset(unit, raw_start) + (raw_end - raw_start)
+    if token and old[lo:hi] != token:                  # the offsets do not map (an unusual correction): find the word
+        near = [m for m in _find_all(old, token)]
+        if not near:
+            return token not in unit.get('text', '')
+        lo = min(near, key=lambda p: abs(p - lo))
+        hi = lo + len(token)
+    for a, b in ranges:
+        if (a < hi and b > lo) or (a == b and lo <= a <= hi):
+            return True
+    return False
+
+
+def _find_all(text, sub):
+    i = text.find(sub)
+    while i >= 0:
+        yield i
+        i = text.find(sub, i + 1)
 
 
 def validate_review(original, text):
