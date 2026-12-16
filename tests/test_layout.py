@@ -643,3 +643,40 @@ def test_newlines_break_lines_only_in_a_text_corrected_by_hand(tmp_path):
     plan = L.make_plan(doc, {'units': {'u1': {'pl': pl, 'edited': True}, 'u2': {'pl': _pl(200)}}}, _fonts())
     lines = [ln for pg in plan['pages'] for ln in pg['lines'] if ln['unit'] == 'u1']
     assert [w[0] for w in lines[-1]['words']] == ['Ostatnia', 'linia.']
+
+
+# ---------------------------------------------------------------- heading sizes (<h1>…<h4>)
+def test_heading_tags_set_their_own_lines_bigger():
+    from typeset import base_style
+    F = _fonts()
+    f = F.get('regular', 8 * 16)
+    ff = lambda st: F.get(st, 8 * 16)
+    t = 'Tekst przed. <h2>1. Pora <b>sportów</b></h2> Dalszy tekst ' + PL.strip()
+    lines, _ = typeset(t, f, 8 * 300, 0.0, True, fonts_for=ff)
+    assert [ln['scale'] for ln in lines[:3]] == [1.0, 1.6, 1.0]
+    assert [w[0] for w in line_words(lines[1])] == ['1.', 'Pora', 'sportów']
+    assert line_words(lines[1])[2][2]['style'] == 'bold'             # drawn bold at the heading line's size
+    assert lines[1]['gap'] == lines[1]['space']                      # a heading line is not justified
+    assert text_of(lines).startswith('Tekst przed.\n<h2>1. Pora <b>sportów</b></h2>\nDalszy tekst')
+    assert base_style('sup_h3_italic') == 'sup_italic' and base_style('h1_bold') == 'bold' and base_style(None) is None
+    assert abs(F.get('h2_regular', 100).size - 160) < 0.01 and abs(F.get('sup_h1_bold', 100).size - 200 * 0.62) < 0.01
+    F.set_heading_scale([3, 2, 1.5, 1.2])
+    assert abs(F.get('h2_regular', 100).size - 200) < 0.01
+    F.set_heading_scale([2.0, 1.6, 1.3, 1.1])
+
+
+def test_a_heading_line_in_body_text_takes_the_slots_it_needs(tmp_path):
+    p = _para('p', 'u1', 14, 40, 560, 100)
+    doc = _doc(tmp_path, [[p]])
+    pl = 'Krótki wstęp.\n<h1>Rozdział pierwszy</h1>\n' + _pl(300)
+    plan = L.make_plan(doc, {'units': {'u1': {'pl': pl, 'edited': True}}}, _fonts())
+    lines = plan['pages'][0]['lines']
+    head = [ln for ln in lines if [w[0] for w in ln['words']] == ['Rozdział', 'pierwszy']]
+    assert len(head) == 1
+    h, prev = head[0], lines[lines.index(head[0]) - 1]
+    body = plan['pages'][0]['body']['size_px']
+    assert abs(h['size'] - 2.0 * body) < 0.01
+    assert h['baseline'] - prev['baseline'] >= 2 * PITCH - 0.5      # it sits on a later slot: room for its height
+    used = plan['pages'][0]['body']['used']
+    assert used == len(lines) + (round((h['baseline'] - prev['baseline']) / PITCH) - 1)
+    assert not [c for c in plan['report']['checks'] if c['kind'] == 'collision']

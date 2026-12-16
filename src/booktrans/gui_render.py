@@ -245,7 +245,7 @@ class RenderWindow(tk.Toplevel):
         r = self.project.render_settings
         self.bv = {k: tk.StringVar(value=str(r.get(k, ''))) for k in
                    ('font', 'bold_font', 'italic_font', 'f2_font', 'tracking', 'size_scale', 'word_space', 'paragraph_indent',
-                    'background', 'ink', 'resolution', 'output_dpi', 'page_position')}
+                    'heading_sizes', 'background', 'ink', 'resolution', 'output_dpi', 'page_position')}
         self.bv_fit = tk.BooleanVar(value=bool(r.get('page_fit', True)))
         f.columnconfigure(1, weight=1)
         row = 0
@@ -269,6 +269,8 @@ class RenderWindow(tk.Toplevel):
         self._row(f, row, 'Word space ×', ttk.Entry(f, textvariable=self.bv['word_space'], width=10), '0.5 … 3'); row += 1
         self._row(f, row, 'Paragraph indent', ttk.Entry(f, textvariable=self.bv['paragraph_indent'], width=10),
                   'em; blank = as original'); row += 1
+        self._row(f, row, 'H1, H2, H3, H4 ×', ttk.Entry(f, textvariable=self.bv['heading_sizes'], width=16),
+                  'of the text size'); row += 1
         ttk.Checkbutton(f, text='fit size and letter-spacing per page', variable=self.bv_fit).grid(
             row=row, column=0, columnspan=3, sticky='w', pady=2); row += 1
         self._row(f, row, 'Background', ttk.Combobox(f, textvariable=self.bv['background'], values=BACKGROUNDS,
@@ -390,11 +392,18 @@ class RenderWindow(tk.Toplevel):
             bt = ttk.Button(mk, text=label, width=len(label) + 1, command=lambda t=tag: self.mark_selection(t))
             bt.pack(side='left', padx=(0, 2))
             self.markup_btns.append(bt)
-        ttk.Label(f, text='German original', foreground=MUTED).grid(row=15, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        hk = ttk.Frame(f)
+        hk.grid(row=15, column=0, columnspan=3, sticky='w', pady=(2, 0))
+        ttk.Label(hk, text='Heading size:', foreground=MUTED).pack(side='left', padx=(0, 4))
+        for tag in ('h1', 'h2', 'h3', 'h4'):
+            bt = ttk.Button(hk, text=tag.upper(), width=4, command=lambda t=tag: self.mark_selection(t))
+            bt.pack(side='left', padx=(0, 2))
+            self.markup_btns.append(bt)
+        ttk.Label(f, text='German original', foreground=MUTED).grid(row=16, column=0, columnspan=3, sticky='w', pady=(8, 0))
         self.block_german = tk.Text(f, wrap='word', height=5, bg=TEXT_BG, fg=MUTED, relief='flat', state='disabled',
                                     padx=6, pady=4)
-        self.block_german.grid(row=16, column=0, columnspan=3, sticky='nsew', pady=(2, 0))
-        f.rowconfigure(16, weight=1)
+        self.block_german.grid(row=17, column=0, columnspan=3, sticky='nsew', pady=(2, 0))
+        f.rowconfigure(17, weight=1)
         self._block_state()
 
     # ------------------------------------------------------------------ status, loading, layout
@@ -836,7 +845,7 @@ class RenderWindow(tk.Toplevel):
         self._fill_edits_row()
 
     def mark_selection(self, tag):
-        """Wrap the selected Polish text in ``<tag>…</tag>`` (i, b, sp, f2, sup), or with ``''`` remove the markup tags
+        """Wrap the selected Polish text in ``<tag>…</tag>`` (i, b, sp, f2, sup, h1…h4), or with ``''`` remove the markup tags
         inside the selection.  The text is not saved: press Save text to see it on the page."""
         t = self.block_text
         if str(t.cget('state')) != 'normal':
@@ -853,7 +862,7 @@ class RenderWindow(tk.Toplevel):
         t.tag_remove('sel', '1.0', 'end')
         t.tag_add('sel', a, '%s + %d chars' % (a, len(new)))
         self.status('Marked; press Save text to lay it out (tags: <i> italic, <b> bold, <sp> spaced, <f2> font B, '
-                    '<sup> superscript).')
+                    '<sup> superscript, <h1>…<h4> heading size on its own line).')
 
     def revert_text(self):
         info = self.session.block_info(self.pi, self.sel) if self.sel else None

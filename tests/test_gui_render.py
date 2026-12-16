@@ -268,6 +268,12 @@ def test_mark_selection_wraps_and_clears_tags(win):
     assert t.get('1.0', 'end-1c') == 'ut ipse advocatus valeat'
     assert 'Font B' in [str(b.cget('text')) for b in w.markup_btns]
     assert 'f2_font' in w.bv
+    t.tag_remove('sel', '1.0', 'end')
+    t.tag_add('sel', '1.3', '1.17')
+    w.mark_selection('h2')
+    assert t.get('1.0', 'end-1c') == 'ut <h2>ipse advocatus</h2> valeat'
+    assert {'H1', 'H2', 'H3', 'H4'} <= {str(b.cget('text')) for b in w.markup_btns}
+    assert w.bv['heading_sizes'].get() == '2.0, 1.6, 1.3, 1.1'
 
 
 def test_illustration_is_removed_turned_into_text_and_restored(win, monkeypatch):

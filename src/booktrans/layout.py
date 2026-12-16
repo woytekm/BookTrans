@@ -23,6 +23,8 @@ foot of a page (orphan), nor its last line alone at the head of the next (widow)
 
 Headings, captions, bylines and footnotes are set in their original block ("fixed frames").
 """
+import math
+
 import numpy as np
 
 from typeset import typeset, line_words, text_of, upper_keep_tags
@@ -368,23 +370,27 @@ class _Flow:
         items = ([carry] if carry else []) + [{'unit': u, 'text': self.tr[u]['pl'].strip(), 'fresh': True}
                                              for u in pending if self.start[u] <= pi]
         i, placed, new_carry, started, breaks, relaxed, orphan = 0, [], None, [], 0, False, None
+        pitch = slots[0]['pitch'] if slots else 0.0
         for it in items:
             ind = self.indent if it['fresh'] else 0.0
             lines, rel = self._typeset(it['text'], size, track, widths_all[i:], ind)
             relaxed |= rel
             room = n - i
-            if len(lines) <= room:
-                placed.append((it, lines, i)); i += len(lines)
+            need = [line_need(l, size, pitch) for l in lines]
+            if sum(need) <= room:
+                placed.append((it, lines, i)); i += sum(need)
                 if it['fresh']:
                     started.append(it['unit'])
                 continue
-            cut = room
+            cut, used = 0, 0
+            while cut < len(lines) and used + need[cut] <= room:
+                used += need[cut]; cut += 1
             if it['fresh'] and cut == 1 and len(lines) > 1:
                 cut = 0; breaks += 1; orphan = it['unit']  # orphan: the first line alone at the foot
             elif len(lines) - cut == 1 and cut >= 2:
                 cut -= 1; breaks += 1                      # widow: the last line alone at the next head
             if cut > 0:
-                placed.append((it, lines[:cut], i)); i += cut
+                placed.append((it, lines[:cut], i)); i += sum(need[:cut])
                 if it['fresh']:
                     started.append(it['unit'])
                 new_carry = {'unit': it['unit'], 'text': text_of(lines[cut:]), 'fresh': False,
@@ -450,7 +456,7 @@ class _Flow:
             lines, _ = self._typeset(it['text'], size, track, (round(slot['x2'] - slot['x1'], 2),),
                                      self.indent if it['fresh'] else 0.0)
             for line in lines:
-                k += 1
+                k += line_need(line, size, slot['pitch'])
                 plan_pages[pi]['lines'].append(_plan_line(line, it['unit'], slot['block'], 'paragraph', 'regular', size,
                                                           track, slot['x1'], slot['top'] + k * slot['pitch'] + r['asc'] * size,
                                                           overflow=True))
@@ -473,8 +479,10 @@ class _Flow:
             slots = self.slots[pi]
             for it, lines, i0 in placed:
                 u = it['unit']
+                j = i0
                 for k, line in enumerate(lines):
-                    s = slots[i0 + k]
+                    j += line_need(line, st['size'], slots[min(j, len(slots) - 1)]['pitch'])
+                    s = slots[min(j - 1, len(slots) - 1)]          # a heading line sits on the last of its slots
                     plan_pages[pi]['lines'].append(_plan_line(line, u, s['block'], 'paragraph', 'regular', st['size'],
                                                               st['track'], s['x1'], s['top'] + r['asc'] * st['size']))
                 info = unit_info.setdefault(u, {'unit': u, 'kind': 'body', 'lines': 0, 'size_px': round(st['size'], 2),
@@ -510,6 +518,18 @@ class _Flow:
             self.report['warnings'].append('body text needs %d more lines than the pages hold: overflow below the last frame' % k)
 
 
+HEADING_LEADING = 1.25            # a heading line (<h1>…<h4>) needs this × its size of height
+
+
+def line_need(line, size, pitch):
+    """Line slots (of ``pitch``) a typeset line takes at body ``size``: 1, or more for a heading line; it sits on the
+    last of them, the slots above give its height."""
+    k = line.get('scale', 1.0)
+    if k <= 1.0 or not pitch:
+        return 1
+    return max(1, int(math.ceil(k * size * HEADING_LEADING / pitch - 0.25)))
+
+
 def _forced_breaks_only_by_hand(units):
     """A newline in a text corrected by hand (``edited``, ``text_edits.py``) is a forced line break; in a machine
     translation it is a space (a model's stray newline must not break a line)."""
@@ -535,6 +555,8 @@ def _word(e):
 
 
 def _plan_line(line, unit, block, role, style, size, track, x, baseline, upper=False, overflow=False):
+    k = line.get('scale', 1.0)                       # a heading line (<h1>…<h4>): its own size
+    size, track = size * k, track * k
     d = {'unit': unit, 'block': block, 'role': role, 'style': style, 'size': round(size, 3), 'track': round(track, 4),
          'x': round(x + line['indent'] / M, 2), 'baseline': round(baseline, 2), 'width': round(line['width'] / M, 2),
          'gap': round(line['gap'] / M, 3), 'hyphen': bool(line['hyphen']),
@@ -817,7 +839,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
             for Wc in Ws:
                 lines, relaxed = typeset(text, font, Wc * M, 0.0, False, space_factor=word_space, track=track * M,
                                          fonts_for=lambda st, sz=size: fonts.get(st, sz * M), style=style, hyphenate=hyph)
-                if len(lines) <= cap and max(l['width'] for l in lines) / M <= Wc + 0.5:
+                if sum(line_need(l, size, pitch_at(size)) for l in lines) <= cap \
+                        and max(l['width'] for l in lines) / M <= Wc + 0.5:
                     return Wc, lines, relaxed
         return None
 
@@ -902,13 +925,15 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
             shift = 0
             if grow == 'up' and fi == len(frames) - 1 and n_here > len(tops):
                 shift = n_here - len(tops)            # beside its figure, foot aligned: extra lines go above
+            ex = 0                                    # extra grid lines taken by heading lines (<h1>…<h4>)
             for k in range(n_here):
                 if li >= len(lines):
                     break
                 line = lines[li]
                 width = line['width'] / M
                 x = x2 - width if anchor == 'right' else ((x1 + x2) / 2 - width / 2 if anchor == 'center' else x1)
-                kk = k - shift
+                ex += line_need(line, size, pitch_s) - 1
+                kk = k - shift + ex
                 top = tops[kk] if 0 <= kk < len(tops) else (tops[-1] + (kk - len(tops) + 1) * pitch if kk >= 0
                                                             else tops[0] + kk * pitch)
                 plan_pages[pi]['lines'].append(_plan_line(line, uid, b['block_id'], first['role'], style, size, track, x,
