@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.56 — heading sizes H1-H4 in corrected text
+
+Owner's request: H1, H2, H3, H4 heading sizes in the render window's formatter.
+
+- Markup `<h1>…</h1>` … `<h4>…</h4>` in a text corrected by hand; buttons **H1 H2 H3 H4** under *Mark selection*.
+  The marked words stand on their own line(s) (forced breaks before and after), at the heading size × the size of the
+  text they are in (body text: the page's body size; a heading or caption frame: its fitted size), never hyphenated,
+  not justified, with a word space of the heading's size. Combine with Bold / Italic / Spaced as usual.
+- Sizes: Book tab **H1, H2, H3, H4 ×**, default `2.0, 1.6, 1.3, 1.1` (`project.json` -> `render.heading_sizes`,
+  0.5 … 4; `render.py --heading-sizes`, passed by the project's render command).
+- Body text: a heading line takes as many line slots as its height needs (1.25 × its size), sitting on the last of
+  them; the page fit counts them. Frames count them too; a heading line that does not fit its frame is reported as
+  overflow.
+- `typeset`: styles `h<n>_<style>` (`Fonts.get`, `Fonts.set_heading_scale`, `base_style`), a typeset line has
+  `scale`; `layout.line_need`; `_plan_line` sets a heading line at its size.
+- `text_of` closes tags in proper nesting order (`<h2>… <b>…</b></h2>`, before: `</h2></b>`).
+- Tests: 4 new.
+
 ## 0.55 — forced line breaks in corrected text
 
 Owner's question: a new line typed in the render window's Translation box was set as a space.

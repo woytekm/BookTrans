@@ -18,7 +18,7 @@ import layout as L
 import render as R
 import render_overrides as RO
 import text_edits as TE
-from project import ProjectError, _font_path, check_render
+from project import ProjectError, _font_path, check_render, heading_sizes
 from typeset import Fonts
 
 CHECK_KINDS = ('collision', 'overflow', 'drift', 'blank', 'loose', 'tight')
@@ -99,6 +99,10 @@ class RenderSession:
         if specs != self._fonts_key or self._fonts is None:
             self._fonts = Fonts(*specs)
             self._fonts_key = specs
+        try:
+            self._fonts.set_heading_scale(heading_sizes(r))
+        except ProjectError:
+            pass                                        # a bad value is refused when the settings are saved
         return self._fonts
 
     def _ink(self, fonts):

@@ -70,6 +70,7 @@ DEFAULT_RENDER = {
     'size_scale': 1.0,          # multiplies the fitted font size
     'word_space': 1.0,          # multiplies the natural word space
     'paragraph_indent': '',     # '' = as in the original | first-line indent in em
+    'heading_sizes': '2.0, 1.6, 1.3, 1.1',   # <h1>…<h4> marked in a corrected text: size × the text's size
     'page_fit': True,           # fit size and letter-spacing of the body text per page
     'ink': 'auto',              # text colour: auto (measured from the scan) | R,G,B
 }
@@ -165,6 +166,18 @@ def _font_file(spec, base):
     return Path(s.rsplit('@', 1)[0]) if '@' in s else Path(s)
 
 
+def heading_sizes(r):
+    """The four sizes of <h1>…<h4> from render settings (×, 0.5 … 4).  Raises ProjectError."""
+    v = r.get('heading_sizes', DEFAULT_RENDER['heading_sizes'])
+    try:
+        out = [float(x) for x in (v if isinstance(v, (list, tuple)) else str(v).replace(';', ',').split(','))]
+        if len(out) != 4 or not all(0.5 <= x <= 4 for x in out):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ProjectError('heading sizes must be four numbers from 0.5 to 4, e.g. 2.0, 1.6, 1.3, 1.1 (H1 … H4)')
+    return out
+
+
 def check_render(r, base=None):
     """Validate render settings; raises ProjectError with a readable message."""
     if r.get('background') not in BACKGROUNDS:
@@ -190,6 +203,7 @@ def check_render(r, base=None):
                 raise ValueError
         except (TypeError, ValueError):
             raise ProjectError('%s must be a number from %g to %g' % (k.replace('_', ' '), lo, hi))
+    heading_sizes(r)
     ind = str(r.get('paragraph_indent', '')).strip()
     if ind:
         try:
@@ -617,6 +631,7 @@ class Project:
                '--background', r['background'], '--resolution', resolution or r['resolution'],
                '--tracking', str(r['tracking']).strip() or 'auto', '--size-scale', str(r['size_scale']),
                '--word-space', str(r['word_space']), '--ink', str(r['ink']).replace(' ', ''),
+               '--heading-sizes', ','.join('%g' % x for x in heading_sizes(r)),
                '--dpi', str(r.get('output_dpi') or 300), '--page-position', r.get('page_position') or 'original']
         for k, flag in (('font', '--font'), ('bold_font', '--bold-font'), ('italic_font', '--italic-font'),
                         ('f2_font', '--f2-font')):

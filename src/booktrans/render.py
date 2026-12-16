@@ -440,6 +440,8 @@ def main():
     ap.add_argument('--pdf-dpi', type=float, help='PDF resolution (default: the page resolution, so the PDF has the physical size of the scans)')
     ap.add_argument('--text-edits', type=Path, default=None,
                     help='human corrections of the translation (review/text_edits.json, text_edits.py), set over it')
+    ap.add_argument('--heading-sizes', default='2,1.6,1.3,1.1',
+                    help='sizes of <h1>…<h4> in corrected texts, × the size of the text they are in (default 2,1.6,1.3,1.1)')
     ap.add_argument('--figure-edits', type=Path, default=None,
                     help='human decisions about illustrations: removed or turned into text (review/figure_edits.json, figure_edits.py)')
     ap.add_argument('--no-page-fit', action='store_true',
@@ -474,7 +476,14 @@ def main():
         import render_overrides
         settings['blocks'], settings['pages'], stale = render_overrides.resolve(doc, render_overrides.load(a.overrides))
         log.info('render', 'overrides: %d block(s), %d page(s) adjusted by hand' % (len(settings['blocks']), len(settings['pages'])))
-    names, rep = render(doc, trans, out, Fonts(a.font, a.bold_font, a.italic_font, a.f2_font), a.background, ink, a.resolution, a.paragraph_indent,
+    fonts = Fonts(a.font, a.bold_font, a.italic_font, a.f2_font)
+    try:
+        hs = [float(x) for x in a.heading_sizes.split(',')]
+        assert len(hs) == 4 and all(0.5 <= x <= 4 for x in hs)
+    except (ValueError, AssertionError):
+        ap.error('--heading-sizes: four numbers from 0.5 to 4, e.g. 2,1.6,1.3,1.1')
+    fonts.set_heading_scale(hs)
+    names, rep = render(doc, trans, out, fonts, a.background, ink, a.resolution, a.paragraph_indent,
                         None if a.tracking == 'auto' else float(a.tracking), a.size_scale, a.word_space,
                         pages=pages, settings=settings, pdf=a.pdf, pdf_dpi=a.pdf_dpi, output_dpi=a.dpi, position=a.page_position)
     for s in stale:
