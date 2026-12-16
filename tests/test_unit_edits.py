@@ -173,3 +173,23 @@ def test_characters_added_at_the_end_of_a_flagged_word_decide_it():
     u = _edited(raw, raw, raw.replace(' fin ', ' find '))
     assert ue.edit_touches(u, raw.index('fin '), raw.index('fin ') + 3, 'fin')
     assert not ue.edit_touches(u, raw.index('Text'), raw.index('Text') + 4, 'Text')
+
+
+# ---------------------------------------------------------------- finding a flag's word in the current text
+def test_nearest_word_prefers_the_whole_word_near_the_offset():
+    t = 'Inhalts-Verzeichnis ichn; ia Wintersport'          # Winterführer, page I: the flag is the second "ichn"
+    assert ue.nearest_word(t, 'ichn', 20) == t.index(' ichn') + 1
+    assert ue.nearest_word(t, 'ichn', 0) == t.index(' ichn') + 1   # a piece of "Verzeichnis" is not the word
+    assert ue.nearest_word('Ein Ort, ein Fin, ein Ort.', 'Ort', 20) == 22
+    assert ue.nearest_word('abc', 'x', 0) is None
+
+
+def test_current_offset_follows_corrections_and_the_human_edit():
+    raw = 'Die grösseren Sportplätzen t namentlich bei den'
+    c = [{'offset': raw.index('grösseren'), 'before': 'grösseren', 'after': 'größeren', 'rule': 'x'}]   # one shorter
+    corrected = raw.replace('grösseren', 'größeren')
+    u = {'unit_id': 'u', 'text_raw': raw, 'text': corrected, 'ocr_corrections': c}
+    assert corrected[ue.current_offset(u, raw.index(' t ') + 1)] == 't'
+    u.update(text_ocrfix=corrected, text='Bei den größeren Sportplätzen ist namentlich bei den', ocr_edited=True)
+    k = ue.current_offset(u, raw.index('namentlich'))
+    assert u['text'][k:k + 10] == 'namentlich'

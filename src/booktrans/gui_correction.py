@@ -413,7 +413,8 @@ class CorrectionWindow(tk.Toplevel):
         return self.save() if a else True
 
     def locate(self, mark):
-        """Put the cursor on the word of ``mark`` in the editor text (best effort: the text may have been edited)."""
+        """Put the cursor on the word of ``mark`` in the editor text: the occurrence nearest to where the mark's offset
+        lands in the current text (shifted through the automatic corrections and the human edit), as a whole word."""
         if self._orig is None:
             return False
         text = self.editor.get('1.0', 'end-1c')
@@ -426,17 +427,29 @@ class CorrectionWindow(tk.Toplevel):
         needle = mark['after'] if mark['kind'] in ('auto', 'human') and mark.get('after') else mark.get('token')
         if not needle:
             return False
-        enc = json.dumps(needle, ensure_ascii=False)[1:-1]
-        est = start + len(json.dumps(' ' * mark['offset'])) - 2
         end = text.find('",\n', start)                          # end of this unit's "text" value (the next key follows)
         end = len(text) if end < 0 else end
-        pos = text.find(enc, max(start, est - 40), end)
-        if pos < 0:
+        try:
+            value = json.loads('"%s"' % text[start:end])         # the text as typed in the editor, unescaped
+        except ValueError:                                       # a half-typed escape: search in the raw editor text
+            value = None
+        unit = self.app.index.units.get(mark['unit']) if self.app.index else None
+        if value is not None and unit is not None:
+            near = unit_edits.current_offset(unit, mark['offset'])
+            if value != unit.get('text'):                        # unsaved typing in the editor
+                near = unit_edits.map_offset(unit.get('text', ''), value, near)
+            k = unit_edits.nearest_word(value, needle, near)
+            if k is None:
+                pos, n = start, 0
+            else:
+                pos = start + len(json.dumps(value[:k], ensure_ascii=False)) - 2
+                n = len(json.dumps(needle, ensure_ascii=False)) - 2
+        else:
+            enc = json.dumps(needle, ensure_ascii=False)[1:-1]
             pos = text.find(enc, start, end)
-        if pos < 0:
-            pos, enc = start, ''
+            pos, n = (start, 0) if pos < 0 else (pos, len(enc))
         self.editor.tag_remove('locate', '1.0', 'end')
-        a, b = '1.0+%dc' % pos, '1.0+%dc' % (pos + max(len(enc), 1))
+        a, b = '1.0+%dc' % pos, '1.0+%dc' % (pos + max(n, 1))
         self.editor.tag_add('locate', a, b)
         self.editor.mark_set('insert', a)
         self.editor.see(a)

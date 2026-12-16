@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.52 — "Find in the text" lands on the flagged word, not on an earlier copy of it
+
+- Owner's report after 0.51: correcting a yellow (watch) word did not turn it green. Clicking a mark put the cursor on
+  the first occurrence of its word at or after a rough position, also inside a longer word: `ichn` in `Verzeichnis`
+  before the flagged `ichn`, `t` in `Sportplätzen`, `Ort` earlier in the paragraph. Watch flags are mostly real words
+  (`suspect`: Fin/Ein, unknown names), which recur, so the cursor often sat on another copy of the word; correcting it
+  there changed the wrong place and left the flag open. The position also ignored the automatic corrections before
+  the word (`grösseren` -> `größeren` shifts everything after it) and earlier human edits.
+- `locate` now maps the mark's offset (in `text_raw`) through the automatic corrections (`unit_edits.current_offset`),
+  the saved human edit and any unsaved typing in the editor (`map_offset`), and picks the occurrence nearest to it,
+  preferring whole words (`nearest_word`).
+- Checked in the real GUI on the Winterführer (Xvfb): click a mark, correct the word at the cursor, save, for 174
+  flags on 34 pages (125 uncertain, 49 watch): all turned green; before, 4 of 36 landed on the wrong word.
+- If you corrected words after a jump in 0.51 or earlier, check those paragraphs: an edit may have gone to another
+  copy of the flagged word.
+
 ## 0.51 — correcting one word no longer decides the whole paragraph
 
 - Bug (owner's report): in the OCR correction window, fixing one red word in the editor and saving turned every flag of
