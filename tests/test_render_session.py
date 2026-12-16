@@ -84,3 +84,13 @@ def test_book_settings_are_validated_and_saved(demo):
 def test_render_command_with_pdf(demo):
     c = demo.render_command(pages='2', pdf=True)
     assert c[c.index('--pdf') + 1] == 'book.pdf' and c[c.index('--pages') + 1] == '2'
+
+
+def test_a_newline_in_a_corrected_heading_breaks_its_line(demo):
+    s = RS.RenderSession(demo).load()
+    uid = s.block(0, 's1-h1')['unit_id']
+    s.set_text(uid, 'Kościół\nw Byczynie')
+    plan = s.relayout()
+    lines = [ln for ln in plan['pages'][0]['lines'] if ln['unit'] == uid]
+    assert [[w[0] for w in ln['words']] for ln in lines] == [['KOŚCIÓŁ'], ['W', 'BYCZYNIE']] or \
+        [[w[0] for w in ln['words']] for ln in lines] == [['Kościół'], ['w', 'Byczynie']]

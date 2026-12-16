@@ -301,7 +301,7 @@ resolution, *book.pdf*, then `render.py` as a subprocess -> `<project>/render/`;
 Stage A already has the window as a separate, per-page, reused toplevel with the page image fitted to it.
 
 **Correcting the translation by hand** (since 2026-11-19): in the render window's Block tab the Polish of the selected block is
-editable; *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
+editable (Enter = a forced line break, kept only in a text corrected by hand); *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
 *Machine translation* removes the correction. The German original is shown below it (read-only). A saved text is run through
 the translation checks (punctuation, `<i>` markup); a problem is reported in the status line, the text is saved anyway. The
 Book tab counts the corrected blocks and lists corrections whose German changed since (*Show…*: their text, *Delete them*).

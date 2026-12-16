@@ -181,7 +181,7 @@ _REF_FONTS = {}
 
 
 def pieces_of(text, font, track=0.0):
-    """Split text into pieces with break kinds: space | glue | hard | soft | None (last).
+    """Split text into pieces with break kinds: space | glue | hard | soft | newline (a forced line break) | None (last).
 
     Widths are measured once per (font file, text) at a reference size and scaled to ``font.size``; the
     layout tries many sizes of the same paragraph, and measuring is the expensive part."""
@@ -201,14 +201,27 @@ def pieces_of(text, font, track=0.0):
     return [{'t': p['t'], 'w': p['w'] * k + track * len(p['t']), 'brk': p['brk'], 'track': track} for p in base]
 
 
+def _words_and_breaks(text):
+    """Words of a text and, per word, whether a forced line break (a newline typed by a human) follows it."""
+    words, nl = [], []
+    for k, seg in enumerate(text.split('\n')):
+        ws = seg.split()
+        if k and words and not nl[-1]:
+            nl[-1] = True
+        words += ws
+        nl += [False] * len(ws)
+    return words, nl
+
+
 def _pieces_of(text, font, track=0.0):
-    words = text.split()
+    words, nl = _words_and_breaks(text)
     merged = []                       # (word, glue_to_next)
     for i, w in enumerate(words):
-        glue = w.lower().strip('.,;:') in SINGLE_LETTER and i + 1 < len(words) and len(w.strip('.,;:')) == 1
+        glue = w.lower().strip('.,;:') in SINGLE_LETTER and i + 1 < len(words) and len(w.strip('.,;:')) == 1 \
+            and not nl[i]
         merged.append((w, glue))
     out = []
-    for w, glue in merged:
+    for wi, (w, glue) in enumerate(merged):
         subs = re.split(r'(?<=[-–—])', w)          # hard break after hyphens / dashes
         for si, sub in enumerate(subs):
             parts = [sub]
@@ -229,7 +242,7 @@ def _pieces_of(text, font, track=0.0):
                 elif si < len(subs) - 1:
                     brk = 'hard'
                 else:
-                    brk = 'glue' if glue else 'space'
+                    brk = 'newline' if nl[wi] else ('glue' if glue else 'space')
                 done += part
                 wpart = font.getlength(done) - cum if len(parts) > 1 else font.getlength(part)
                 cum += wpart
@@ -289,15 +302,17 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
             open_.add(name)
         pos = m.end()
     chars += [(c, frozenset(open_)) for c in text[pos:]]
-    words, cur = [], []
+    words, cur, nl = [], [], []
     for c, t in chars:
         if c.isspace():
             if cur:
-                words.append(cur); cur = []
+                words.append(cur); nl.append(False); cur = []
+            if c == '\n' and words:
+                nl[-1] = True
         else:
             cur.append((c, t))
     if cur:
-        words.append(cur)
+        words.append(cur); nl.append(False)
     out = []
     plain = [''.join(c for c, _ in w) for w in words]
     for wi, w in enumerate(words):
@@ -309,7 +324,7 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
                 runs.append([c, t])
         word = plain[wi]
         glue = word.lower().strip('.,;:') in SINGLE_LETTER and wi + 1 < len(words) and len(word.strip('.,;:')) == 1
-        end = None if wi == len(words) - 1 else ('glue' if glue else 'space')
+        end = None if wi == len(words) - 1 else ('newline' if nl[wi] else ('glue' if glue else 'space'))
         if len(runs) == 1:
             t = runs[0][1]
             st = _style_of(base_style, t)
@@ -360,8 +375,9 @@ def break_lines(pieces, widths, space, hyph_w, justify, rmin=RMIN, rmax=RMAX, un
             return memo[k]
         best = (INF, None)
         for b in range(a, n):
-            last = b == n - 1
             brk = pieces[b]['brk']
+            forced = brk == 'newline'                 # a line break typed by a human: the line ends here
+            last = b == n - 1 or forced
             if not last and brk not in ('space', 'hard', 'soft'):
                 continue
             w_pieces = pw[b + 1] - pw[a]
@@ -395,6 +411,8 @@ def break_lines(pieces, widths, space, hyph_w, justify, rmin=RMIN, rmax=RMAX, un
             rest, _ = solve(b + 1, ln + 1)
             if cost + rest < best[0]:
                 best = (cost + rest, b)
+            if forced:
+                break
         memo[k] = best
         return best
 
@@ -450,23 +468,25 @@ def typeset(text, font, W, indent, justify, space_factor=1.0, track=0.0, widths=
         lines = []; a = 0
         while a < len(pieces):
             b = a
-            while b + 1 < len(pieces) and sum(p['w'] for p in pieces[a:b + 2]) + space * (b + 1 - a) <= widths(len(lines)):
+            while b + 1 < len(pieces) and pieces[b]['brk'] != 'newline' \
+                    and sum(p['w'] for p in pieces[a:b + 2]) + space * (b + 1 - a) <= widths(len(lines)):
                 b += 1
             lines.append((a, b)); a = b + 1
         justify = False; relaxed = True
     out = []
     for ln, (a, b) in enumerate(lines):
         seg = pieces[a:b + 1]
+        forced = seg[-1]['brk'] == 'newline'
         last = b == len(pieces) - 1
         gaps = sum(1 for p in seg[:-1] if p['brk'] in ('space', 'glue'))
         hyph = (not last) and seg[-1]['brk'] == 'soft'
         wpieces = sum(p['w'] for p in seg) + (hyph_w if hyph else 0.0)
         width = widths(ln)
         gap = space
-        if justify and not last and gaps:
+        if justify and not last and not forced and gaps:     # a line ended by hand is set like a paragraph's last
             gap = (width - wpieces) / gaps
         out.append({'pieces': seg, 'gap': gap, 'space': space, 'hyphen': hyph, 'width': wpieces + gaps * gap,
-                    'indent': indent if ln == 0 else 0.0, 'last': last})
+                    'indent': indent if ln == 0 else 0.0, 'last': last, 'forced': forced})
     return out, relaxed
 
 
@@ -484,7 +504,7 @@ def line_words(line):
             if cur is not None:                     # style change inside a word
                 words.append(_entry(cur, join=True))
             cur = {'t': p['t'], 'w': p['w'], 'key': key}
-        if p['brk'] in ('space', 'glue') or i == len(pieces) - 1:
+        if p['brk'] in ('space', 'glue', 'newline') or i == len(pieces) - 1:
             words.append(_entry(cur, join=False)); cur = None
     return words
 
@@ -503,7 +523,7 @@ def _entry(cur, join):
 
 def text_of(lines):
     """The text of typeset lines (to typeset the rest of a paragraph again, e.g. on the next page), with its
-    ``<i>``/``<b>``/``<sp>`` tags."""
+    ``<i>``/``<b>``/``<sp>`` tags and its forced line breaks (newlines)."""
     out, open_, space = '', (), ''
     for ln in lines:
         for p in ln['pieces']:
@@ -516,6 +536,8 @@ def text_of(lines):
             out += space + p['t']; space = ''
             if p['brk'] in ('space', 'glue'):
                 space = ' '
+            elif p['brk'] == 'newline':
+                space = '\n'
         if ln['pieces'] and ln['pieces'][-1]['brk'] in ('space', 'glue', None):
             space = ' '
     return (out + ''.join('</%s>' % t for t in reversed(open_))).strip()

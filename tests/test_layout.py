@@ -606,3 +606,40 @@ def test_section_end_override_is_checked():
     RO.check_page({'section_end': True})
     with pytest.raises(ValueError):
         RO.check_page({'section_end': 'yes'})
+
+
+# ---------------------------------------------------------------- forced line breaks (newlines typed by hand)
+def test_a_newline_forces_a_line_break_and_survives_text_of():
+    f = _fonts().get('regular', 8 * 16)
+    t = '— 3 —\nA. Uwagi ogólne. ' + PL.strip() + '\nKoniec'
+    lines, _ = typeset(t, f, 8 * 300, 0.0, True)
+    assert [w[0] for w in line_words(lines[0])] == ['—', '3', '—'] and lines[0]['forced']
+    assert lines[0]['gap'] == lines[0]['space']                     # not stretched like a justified line
+    assert [w[0] for w in line_words(lines[-1])] == ['Koniec']
+    assert lines[-2]['forced'] and lines[-2]['gap'] == lines[-2]['space']
+    assert text_of(lines) == t.strip() and text_of(lines[1:]).endswith('.\nKoniec')
+    ff = lambda st: _fonts().get(st, 8 * 16)
+    lines, _ = typeset('<b>— 3 —</b>\nA. <i>Uwagi</i> ogólne.', f, 8 * 300, 0.0, True, fonts_for=ff)
+    assert len(lines) == 2 and text_of(lines) == '<b>— 3 —</b>\nA. <i>Uwagi</i> ogólne.'
+    lines, _ = typeset('a\n\n  b', f, 8 * 300, 0.0, True)         # blank lines do not make empty lines
+    assert [[w[0] for w in line_words(ln)] for ln in lines] == [['a'], ['b']]
+
+
+def test_newlines_break_lines_only_in_a_text_corrected_by_hand(tmp_path):
+    h = _para('h', 'uh', 1, 100, 500, 40)
+    h['role'] = 'heading'
+    h['bbox'] = [100, 30, 500, 110]
+    doc = _doc(tmp_path, [[h, _para('p', 'u1', 6, 40, 560, 140)]])
+    text = '— 3 —\nA. Uwagi ogólne.'
+    for edited, n in ((True, 2), (False, 1)):
+        trans = {'units': {'uh': {'pl': text, 'edited': edited}, 'u1': {'pl': _pl(380)}}}
+        plan = L.make_plan(doc, trans, _fonts())
+        hl = [ln for ln in plan['pages'][0]['lines'] if ln['unit'] == 'uh']
+        assert len(hl) == n, (edited, [[w[0] for w in ln['words']] for ln in hl])
+    # a paragraph carried to the next page keeps its forced break
+    p1, p2 = _para('p1', 'u1', 4, 40, 560, 100), _para('p2', 'u2', 4, 40, 560, 100)
+    doc = _doc(tmp_path, [[p1], [p2]])
+    pl = _pl(400) + '\nOstatnia linia.'
+    plan = L.make_plan(doc, {'units': {'u1': {'pl': pl, 'edited': True}, 'u2': {'pl': _pl(200)}}}, _fonts())
+    lines = [ln for pg in plan['pages'] for ln in pg['lines'] if ln['unit'] == 'u1']
+    assert [w[0] for w in lines[-1]['words']] == ['Ostatnia', 'linia.']

@@ -809,8 +809,8 @@ class RenderWindow(tk.Toplevel):
             self.block_german.configure(state='normal')
             self.block_german.insert('1.0', german)
             self.block_german.configure(state='disabled')
-            self.text_head.configure(text='Translation (corrected by hand)' if info.get('edited') else
-                                     'Translation (machine; edit and Save text to correct it)')
+            self.text_head.configure(text='Translation (corrected by hand; Enter = new line)' if info.get('edited') else
+                                     'Translation (machine; edit and Save text to correct it; Enter = new line)')
         self._block_state(info)
         if not info['unit']:
             self.block_text.configure(state='disabled')
