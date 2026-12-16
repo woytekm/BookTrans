@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.53 — body text: no overprinted lines, no holes, no spill into the next chapter
+## 0.53 — body text: no overprinted lines, no holes; a page can end the text before a new chapter
 
 Owner's report: on the Winterführer's full-text pages the translation did not fit. Three layout bugs:
 
@@ -12,11 +12,14 @@ Owner's report: on the Winterführer's full-text pages the translation did not f
 - **An empty line in the middle of a paragraph**: two text lines read by OCR as one tall line left a hole in the
   block's slots. A missing line (1-2) inside a block gets its slot back.
 - **The end of the table of contents on page 1 of the text**: page V's entries did not fit and ran on over the blank
-  "Notizen" page onto page 1, and everything after drifted a page section later. Body text no longer runs over a
-  gap of pages without body text when the original did not run on there (a new chapter); what does not fit is drawn
-  below that page's text with a warning. A paragraph that crosses a plate in the original still runs on.
+  "Notizen" page onto page 1, and everything after drifted a page section later. New page setting **Text ends on
+  this page** (render window, *Page* tab; `section_end` in `review/render_overrides.json`): nothing is carried to the
+  next text page; what does not fit is drawn below that page's text with a warning ("do not fit before the end of
+  the section"). Owner's decision: set by hand, not detected - a page ending a paragraph before a plate looks the
+  same to the layout as the end of a chapter before a blank page (the art-history book). Without the mark the text
+  runs on as before. *Automatic* clears only the fit, not this mark.
 - Winterführer pages 1-5: collisions 9 -> 4 (the rest on the contents pages), drift 14 -> 7; page 1 starts with its
-  own text and page 2 ends where the original ends. Still wrong, separate problems: words taken for drawings in stage 1
+  own text (with page V marked) and page 2 ends where the original ends. Still wrong, separate problems: words taken for drawings in stage 1
   (page 2 top right, page 3 "4. Gefahren des Wintersports") stay as German pixels and are missing from the
   translation; table-of-contents pages are flowed like body text.
 

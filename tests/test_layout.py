@@ -583,21 +583,26 @@ def test_a_line_missing_inside_a_block_gets_its_slot(tmp_path):
     assert len(tops) == 12 and max(b - a for a, b in zip(tops, tops[1:])) < 1.5 * PITCH
 
 
-def test_text_does_not_run_over_a_gap_into_the_next_chapter(tmp_path):
-    # contents (page 1), a blank page, then the first text page: in the original nothing runs on from page 1, so
-    # a translation too long for page 1 must not push lines onto page 3 (Winterführer: page V -> page 1)
+def test_text_ends_on_a_page_marked_as_section_end(tmp_path):
+    # contents (page 1), a blank page, then the first text page (Winterführer: page V -> page 1).  Without the mark the
+    # text runs on over the gap, as it must across a plate in the middle of a chapter; with it, it ends on page 1
     p1 = _para('p1', 'u1', 10, 40, 560, 100)
     p3 = _para('p3', 'u3', 10, 40, 560, 100)
     doc = _doc(tmp_path, [[p1], [], [p3]])
-    plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(2400)}, 'u3': {'pl': _pl(600)}}}, _fonts())
+    trans = {'units': {'u1': {'pl': _pl(2400)}, 'u3': {'pl': _pl(600)}}}
+    plan = L.make_plan(doc, trans, _fonts())
+    assert 'u1' in {l['unit'] for l in plan['pages'][2]['lines']}              # runs on over the gap (unchanged)
+    assert not any('end of the section' in w for w in plan['report']['warnings'])
+    plan = L.make_plan(doc, trans, _fonts(), {'pages': {0: {'section_end': True}}})
     assert {l['unit'] for l in plan['pages'][2]['lines']} == {'u3'}
-    assert any('next chapter' in w for w in plan['report']['warnings'])
+    assert any('end of the section' in w for w in plan['report']['warnings'])
+    assert any(l.get('overflow') for l in plan['pages'][0]['lines'])
     assert ''.join(_words_of(plan, 'u1')).replace('-', '') == _pl(2400).replace(' ', '').replace('-', '')
-    # a paragraph that runs on across a plate in the original still does
-    p1b = _para('p1', 'u1', 10, 40, 560, 100, last_short=False)
-    p3b = _para('p3a', 'u1', 3, 40, 560, 100)
-    p3c = _para('p3b', 'u3', 6, 40, 560, 100 + 4 * PITCH)
-    doc = _doc(tmp_path, [[p1b], [], [p3b, p3c]])
-    plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(1300)}, 'u3': {'pl': _pl(400)}}}, _fonts())
-    assert plan['pages'][2]['lines'][0]['unit'] == 'u1'
-    assert not any('next chapter' in w for w in plan['report']['warnings'])
+    assert plan['pages'][0]['body']['size_factor'] <= 1.0                      # the mark alone does not fix the fit
+
+
+def test_section_end_override_is_checked():
+    import render_overrides as RO
+    RO.check_page({'section_end': True})
+    with pytest.raises(ValueError):
+        RO.check_page({'section_end': 'yes'})

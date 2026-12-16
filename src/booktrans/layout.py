@@ -39,7 +39,7 @@ DEFAULTS = {
     'paragraph_indent_em': None, # None: as in the original
     'page_fit': True,            # fit size/tracking of the body text per page (False: one size, shrink only)
     'blocks': {},                # human adjustments per block id (render_overrides.resolve)
-    'pages': {},                 # human adjustments of the body fit per page index
+    'pages': {},                 # human adjustments per page index: body fit, section_end
 }
 
 # Per-page fit of the body text: (size factor, letter-spacing change in em, visual cost).  Tried in order of
@@ -394,9 +394,8 @@ class _Flow:
         blank = (n - i) if new_carry is None else 0
         carried = new_carry['lines'] if new_carry else 0
         last_page = k_next >= len(self.order)
-        # the next body page is not the next page (a blank or picture page between them) and the original text did
-        # not run on across that gap (a new chapter starts there): nothing may be carried over the gap - the
-        # Winterführer's table of contents (page V) pushed its last entries onto page 1 of the text
+        # a page marked as the end of a section: nothing may be carried to the next text page (the Winterführer's table
+        # of contents, page V, pushed its last entries onto page 1 of the text)
         if not last_page and self.closes_section(pi):
             last_page = True
         change = (COST_CHANGE[0] * abs(f - prev[0]) + COST_CHANGE[1] * abs(dtrack - prev[1])) if prev else 0.0
@@ -407,12 +406,15 @@ class _Flow:
                  'blank': blank, 'delayed': delayed, 'breaks': breaks, 'relaxed': relaxed, 'cost': cost}
         return cost, placed, new_carry, started, stats
 
+    def page_adjustment(self, pi):
+        return self.settings['pages'].get(pi) or self.settings['pages'].get(str(pi)) or {}
+
     def closes_section(self, pi):
-        """True when the body text must end on page ``pi``: the next body page is not the next page (a blank or
-        picture page lies between) and in the original no paragraph ran on from ``pi`` (a new chapter starts after
-        the gap).  A paragraph that runs on across a plate in the original may still do so."""
+        """True when the body text must end on page ``pi``: a human marked it so (``section_end`` in the page's
+        render overrides; the next text page starts a new chapter).  Not automatic: a page that ends a paragraph
+        before a plate looks the same to the layout as the end of a chapter before a blank page."""
         k = self.order.index(pi)
-        return k + 1 < len(self.order) and self.order[k + 1] > pi + 1 and not self.orig_carry.get(pi)
+        return k + 1 < len(self.order) and bool(self.page_adjustment(pi).get('section_end'))
 
     def choose(self, pi, carry, pending, lookahead, prev=None):
         """The best fit for page ``pi``: (total cost, simulate result).  With ``lookahead`` a fit is judged by its
@@ -422,8 +424,8 @@ class _Flow:
         nxt = self.order[k + 1] if lookahead and k + 1 < len(self.order) else None
         best = None
         cands = self.cands
-        adj = self.settings['pages'].get(pi) or self.settings['pages'].get(str(pi))
-        if adj:                                             # a human fixed this page's fit
+        adj = self.page_adjustment(pi)
+        if 'size_factor' in adj or 'track_delta_em' in adj:  # a human fixed this page's fit
             cands = [(float(adj.get('size_factor', 1.0)), float(adj.get('track_delta_em', 0.0)), 0)]
         for ci, cand in enumerate(cands):
             res = self.simulate(pi, cand, carry, pending, prev)
@@ -499,8 +501,8 @@ class _Flow:
                 rest = [u for u in pending if self.start[u] <= pi]
                 if carry or rest:
                     k = self.overflow(pi, carry, rest, plan_pages, unit_info)
-                    self.report['warnings'].append('page %d: %d line(s) do not fit before the next chapter: drawn below '
-                                                   'the text of this page' % (self.doc['pages'][pi]['page'], k))
+                    self.report['warnings'].append('page %d: %d line(s) do not fit before the end of the section: drawn '
+                                                   'below the text of this page' % (self.doc['pages'][pi]['page'], k))
                     carry, pending = None, [u for u in pending if u not in rest]
         # whatever is left: below the last frame of the last body page
         if (carry or pending) and self.order:

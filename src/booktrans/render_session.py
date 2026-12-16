@@ -256,7 +256,8 @@ class RenderSession:
         self.overrides = trial
 
     def clear_page(self, pi):
-        self.set_page(pi, **{k: None for k in self.page_adjustment(pi)})
+        """Back to the automatic fit (``section_end`` stays: it has its own switch)."""
+        self.set_page(pi, size_factor=None, track_delta_em=None)
 
     # ------------------------------------------------------------ book settings
     def save_settings(self, new):

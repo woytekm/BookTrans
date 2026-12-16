@@ -268,7 +268,8 @@ selects the text block under the pointer. Right, three tabs, each saving at once
 *Book* (font, bold, italic with file choosers, blank = the configured default font; letter-spacing auto/em, size, word space,
 paragraph indent, page fit, background, ink auto/R,G,B, final resolution; Apply validates with `project.check_render`; below, the fonts
 in use, the ink match and the base size); *Page* (the page's body fit: lines, empty lines, pushed paragraphs, size and letter-spacing;
-size factor and letter-spacing change to fix the fit by hand, *Automatic* to clear; the page's checks, selecting one outlines its
+size factor and letter-spacing change to fix the fit by hand, *Automatic* to clear; *Text ends on this page* (the next text page
+starts a new chapter: nothing runs on, what does not fit is drawn below the text); the page's checks, selecting one outlines its
 block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; for fixed frames size, letter-spacing,
 word space, max width, alignment; for any translated block *keep the original*; body blocks only the latter, the note says to adjust the
 page; the Polish text). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
