@@ -21,6 +21,7 @@ from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHE
                          ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto,
                          release_pending_images, reveal_in_file_manager, run_async)
 from project import BACKGROUNDS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
+from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
 from typeset import TAG as TAG_RE, default_fonts, default_fonts_file, font_spec
 
@@ -57,6 +58,52 @@ def fit_text(body):
 
 def checks_text(counts):
     return ' '.join('%s %d' % (CHECK_SHORT[k], counts[k]) for k in CHECK_KINDS if counts.get(k))
+
+
+class FigureTextDialog(tk.Toplevel):
+    """Turn an illustration into text: the area of the scan, the role, the text (one line per line of the original;
+    prefilled by a one-off OCR).  ``result``: (role, text) or None."""
+
+    def __init__(self, master, bid, crop, role, text):
+        super().__init__(master)
+        self.title('Illustration %s as text' % bid)
+        self.transient(master)
+        self.result = None
+        f = ttk.Frame(self, padding=10)
+        f.pack(fill='both', expand=True)
+        if crop is not None:
+            k = min(1.0, 560 / max(1, crop.width), 260 / max(1, crop.height))
+            if k < 1.0:
+                crop = crop.resize((max(1, int(crop.width * k)), max(1, int(crop.height * k))), Image.LANCZOS)
+            self._photo = SafePhoto(crop, master=self)
+            ttk.Label(f, image=self._photo).pack(anchor='w', pady=(0, 8))
+        rf = ttk.Frame(f)
+        rf.pack(fill='x')
+        ttk.Label(rf, text='Set as').pack(side='left', padx=(0, 6))
+        self.role = tk.StringVar(value=role)
+        ttk.Combobox(rf, textvariable=self.role, values=FE_ROLES, state='readonly', width=10).pack(side='left')
+        ttk.Label(f, text='German text, one line per line of the original (read by OCR: correct it):',
+                  foreground=MUTED).pack(anchor='w', pady=(8, 2))
+        self.text = tk.Text(f, wrap='none', height=8, width=64, bg=TEXT_BG, fg=TEXT_FG, insertbackground=TEXT_FG,
+                            relief='flat', padx=6, pady=4, undo=True)
+        self.text.pack(fill='both', expand=True)
+        self.text.insert('1.0', text)
+        bf = ttk.Frame(f)
+        bf.pack(anchor='e', pady=(8, 0))
+        ttk.Button(bf, text='Cancel', command=self.destroy).pack(side='right')
+        ttk.Button(bf, text='OK', command=self._ok).pack(side='right', padx=6)
+        self.bind('<Escape>', lambda _e: self.destroy())
+        self.text.focus_set()
+        self.grab_set()
+        self.wait_window(self)
+
+    def _ok(self):
+        t = self.text.get('1.0', 'end').strip()
+        if not t:
+            messagebox.showerror('Illustration', 'The text is empty: Cancel keeps the illustration.', parent=self)
+            return
+        self.result = (self.role.get(), t)
+        self.destroy()
 
 
 class RenderWindow(tk.Toplevel):
@@ -289,7 +336,7 @@ class RenderWindow(tk.Toplevel):
         f = ttk.Frame(self.nb, padding=10)
         self.nb.add(f, text='Block')
         f.columnconfigure(1, weight=1)
-        self.block_info = ttk.Label(f, text='Click a text block on the page.', wraplength=330, justify='left')
+        self.block_info = ttk.Label(f, text='Click a text block or an illustration on the page.', wraplength=330, justify='left')
         self.block_info.grid(row=0, column=0, columnspan=3, sticky='w', pady=(0, 8))
         self.kv = {k: tk.StringVar() for k in ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width')}
         self.kv_keep = tk.BooleanVar(value=False)
@@ -308,38 +355,47 @@ class RenderWindow(tk.Toplevel):
         self.keep_btn.grid(row=6, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self.block_note = ttk.Label(f, text='', foreground=NOTE_FG, wraplength=330, justify='left')
         self.block_note.grid(row=7, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        fb = ttk.Frame(f)
+        fb.grid(row=8, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        ttk.Label(fb, text='Illustration:', foreground=MUTED).pack(side='left', padx=(0, 4))
+        self.fig_remove = ttk.Button(fb, text='Remove', command=self.remove_figure)
+        self.fig_remove.pack(side='left')
+        self.fig_text = ttk.Button(fb, text='Turn into text\u2026', command=self.figure_to_text)
+        self.fig_text.pack(side='left', padx=4)
+        self.fig_restore = ttk.Button(fb, text='Restore', command=self.restore_figure)
+        self.fig_restore.pack(side='left')
         kb = ttk.Frame(f)
-        kb.grid(row=8, column=0, columnspan=3, sticky='w', pady=(8, 8))
+        kb.grid(row=9, column=0, columnspan=3, sticky='w', pady=(8, 8))
         self.block_apply = ttk.Button(kb, text='Apply', command=self.apply_block)
         self.block_apply.pack(side='left')
         self.block_clear = ttk.Button(kb, text='Clear', command=self.clear_block)
         self.block_clear.pack(side='left', padx=6)
         self.text_head = ttk.Label(f, text='Translation', font=('TkDefaultFont', 11, 'bold'))
-        self.text_head.grid(row=9, column=0, columnspan=3, sticky='w')
+        self.text_head.grid(row=10, column=0, columnspan=3, sticky='w')
         self.block_text = tk.Text(f, wrap='word', height=8, bg=TEXT_BG, fg=TEXT_FG, selectbackground=SEL_BG,
                                   selectforeground=SEL_FG, insertbackground=TEXT_FG, relief='flat', state='disabled',
                                   padx=6, pady=4, undo=True)
-        self.block_text.grid(row=10, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
-        f.rowconfigure(10, weight=3)
+        self.block_text.grid(row=11, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
+        f.rowconfigure(11, weight=3)
         tb = ttk.Frame(f)
-        tb.grid(row=11, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        tb.grid(row=12, column=0, columnspan=3, sticky='w', pady=(6, 0))
         self.text_save = ttk.Button(tb, text='Save text', command=self.save_text)
         self.text_save.pack(side='left')
         self.text_revert = ttk.Button(tb, text='Machine translation', command=self.revert_text)
         self.text_revert.pack(side='left', padx=6)
         mk = ttk.Frame(f)
-        mk.grid(row=12, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        mk.grid(row=13, column=0, columnspan=3, sticky='w', pady=(4, 0))
         ttk.Label(mk, text='Mark selection:', foreground=MUTED).pack(side='left', padx=(0, 4))
         self.markup_btns = []
         for tag, label in (('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('f2', 'Font B'), ('sup', 'Sup'), ('', 'Plain')):
             bt = ttk.Button(mk, text=label, width=len(label) + 1, command=lambda t=tag: self.mark_selection(t))
             bt.pack(side='left', padx=(0, 2))
             self.markup_btns.append(bt)
-        ttk.Label(f, text='German original', foreground=MUTED).grid(row=13, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        ttk.Label(f, text='German original', foreground=MUTED).grid(row=14, column=0, columnspan=3, sticky='w', pady=(8, 0))
         self.block_german = tk.Text(f, wrap='word', height=5, bg=TEXT_BG, fg=MUTED, relief='flat', state='disabled',
                                     padx=6, pady=4)
-        self.block_german.grid(row=14, column=0, columnspan=3, sticky='nsew', pady=(2, 0))
-        f.rowconfigure(14, weight=1)
+        self.block_german.grid(row=15, column=0, columnspan=3, sticky='nsew', pady=(2, 0))
+        f.rowconfigure(15, weight=1)
         self._block_state()
 
     # ------------------------------------------------------------------ status, loading, layout
@@ -657,7 +713,7 @@ class RenderWindow(tk.Toplevel):
                 return
             bid = self.session.block_at(self.pi, *pt)
             if bid is None:
-                self.status('No text block at %d, %d (page pixels): figures and empty paper have none.' % pt)
+                self.status('No block at %d, %d (page pixels).' % pt)
             self.select_block(bid)
         except Exception as err:                        # shown, not only printed to the terminal
             self.status('Selecting the block failed: %s: %s' % (type(err).__name__, err), 'fail')
@@ -697,6 +753,11 @@ class RenderWindow(tk.Toplevel):
             bt.configure(state='normal' if ok else 'disabled')
         self.text_revert.configure(state='normal' if ok and info.get('edited') else 'disabled')
         self.block_text.configure(state='normal' if ok else 'disabled')
+        fig = info.get('figure') if info else None
+        self.fig_remove.configure(state='normal' if fig in ('figure', 'text') else 'disabled')
+        self.fig_text.configure(state='normal' if fig in ('figure', 'removed', 'text') else 'disabled',
+                                text='Edit text\u2026' if fig == 'text' else 'Turn into text\u2026')
+        self.fig_restore.configure(state='normal' if fig in ('removed', 'text') else 'disabled')
 
     def _fill_block_tab(self):
         info = self.session.block_info(self.pi, self.sel) if self.sel else None
@@ -711,7 +772,7 @@ class RenderWindow(tk.Toplevel):
         self.block_german.configure(state='disabled')
         self.text_head.configure(text='Translation')
         if info is None:
-            self.block_info.configure(text='Click a text block on the page.')
+            self.block_info.configure(text='Click a text block or an illustration on the page.')
             self.block_text.configure(state='disabled')
             self._block_state(None)
             return
@@ -729,7 +790,14 @@ class RenderWindow(tk.Toplevel):
             if k in adj:
                 self.kv[k].set(str(adj[k]))
         self.kv_keep.set(bool(adj.get('keep_original')))
-        if info['body']:
+        if info.get('figure') in ('figure', 'removed'):
+            self.block_note.configure(text='An illustration. Text taken for a drawing: Remove it (the text around it gets '
+                                           'its full width; type the missing words in OCR correction) or Turn it into '
+                                           'text (a heading, paragraph or caption of its own, then translate the page).')
+        elif info.get('figure') == 'text':
+            self.block_note.configure(text='Turned into text by hand (Edit text… to change it, Restore for the '
+                                           'illustration). Translate this page for a new text.')
+        elif info['body']:
             self.block_note.configure(text='Body text flows through the page: adjust the page fit (Page tab). Here only '
                                            '“keep the original” applies.')
         elif not info['unit']:
@@ -858,6 +926,63 @@ class RenderWindow(tk.Toplevel):
             messagebox.showerror('Block adjustment', str(e), parent=self)
             return
         self._saved('Block %s' % self.sel)
+
+    # ------------------------------------------------------------------ illustrations
+    def _figure_done(self, what):
+        self._saved(what)
+        self._fill_block_tab()
+
+    def remove_figure(self):
+        if not self.sel:
+            return
+        try:
+            self.session.remove_figure(self.pi, self.sel)
+        except (ValueError, OSError) as e:
+            messagebox.showerror('Illustration', str(e), parent=self)
+            return
+        self._figure_done('Illustration %s removed' % self.sel)
+
+    def restore_figure(self):
+        if not self.sel:
+            return
+        try:
+            self.session.restore_figure(self.pi, self.sel)
+        except (ValueError, OSError) as e:
+            messagebox.showerror('Illustration', str(e), parent=self)
+            return
+        self._figure_done('Illustration %s restored' % self.sel)
+
+    def figure_to_text(self):
+        if not self.sel:
+            return
+        bid, pi = self.sel, self.pi
+        given = self.session.figure_text(bid)
+        ocr = None
+        if given is None:
+            self.configure(cursor='watch'); self.update_idletasks()
+            try:
+                ocr = self.session.ocr_figure(pi, bid)
+            except Exception as e:                       # no Tesseract, unreadable image: type the text by hand
+                self.status('OCR of the illustration failed (%s): type the text.' % e, 'warn')
+                ocr = []
+            finally:
+                self.configure(cursor='')
+        try:
+            crop = self.session.figure_crop(pi, bid)
+        except Exception:
+            crop = None
+        role, text = given if given else ('heading' if ocr and len(ocr) <= 2 else 'paragraph',
+                                          '\n'.join(ln['text'] for ln in ocr or []))
+        res = FigureTextDialog(self, bid, crop, role, text).result
+        if res is None:
+            return
+        try:
+            self.session.figure_to_text(pi, bid, res[0], res[1], ocr)
+        except (ValueError, OSError) as e:
+            messagebox.showerror('Illustration', str(e), parent=self)
+            return
+        self._figure_done('Illustration %s is now a %s: translate page %s for its Polish text' % (
+            bid, res[0], self.session.page_label(pi)))
 
     def clear_block(self):
         if not self.sel:

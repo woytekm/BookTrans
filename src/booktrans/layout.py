@@ -1021,7 +1021,7 @@ def make_plan(doc, trans, fonts, settings=None):
             if b['kind'] == 'text' and is_noise(b):
                 noise.add(b['block_id'])
                 outside = cols and (b['bbox'][2] < cols[0]['left'] - 20 or b['bbox'][0] > cols[-1]['right'] + 20)
-                if outside:
+                if outside or b.get('inside_removed'):  # (or a scrap inside an illustration a human removed)
                     plan['pages'][pi].setdefault('dropped', []).append(b['block_id'])
                 else:
                     plan['pages'][pi]['keep'].append(b['block_id'])
@@ -1048,7 +1048,7 @@ def make_plan(doc, trans, fonts, settings=None):
         figs = [b['crop_bbox'] for b in page['blocks'] if b['kind'] == 'figure']
         for b in page['blocks']:
             if b['kind'] == 'text' and not b.get('unit_id') and b['block_id'] not in noise \
-                    and not any(_inside(b['bbox'], f) for f in figs):
+                    and not b.get('inside_removed') and not any(_inside(b['bbox'], f) for f in figs):
                 keep([(pi, b)], None)
 
     emptied = [u for u in chains if u in tr and not str(tr[u].get('source', 'x')).strip()]

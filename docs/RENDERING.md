@@ -8,7 +8,7 @@ drawing, so the output has the full resolution of the scan.
 python render.py document.json translations.json -o out [--pages 3,5-7] \
   [--font F --bold-font F --italic-font F] [--background paper|scan] [--resolution auto|work] \
   [--ink R,G,B] [--paragraph-indent EM] [--tracking auto|EM] [--size-scale F] [--word-space F] [--no-page-fit] \
-  [--overrides review/render_overrides.json] [--pdf [book.pdf]] [--pdf-dpi N]
+  [--overrides review/render_overrides.json] [--figure-edits review/figure_edits.json] [--pdf [book.pdf]] [--pdf-dpi N]
 ```
 
 `--pages` takes the document's page numbers (consecutive over the book, as in the GUI's page list), not the printed ones; no

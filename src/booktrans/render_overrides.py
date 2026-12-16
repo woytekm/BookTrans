@@ -58,7 +58,7 @@ def page_key(page):
 
 
 def page_hash(page):
-    return _sha('\n'.join(block_hash(b) for b in page['blocks'] if b.get('kind') == 'text'))
+    return _sha('\n'.join(block_hash(b) for b in page['blocks'] if b.get('kind') == 'text' and not b.get('from_figure')))
 
 
 def load(path):

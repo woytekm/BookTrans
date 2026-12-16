@@ -97,6 +97,7 @@ again raises it; closing the project closes them.
         translations.json             the translation render.py reads (+ glossary and flags per unit)
         translations.cache.json       translate.py's answer cache (a repeated run only translates what changed)
     review/render_overrides.json      human adjustments of the rebuilt pages, per block and per page (render window)
+    review/figure_edits.json          illustrations removed or turned into text by hand (render window, figure_edits.py)
     render/                           render.py -o <project>/render (Render book: page PNGs, comparisons, layout, report, book.pdf)
 ```
 
@@ -272,8 +273,20 @@ size factor and letter-spacing change to fix the fit by hand, *Automatic* to cle
 starts a new chapter: nothing runs on, what does not fit is drawn below the text); the page's checks, selecting one outlines its
 block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; for fixed frames size, letter-spacing,
 word space, max width, alignment; for any translated block *keep the original*; body blocks only the latter, the note says to adjust the
-page; the Polish text). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
-applied and the status line names them. *Render book…* (`gui_run.RenderRunWindow`): pages (as in the page list; blank = all),
+page; the Polish text; for a selected illustration *Remove* / *Turn into text…* / *Restore*, see below). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
+applied and the status line names them.
+
+**Illustrations taken from text** (`figure_edits.py`, `review/figure_edits.json`). Stage 1 sometimes takes text for a
+drawing; OCR is not run on drawings by itself (real drawings carry labels and letters), so a human decides: click the
+illustration, then in the Block tab *Remove* (not drawn, wiped on a scan background, no obstacle any more: the lines
+beside it get their full width; scraps of text read inside it go too; type the missing words of the paragraph in OCR
+correction and translate it again) or *Turn into text…* (a one-off OCR of the area fills a dialog with the scan, the
+role - heading, paragraph, caption - and the text, one line per line; OK makes a text block with its own unit
+`h-<block id>`; until that page is translated again its pixels are kept). *Edit text…* changes it, *Restore* brings
+the illustration back. The decisions are applied by the render window, `render.py --figure-edits` and
+`translate.py --figure-edits` (both passed by the project's commands); tied to the page and the drawing's box, stale
+when a re-run of stage 1 finds it elsewhere.
+ *Render book…* (`gui_run.RenderRunWindow`): pages (as in the page list; blank = all),
 resolution, *book.pdf*, then `render.py` as a subprocess -> `<project>/render/`; *Output folder* opens it.
 
 **OCR correction window** (`gui_correction.py`): target design for stage C, one window per page, top to bottom:
