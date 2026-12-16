@@ -200,3 +200,17 @@ def test_replay_skips_stray_mark_lines_but_keeps_line_numbers():
     text, spans = P.replay([('b1', ['Bei der im Jahre 1900']), ('b2', [None, 'erfolgten Restauration'])])
     assert text == 'Bei der im Jahre 1900 erfolgten Restauration'
     assert [(s.block, s.line) for s in spans] == [('b1', 0), ('b2', 1)]           # line 0 of b2 was the mark
+
+
+def test_an_edited_paragraph_keeps_its_other_flags_open():
+    # bug report: correcting one red word in the editor turned every red word below it green
+    doc, text = make_doc()
+    u = doc['units'][0]
+    flags = [{'key': 'u1|%s|1' % w, 'unit': 'u1', 'offset': text.index(w), 'token': w, 'reason': 'no_candidate',
+              'severity': 'high', 'candidates': []} for w in ('Binfassung', 'stark', 'Profile')]
+    u['text_ocrfix'] = text
+    u['text'] = text.replace('Binfassung', 'Einfassung')
+    u['ocr_edited'] = True
+    ix = P.DocIndex(doc, {'flags': flags})
+    cls = {m['token']: m['cls'] for p in (1, 2) for m in ix.page_marks(p) if m['kind'] == 'flag'}
+    assert cls == {'Binfassung': 'human', 'stark': 'uncertain', 'Profile': 'uncertain'}

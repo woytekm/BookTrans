@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.51 — correcting one word no longer decides the whole paragraph
+
+- Bug (owner's report): in the OCR correction window, fixing one red word in the editor and saving turned every flag of
+  that paragraph green, also the red words below it that nobody had looked at. An edited paragraph counted as reviewed
+  as a whole. Now a flag counts as decided by an edit only when the edit changed its word (rewritten, removed, or
+  letters added at either end; `unit_edits.edit_touches`); the other flags of the paragraph stay red/orange/blue.
+  Flag offsets (in `text_raw`) are shifted through the automatic corrections and compared with `difflib` against the
+  human text. Decisions made with the context menu (accept, replace, accept everywhere) are unchanged.
+
 ## 0.50 — About window and version numbers
 
 - BookTrans has a version: `0.<pull request number>`, starting with this pull request (#50). Every pull request
