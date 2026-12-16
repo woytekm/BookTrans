@@ -264,7 +264,7 @@ thread (3.7 s for the 14-page test book, the ink match included); a page is draw
 scale=)`), so text stays sharp at any zoom. Left: the page list (page, side, body lines used / slots, the page's fit with `*` when
 adjusted by hand, check counts; red rows: collision or overflow, amber: drift or empty lines). Middle: the page, *side by side*
 (original | rebuilt), *rebuilt* or *original*; zoom (buttons, Ctrl/Cmd + wheel, +/-/0/1), drag to move; outlines: the selected block
-(green), blocks with a collision or overflow (red / orange), blocks with an adjustment (blue), optionally all text blocks; a click
+(green; on the rebuilt page solid where its translation is drawn - body text flows, it can land lines away - and dashed at its place in the original), blocks with a collision or overflow (red / orange), blocks with an adjustment (blue), optionally all text blocks; a click
 selects the text block under the pointer. Right, three tabs, each saving at once and laying the book out again:
 *Book* (font, bold, italic with file choosers, blank = the configured default font; letter-spacing auto/em, size, word space,
 paragraph indent, page fit, background, ink auto/R,G,B, final resolution; Apply validates with `project.check_render`; below, the fonts

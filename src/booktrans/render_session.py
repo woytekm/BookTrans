@@ -186,6 +186,42 @@ class RenderSession:
             return None
         return min(hits, key=lambda b: (b['bbox'][2] - b['bbox'][0]) * (b['bbox'][3] - b['bbox'][1]))['block_id']
 
+    def landed_boxes(self, pi, bid):
+        """Where the translation of block ``bid``'s unit is drawn on page ``pi``: boxes (working px) around its lines,
+        one per run of lines in one column.  Body text flows, so this can be lines away from the block's place in the
+        original (or nowhere on this page)."""
+        b = self.block(pi, bid)
+        uid = b.get('unit_id') if b else None
+        if not uid or not self.plan:
+            return []
+        lines = sorted((ln for ln in self.plan['pages'][pi]['lines'] if ln['unit'] == uid), key=lambda ln: ln['baseline'])
+        out = []
+        for ln in lines:
+            x1, y1, x2, y2 = L.line_box(ln, self.plan['ratios'])
+            if out:
+                g = out[-1]
+                same_col = min(x2, g[2]) - max(x1, g[0]) > 0.3 * min(x2 - x1, g[2] - g[0])
+                if same_col and y1 - g[3] < 1.5 * ln['size']:
+                    out[-1] = [min(g[0], x1), min(g[1], y1), max(g[2], x2), max(g[3], y2)]
+                    continue
+            out.append([x1, y1, x2, y2])
+        return out
+
+    def landed_note(self, pi, bid):
+        """One line for the Block tab: where the block's translation is drawn on this page against the original."""
+        b = self.block(pi, bid)
+        boxes = self.landed_boxes(pi, bid)
+        if not boxes:
+            return 'Not drawn on this page (the text before it pushed it on; dashed frame: its place in the original)'
+        pitch = (b.get('typography') or {}).get('line_pitch_px') or 20.0
+        first = min(ln['baseline'] for ln in self.plan['pages'][pi]['lines'] if ln['unit'] == b['unit_id'])
+        orig = (b.get('lines') or [{'bbox': b['bbox']}])[0]['bbox'][3]
+        k = int(round((first - orig) / pitch))
+        if k == 0:
+            return 'Drawn at its place in the original (solid frame)'
+        return 'Drawn %d line(s) %s than in the original (solid frame; dashed: its place in the original)' % (
+            abs(k), 'lower' if k > 0 else 'higher')
+
     def block(self, pi, bid):
         return next((b for b in self.doc['pages'][pi]['blocks'] if b['block_id'] == bid), None)
 

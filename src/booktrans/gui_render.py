@@ -668,10 +668,24 @@ class RenderWindow(tk.Toplevel):
                 if ch_sel.get('block'):
                     bad[ch_sel['block']] = ch_sel['kind']
         adjusted = {b for b in boxes if s.block_adjustment(b)}
+        landed = s.landed_boxes(self.pi, self.sel) if self.sel in boxes else []
         for kind, off, (sx, sy) in self._panels:
+            ox, oy = self._origin[0] + off, self._origin[1]
+            if kind == 'rebuilt' and self.sel in boxes:
+                # the selection on the rebuilt page: where its translation is drawn (solid), its place in the
+                # original only as a faint dashed frame - body text flows, it can land lines away
+                for box in landed:
+                    x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(box, (sx, sy, sx, sy))]
+                    c.create_rectangle(ox + x1 - 3, oy + y1 - 2, ox + x2 + 3, oy + y2 + 2, outline=SELECT_OUTLINE,
+                                       width=2, tags=('overlay',))
+                x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(boxes[self.sel], (sx, sy, sx, sy))]
+                c.create_rectangle(ox + x1 - 2, oy + y1 - 2, ox + x2 + 2, oy + y2 + 2, outline=SELECT_OUTLINE,
+                                   width=1, dash=(3, 4), tags=('overlay',))
             for bid, box in boxes.items():
                 blk = s.block(self.pi, bid)
                 col, width = None, 1
+                if bid == self.sel and kind == 'rebuilt':
+                    continue                          # drawn above
                 if bid == self.sel:
                     col, width = SELECT_OUTLINE, 2
                 elif bid in bad:
@@ -683,7 +697,6 @@ class RenderWindow(tk.Toplevel):
                 if col is None:
                     continue
                 x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(box, (sx, sy, sx, sy))]
-                ox, oy = self._origin[0] + off, self._origin[1]
                 c.create_rectangle(ox + x1 - 2, oy + y1 - 2, ox + x2 + 2, oy + y2 + 2, outline=col, width=width,
                                    tags=('overlay',))
 
@@ -795,6 +808,8 @@ class RenderWindow(tk.Toplevel):
                 rep.get('capacity', rep.get('lines_original', 0)), ' in the original' if info['body'] else ' in the frame'))
             if info['body'] and rep.get('starts_on_page') != rep.get('original_page'):
                 lines.append('Starts on page %s (page %s in the original)' % (rep['starts_on_page'], rep['original_page']))
+            if info['body']:
+                lines.append(self.session.landed_note(self.pi, info['block']))
         self.block_info.configure(text='\n'.join(lines))
         adj = info['adjustment']
         for k in self.kv:
