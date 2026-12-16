@@ -510,6 +510,20 @@ class _Flow:
             self.report['warnings'].append('body text needs %d more lines than the pages hold: overflow below the last frame' % k)
 
 
+def _forced_breaks_only_by_hand(units):
+    """A newline in a text corrected by hand (``edited``, ``text_edits.py``) is a forced line break; in a machine
+    translation it is a space (a model's stray newline must not break a line)."""
+    out = {}
+    for u, v in units.items():
+        pl = v.get('pl') if isinstance(v, dict) else None
+        if isinstance(pl, str) and '\n' in pl:
+            pl = '\n'.join(ln.strip() for ln in pl.strip().split('\n') if ln.strip()) if v.get('edited') \
+                else ' '.join(pl.split())
+            v = dict(v, pl=pl)
+        out[u] = v
+    return out
+
+
 def _word(e):
     w = [e[0], round(e[1] / M, 3)]
     if len(e) > 2:
@@ -1004,7 +1018,7 @@ def _inside(box, outer, tol=2):
 def make_plan(doc, trans, fonts, settings=None):
     """The layout plan of the whole book (see the module docstring)."""
     st = dict(DEFAULTS); st.update({k: v for k, v in (settings or {}).items() if k in DEFAULTS})
-    tr = trans['units']
+    tr = _forced_breaks_only_by_hand(trans['units'])
     ratios = {s: fonts.ratios(s) for s in ('regular', 'bold', 'italic')}
     report = {'units': [], 'pages': [], 'warnings': []}
     plan = {'schema': SCHEMA, 'settings': st, 'fonts': dict(fonts.paths), 'ratios': ratios,

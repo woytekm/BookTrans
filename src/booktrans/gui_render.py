@@ -355,47 +355,46 @@ class RenderWindow(tk.Toplevel):
         self.keep_btn.grid(row=6, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self.block_note = ttk.Label(f, text='', foreground=NOTE_FG, wraplength=330, justify='left')
         self.block_note.grid(row=7, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        ttk.Label(f, text='Illustration', font=('TkDefaultFont', 11, 'bold')).grid(row=8, column=0, columnspan=3,
+                                                                                  sticky='w', pady=(8, 0))
         fb = ttk.Frame(f)
-        fb.grid(row=8, column=0, columnspan=3, sticky='w', pady=(8, 0))
-        ttk.Label(fb, text='Illustration:', foreground=MUTED).pack(side='left', padx=(0, 4))
-        self.fig_remove = ttk.Button(fb, text='Remove', command=self.remove_figure)
+        fb.grid(row=9, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self.fig_remove = ttk.Button(fb, text='Remove', width=14, command=self.toggle_figure)
         self.fig_remove.pack(side='left')
-        self.fig_text = ttk.Button(fb, text='Turn into text\u2026', command=self.figure_to_text)
-        self.fig_text.pack(side='left', padx=4)
-        self.fig_restore = ttk.Button(fb, text='Restore', command=self.restore_figure)
-        self.fig_restore.pack(side='left')
+        self.fig_text = ttk.Button(fb, text='Turn into text\u2026', width=14, command=self.figure_to_text)
+        self.fig_text.pack(side='left', padx=6)
         kb = ttk.Frame(f)
-        kb.grid(row=9, column=0, columnspan=3, sticky='w', pady=(8, 8))
-        self.block_apply = ttk.Button(kb, text='Apply', command=self.apply_block)
+        kb.grid(row=10, column=0, columnspan=3, sticky='w', pady=(8, 8))
+        self.block_apply = ttk.Button(kb, text='Apply', width=14, command=self.apply_block)
         self.block_apply.pack(side='left')
-        self.block_clear = ttk.Button(kb, text='Clear', command=self.clear_block)
+        self.block_clear = ttk.Button(kb, text='Clear', width=14, command=self.clear_block)
         self.block_clear.pack(side='left', padx=6)
         self.text_head = ttk.Label(f, text='Translation', font=('TkDefaultFont', 11, 'bold'))
-        self.text_head.grid(row=10, column=0, columnspan=3, sticky='w')
+        self.text_head.grid(row=11, column=0, columnspan=3, sticky='w')
         self.block_text = tk.Text(f, wrap='word', height=8, bg=TEXT_BG, fg=TEXT_FG, selectbackground=SEL_BG,
                                   selectforeground=SEL_FG, insertbackground=TEXT_FG, relief='flat', state='disabled',
                                   padx=6, pady=4, undo=True)
-        self.block_text.grid(row=11, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
-        f.rowconfigure(11, weight=3)
+        self.block_text.grid(row=12, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
+        f.rowconfigure(12, weight=3)
         tb = ttk.Frame(f)
-        tb.grid(row=12, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        tb.grid(row=13, column=0, columnspan=3, sticky='w', pady=(6, 0))
         self.text_save = ttk.Button(tb, text='Save text', command=self.save_text)
         self.text_save.pack(side='left')
         self.text_revert = ttk.Button(tb, text='Machine translation', command=self.revert_text)
         self.text_revert.pack(side='left', padx=6)
         mk = ttk.Frame(f)
-        mk.grid(row=13, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        mk.grid(row=14, column=0, columnspan=3, sticky='w', pady=(4, 0))
         ttk.Label(mk, text='Mark selection:', foreground=MUTED).pack(side='left', padx=(0, 4))
         self.markup_btns = []
         for tag, label in (('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('f2', 'Font B'), ('sup', 'Sup'), ('', 'Plain')):
             bt = ttk.Button(mk, text=label, width=len(label) + 1, command=lambda t=tag: self.mark_selection(t))
             bt.pack(side='left', padx=(0, 2))
             self.markup_btns.append(bt)
-        ttk.Label(f, text='German original', foreground=MUTED).grid(row=14, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        ttk.Label(f, text='German original', foreground=MUTED).grid(row=15, column=0, columnspan=3, sticky='w', pady=(8, 0))
         self.block_german = tk.Text(f, wrap='word', height=5, bg=TEXT_BG, fg=MUTED, relief='flat', state='disabled',
                                     padx=6, pady=4)
-        self.block_german.grid(row=15, column=0, columnspan=3, sticky='nsew', pady=(2, 0))
-        f.rowconfigure(15, weight=1)
+        self.block_german.grid(row=16, column=0, columnspan=3, sticky='nsew', pady=(2, 0))
+        f.rowconfigure(16, weight=1)
         self._block_state()
 
     # ------------------------------------------------------------------ status, loading, layout
@@ -754,10 +753,10 @@ class RenderWindow(tk.Toplevel):
         self.text_revert.configure(state='normal' if ok and info.get('edited') else 'disabled')
         self.block_text.configure(state='normal' if ok else 'disabled')
         fig = info.get('figure') if info else None
-        self.fig_remove.configure(state='normal' if fig in ('figure', 'text') else 'disabled')
-        self.fig_text.configure(state='normal' if fig in ('figure', 'removed', 'text') else 'disabled',
+        self.fig_remove.configure(state='normal' if fig else 'disabled',
+                                  text='Restore' if fig in ('removed', 'text') else 'Remove')
+        self.fig_text.configure(state='normal' if fig else 'disabled',
                                 text='Edit text\u2026' if fig == 'text' else 'Turn into text\u2026')
-        self.fig_restore.configure(state='normal' if fig in ('removed', 'text') else 'disabled')
 
     def _fill_block_tab(self):
         info = self.session.block_info(self.pi, self.sel) if self.sel else None
@@ -810,8 +809,8 @@ class RenderWindow(tk.Toplevel):
             self.block_german.configure(state='normal')
             self.block_german.insert('1.0', german)
             self.block_german.configure(state='disabled')
-            self.text_head.configure(text='Translation (corrected by hand)' if info.get('edited') else
-                                     'Translation (machine; edit and Save text to correct it)')
+            self.text_head.configure(text='Translation (corrected by hand; Enter = new line)' if info.get('edited') else
+                                     'Translation (machine; edit and Save text to correct it; Enter = new line)')
         self._block_state(info)
         if not info['unit']:
             self.block_text.configure(state='disabled')
@@ -931,6 +930,13 @@ class RenderWindow(tk.Toplevel):
     def _figure_done(self, what):
         self._saved(what)
         self._fill_block_tab()
+
+    def toggle_figure(self):
+        info = self.session.block_info(self.pi, self.sel) if self.sel else None
+        if info and info.get('figure') in ('removed', 'text'):
+            self.restore_figure()
+        elif info and info.get('figure') == 'figure':
+            self.remove_figure()
 
     def remove_figure(self):
         if not self.sel:

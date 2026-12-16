@@ -276,12 +276,12 @@ def test_illustration_is_removed_turned_into_text_and_restored(win, monkeypatch)
     s = w.session
     w.select_block(s.block_at(0, 400, 450))
     assert w.sel == 's1-fig1' and 'illustration' in w.block_note.cget('text').lower()
-    assert str(w.fig_remove.cget('state')) == 'normal' and str(w.fig_restore.cget('state')) == 'disabled'
+    assert str(w.fig_remove.cget('state')) == 'normal' and w.fig_remove.cget('text') == 'Remove'
     assert str(w.block_apply.cget('state')) == 'disabled'
-    w.remove_figure()
+    w.toggle_figure()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert s.block(0, 's1-fig1')['kind'] == 'removed'
-    assert str(w.fig_restore.cget('state')) == 'normal' and str(w.fig_remove.cget('state')) == 'disabled'
+    assert w.fig_remove.cget('text') == 'Restore'
     # turn into text: the one-off OCR fills the dialog, the human corrects it
     monkeypatch.setattr(s, 'ocr_figure', lambda pi, bid: [{'text': 'Ein Absatz', 'bbox': [130, 380, 600, 420]}])
     seen = {}
@@ -299,8 +299,8 @@ def test_illustration_is_removed_turned_into_text_and_restored(win, monkeypatch)
     assert seen == {'text': 'Ein Absatz', 'role': 'heading'}
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert s.figure_text('s1-fig1') == ('paragraph', 'Ein Absatz,\nder als Bild galt.')
-    assert w.fig_text.cget('text').startswith('Edit text')
-    w.restore_figure()
+    assert w.fig_text.cget('text').startswith('Edit text') and w.fig_remove.cget('text') == 'Restore'
+    w.toggle_figure()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert s.block(0, 's1-fig1')['kind'] == 'figure'
     assert json.loads(app.project.figure_edits_file.read_text(encoding='utf-8'))['figures'] == {}

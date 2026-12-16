@@ -273,7 +273,7 @@ size factor and letter-spacing change to fix the fit by hand, *Automatic* to cle
 starts a new chapter: nothing runs on, what does not fit is drawn below the text); the page's checks, selecting one outlines its
 block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; for fixed frames size, letter-spacing,
 word space, max width, alignment; for any translated block *keep the original*; body blocks only the latter, the note says to adjust the
-page; the Polish text; for a selected illustration *Remove* / *Turn into text…* / *Restore*, see below). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
+page; the Polish text; for a selected illustration *Remove* (*Restore*) and *Turn into text…*, see below). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
 applied and the status line names them.
 
 **Illustrations taken from text** (`figure_edits.py`, `review/figure_edits.json`). Stage 1 sometimes takes text for a
@@ -282,8 +282,8 @@ illustration, then in the Block tab *Remove* (not drawn, wiped on a scan backgro
 beside it get their full width; scraps of text read inside it go too; type the missing words of the paragraph in OCR
 correction and translate it again) or *Turn into text…* (a one-off OCR of the area fills a dialog with the scan, the
 role - heading, paragraph, caption - and the text, one line per line; OK makes a text block with its own unit
-`h-<block id>`; until that page is translated again its pixels are kept). *Edit text…* changes it, *Restore* brings
-the illustration back. The decisions are applied by the render window, `render.py --figure-edits` and
+`h-<block id>`; until that page is translated again its pixels are kept). *Edit text…* changes it, *Restore* (the first button, once the
+illustration is removed or text) brings it back. The decisions are applied by the render window, `render.py --figure-edits` and
 `translate.py --figure-edits` (both passed by the project's commands); tied to the page and the drawing's box, stale
 when a re-run of stage 1 finds it elsewhere.
  *Render book…* (`gui_run.RenderRunWindow`): pages (as in the page list; blank = all),
@@ -301,7 +301,7 @@ resolution, *book.pdf*, then `render.py` as a subprocess -> `<project>/render/`;
 Stage A already has the window as a separate, per-page, reused toplevel with the page image fitted to it.
 
 **Correcting the translation by hand** (since 2026-11-19): in the render window's Block tab the Polish of the selected block is
-editable; *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
+editable (Enter = a forced line break, kept only in a text corrected by hand); *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
 *Machine translation* removes the correction. The German original is shown below it (read-only). A saved text is run through
 the translation checks (punctuation, `<i>` markup); a problem is reported in the status line, the text is saved anyway. The
 Book tab counts the corrected blocks and lists corrections whose German changed since (*Show…*: their text, *Delete them*).

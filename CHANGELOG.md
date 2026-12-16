@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.55 — forced line breaks in corrected text
+
+Owner's question: a new line typed in the render window's Translation box was set as a space.
+
+- A newline in a text **corrected by hand** (`review/text_edits.json`, Save text) is now a forced line break: the line
+  ends there and is set like the last line of a paragraph (not stretched, no hyphen); blank lines do not make empty
+  lines. Works in body text (also when the paragraph runs on to the next page: `text_of` keeps the newline), headings,
+  captions and frames, with `<i>`/`<b>`/`<sp>`/`<f2>`/`<sup>` tags.
+- A newline in a **machine translation** stays a space (a model's stray newline must not break a line;
+  `layout._forced_breaks_only_by_hand`).
+- `typeset`: break kind `newline` (pieces, styled pieces, the optimum-fit and the greedy breaker, `line_words`,
+  `text_of`); a typeset line has `forced`.
+- The Translation box's heading says "Enter = new line".
+- Tests: 3 new.
+
 ## 0.54 — illustrations: remove, or turn into text
 
 Owner's report: on the Winterführer's text pages 2 and 3 stage 1 took text for drawings (line ends "ihre zu- / uns neue
@@ -7,8 +22,8 @@ Owner's report: on the Winterführer's text pages 2 and 3 stage 1 took text for 
 the OCR and were pasted as German pixels. Owner's decision: no automatic OCR of drawings (many carry letters and
 labels) - a human decides per illustration in the render window.
 
-- Render window: a click selects an illustration too. Block tab, *Illustration:* **Remove**, **Turn into text…**
-  (*Edit text…* once it is text), **Restore**.
+- Render window: a click selects an illustration too. Block tab, section *Illustration*: **Remove** (**Restore** once
+  removed or turned into text) and **Turn into text…** (*Edit text…* once it is text), above Apply / Clear.
 - *Remove*: the drawing is not drawn (wiped on a scan background) and no obstacle: the lines that wrapped around it get
   the full width; untranslatable scraps read inside it are dropped too. The missing words are typed into the paragraph in
   OCR correction.
