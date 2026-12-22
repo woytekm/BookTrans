@@ -5,7 +5,7 @@ This document distinguishes the intended pipeline from the currently implemented
 ## Current prototype flow
 
 1. Load an RGB representation of the TIFF using Pillow.
-2. Estimate the central gutter from a vertical brightness profile and split the open spread into left and right page images.
+2. Find the fold (a dark line or a brightness step that runs the whole height of the book; `detect_gutter`) and split the open spread into left and right page images.
 3. On each page, use OpenCV thresholding and morphology to propose coarse text regions.
    The outer side of a page is ignored (65 px, `illustrations.edge_margins`), widened over a detected band of
    **stacked page edges** (`illustrations.book_edge`: vertical lines with an unbroken run of 8 % of the page height,

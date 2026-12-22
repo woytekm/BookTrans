@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.60 — the fold of a spread: a line over the whole height, not the darkest column
+
+Owner's report: in the full scan of *Deutsche Kulturdenkmäler in Oberschlesien* (107 scans) the spreads were cut far from
+the fold; page 10 began in the middle of page 9's text.
+
+- Cause: `detect_gutter` took the darkest column (median brightness) between 38 % and 62 % of the width. A photo taller
+  than half the scan is darker than any gutter shadow and won; where the page curves into the light the fold is *brighter*
+  than the paper with only a hairline shadow; and on the last scan the fold lies at 65 % of the width.
+- Now: the scan is cut into 48 flat strips; each votes for the columns with a narrow dark line or a brightness step
+  (votes are capped, so a strong photo edge counts no more than the fold); the column most strips agree on is the fold.
+  Searched between 30 % and 70 % of the width, the centre preferred. Distances are fractions of the width, contrasts
+  fractions of the paper's brightness.
+- Checked by eye on the 106 spreads of the book and the 10 older sample spreads: all cut at the fold. On the older
+  samples the cut moves about 1 % of the width to the left, from the darkest part of the shadow to the page edge itself.
+- Takes effect when stage 1 runs again: a full run, or *Redo* of the affected spreads (`--resume` keeps the old cut).
+- Not covered: a single page among spreads (the cover) is still cut in two; the layout is one setting for the whole book.
+- Tests: `test_fold.py` (9).
+
 ## 0.59 — reading order: regions starting on the same line are read left to right
 
 Owner's report: on the Winterführer's page 3 the text "Die Ausübung des Wintersports …" came before its heading
