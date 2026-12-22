@@ -20,15 +20,53 @@ def load_rgb(path):
     return np.array(im)
 
 
+FOLD_STRIPS = 48    # flat strips over the height of the scan that vote for the fold
+
+
 def detect_gutter(rgb):
+    """x of the fold of an open spread.
+
+    Brightness alone does not tell the fold: a photo is darker than any gutter shadow, and a page that curves into the
+    light makes the fold brighter than the paper.  What only the fold has is a narrow dark line, or a step between two
+    brightness levels, that runs the *whole height* of the book.  So the scan is cut into flat strips, each strip says
+    where it has a line or a step (capped: a strong edge counts no more than a clear one), and the column that most
+    strips agree on is the fold.  The edge of a photo or a text column lacks the strips above and below it.
+    Distances are fractions of the scan's width, contrasts fractions of the paper's brightness.
+    """
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     h, w = gray.shape
-    a, b = int(w * .38), int(w * .62)
-    # Median brightness is less sensitive than a mean to printed text.
-    # The binding forms a broad, consistently darker vertical band.
-    profile = np.median(gray[60:h-60, a:b], axis=0).astype(np.float32)
-    profile = cv2.GaussianBlur(profile.reshape(1, -1), (0, 0), 7).ravel()
-    return a + int(np.argmin(profile))
+    ys = np.linspace(0, h, FOLD_STRIPS + 1).astype(int)
+    strips = np.array([np.median(gray[a:b], axis=0) for a, b in zip(ys, ys[1:])]).astype(np.float32)
+    strips = cv2.GaussianBlur(strips, (0, 0), sigmaX=max(1.0, w / 1500), sigmaY=.01)
+    paper = float(np.percentile(strips, 75))
+    on_book = np.median(strips, axis=1) > .6 * paper        # not the table above and below the book
+    if on_book.any():
+        strips = strips[on_book]
+
+    line = cv2.morphologyEx(strips, cv2.MORPH_CLOSE, np.ones((1, int(w * .012) | 1), np.uint8)) - strips
+    d = max(2, int(w * .004))
+    level = cv2.blur(strips, (d, 1))
+    step = np.zeros_like(strips)
+    step[:, d:-d] = np.abs(level[:, 2 * d:] - level[:, :-2 * d])
+
+    tilt = max(1, int(w * .002))                            # the fold may lean a little: neighbouring columns count too
+
+    def agreement(signal):
+        votes = np.clip(signal / (.03 * paper), 0, 1)
+        votes = cv2.dilate(votes, np.ones((1, 2 * tilt + 1), np.uint8))
+        return cv2.GaussianBlur(votes.mean(axis=0).reshape(1, -1), (0, 0), tilt).ravel()
+
+    a, b = int(w * .3), int(w * .7)                         # the book need not lie in the middle of the scan ...
+    centred = 1 - .3 * np.abs(np.arange(w) / w - .5) / .2   # ... but of two equal candidates the central one wins
+    x = a + int(np.argmax((agreement(np.maximum(line, step)) * centred)[a:b]))
+
+    # The exact place: the dark line if there is one, else the middle of the step.
+    a, b = max(0, x - int(w * .015)), min(w, x + int(w * .015) + 1)
+    lines = agreement(line)[a:b]
+    if lines.max() >= .5:
+        return a + int(np.argmax(lines))
+    return a + int(np.argmax(cv2.GaussianBlur(step.mean(axis=0).reshape(1, -1), (0, 0), tilt).ravel()[a:b]))
+
 
 def split_page(rgb, layout):
     """Pages of one scan: ``spread`` (split at the gutter), ``page`` (one whole page)

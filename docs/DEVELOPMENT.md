@@ -35,7 +35,7 @@ BookTrans is a working prototype: scans go in, a complete page-recreation model 
 
 - On the first spread (`0001.tif`), the analysis separates a prominent photograph from surrounding text and identifies several text roles.
 - The right-hand page of `0001.tif` (page 51) has four prose paragraphs; the current detection finds four (3/4/3/4 on the four sample pages). Counts were checked by eye, not against labelled ground truth.
-- A gutter estimate around x=925 was used in the Stage 2.1 output. Earlier versions estimated around x=994 and clipped the inner edge of the right page. Gutter detection therefore remains an active risk and needs validation on more spreads.
+- A gutter estimate around x=925 was used in the Stage 2.1 output. Earlier versions estimated around x=994 and clipped the inner edge of the right page. Since 0.60 the fold is found as a line or step over the whole height; checked on 116 spreads of one book, other books are still to be tried.
 - The second spread (`0002.tif`) includes technical drawings with labels. Current threshold-based region detection can confuse dense drawing content with text-bearing areas. Distinguishing illustrations from text and retaining drawing-associated labels is a key next task.
 - OCR and typography heuristics are sample-specific. The presence and amount of Fraktur in the book still need systematic inspection and OCR-engine comparison.
 
@@ -65,7 +65,7 @@ BookTrans is a working prototype: scans go in, a complete page-recreation model 
 Earlier list (still relevant for robustness):
 
 1. Create a small manually reviewed ground-truth annotation for both spreads: page boundaries, illustration boxes, text blocks and paragraph/line membership.
-2. Stabilize gutter detection against both scans and add regression tests.
+2. ~~Stabilize gutter detection against both scans and add regression tests.~~ Done in 0.60 (`tests/test_fold.py`).
 3. Validate paragraph detection against labelled boundaries on more pages.
 4. Add typography measurements (relative size, line spacing, alignment, weight/italic candidates) without attempting exact font identification.
 5. Add reading-order representation.
