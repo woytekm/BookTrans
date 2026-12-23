@@ -11,18 +11,22 @@ Below the image is the *review JSON* of the page: the units (paragraphs) with ``
 edits (``unit_edits.py``, ``review/unit_edits.json``) and re-marks the page.  Clicking a mark puts the cursor on its word
 in the text and opens the word window (``gui_word.py``) to correct it.  Prev / Next move through the pages in the same window.
 """
+import difflib
 import json
+import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from PIL import Image, ImageDraw
 
 import caption_tools
+import claude_page
 import ocr_decisions
 import unit_edits
 from gui_word import WordWindow
 from gui_widgets import (bind_wheel, debug_events, CANVAS_BG, CLASS_COLORS, CLASS_LABELS, FIND_CUR_BG, MAC, MOD, MOD_LABEL, MUTED, NOTE_FG, SEL_BG,
-                         FIND_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto, mono_font, release_pending_images)
+                         FIND_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto, mono_font, release_pending_images,
+                         run_async)
 
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.1, 6.0       # a click on + / - multiplies by this; limits of the scale
 FLAGGED = ('uncertain', 'watch')                     # the classes of a flag nobody has decided yet
@@ -123,6 +127,10 @@ class CorrectionWindow(tk.Toplevel):
         self.accept_btn.pack(side='right', padx=(0, 10))
         self.caption_btn = ttk.Button(bar, text='Captions…', command=self.open_captions)
         self.caption_btn.pack(side='right', padx=(0, 10))
+        self.claude_btn = ttk.Button(bar, text='Claude Help!', command=self.claude_help)
+        self.claude_btn.pack(side='right', padx=(0, 10))
+        self._asking = False                                 # Claude is reading this page
+        self._claude_note = None                             # what Claude did, shown while its change is unsaved
         zb = ttk.Frame(self)
         zb.pack(fill='x', padx=10, pady=(6, 0))
         ttk.Button(zb, text='−', width=3, command=lambda: self.zoom_by(1 / ZOOM_STEP)).pack(side='left')
@@ -187,6 +195,7 @@ class CorrectionWindow(tk.Toplevel):
         wrap.rowconfigure(0, weight=1)
         wrap.columnconfigure(0, weight=1)
         self.editor.tag_configure('found', background=FIND_BG)
+        self.editor.tag_configure('claude', background=FIND_BG)
         self.editor.tag_configure('locate', background=FIND_CUR_BG)
         self.editor.tag_configure('current', background=FIND_CUR_BG)
         self.editor.tag_raise('sel')
@@ -293,6 +302,10 @@ class CorrectionWindow(tk.Toplevel):
     def go_to(self, n):
         """Show page ``n`` in this window.  -> False when it is not: the page has its own window (now in front), or the user
         cancelled because of unsaved changes."""
+        if self._asking:
+            self.status.configure(text='Claude is still reading page %d: wait for the answer, or close the window to drop it.'
+                                       % self.page_no, foreground=NOTE_FG)
+            return False
         other = self.app.windows.get(n)
         if other is not None and other is not self:             # that page already has its window: show that one
             other.deiconify()
@@ -387,8 +400,10 @@ class CorrectionWindow(tk.Toplevel):
         self.find_count.configure(text='%d of %d' % (i + 1, len(self._matches)), foreground=MUTED)
 
     def _modified(self, _e=None):
-        if self.editor.edit_modified():
-            self.status.configure(text='Unsaved changes.  Save: %s+S' % MOD_LABEL, foreground=NOTE_FG)
+        if self.editor.edit_modified():                      # Tk sends <<Modified>> late: it must not hide Claude's note
+            self.status.configure(text=self._claude_note or 'Unsaved changes.  Save: %s+S' % MOD_LABEL, foreground=NOTE_FG)
+        else:
+            self._claude_note = None
 
     def check(self):
         """Validate the editor text.  -> ``(changes, errors)`` (see ``unit_edits.validate_review``)."""
@@ -766,6 +781,85 @@ class CorrectionWindow(tk.Toplevel):
             ox, oy = self._origin
             c.create_rectangle(ox + x1 - 6, oy + y1 - 6, ox + x2 + 6, oy + y2 + 6, outline=CANVAS_BG, width=3, tags='selected')
 
+    # ------------------------------------------------------------------ Claude reads the page (claude_page.py)
+    def _editor_texts(self):
+        """Unit id -> text as it stands in the editor; ``None`` when the JSON there is not valid."""
+        try:
+            return {u['unit_id']: u['text'] for u in json.loads(self.editor.get('1.0', 'end-1c'))['units']}
+        except (ValueError, KeyError, TypeError):
+            return None
+
+    def claude_help(self):
+        """Send the page image and its paragraphs to Claude; the answer goes into the editor as an unsaved change."""
+        if self._asking or self._orig is None or self._img is None:
+            return
+        if self.check()[1]:
+            self.status.configure(text='Claude was not asked: the review JSON has an error; fix it or press Revert first.',
+                                  foreground=STATUS_COLORS['fail'])
+            return
+        sent, ix, n, project = self._editor_texts(), self.app.index, self.page_no, self.app.project
+        parts = claude_page.page_parts(ix, n, sent)
+        if not parts:
+            messagebox.showinfo('Claude Help!', 'Page %d has no text paragraphs, so there is nothing Claude could correct.\n\n'
+                                'Claude fills in the text of the paragraphs the pipeline found; it cannot add new ones yet.' % n,
+                                parent=self)
+            return
+        t = project.translation
+        model = str(t.get('model') or '').strip() if t.get('provider') == 'claude-code' else ''
+        lang, timeout = project.params.get('lang', 'deu'), t.get('timeout') or 600
+        self._asking = True
+        self.claude_btn.configure(state='disabled', text='Claude reads…')
+        self.status.configure(text='Page %d was sent to Claude; the answer usually takes less than a minute.' % n, foreground=MUTED)
+
+        def done(answer, error):
+            if self.winfo_exists():
+                self._asking = False
+                self.claude_btn.configure(state='normal', text='Claude Help!')
+                self._claude_answer(parts, sent, answer, error)
+        run_async(self.app, lambda: claude_page.ask(ix, n, parts, lang, model, timeout), done)
+
+    def _claude_answer(self, parts, sent, answer, error):
+        now = self._editor_texts()
+        if error is None and now is None:
+            error = 'the review JSON was changed and is not valid any more'
+        if error is not None:
+            self.status.configure(text='Claude Help! did not work: %s' % error, foreground=STATUS_COLORS['fail'])
+            return
+        changes, skipped = claude_page.merge(parts, answer, sent, now)
+        if changes:
+            self._replace_editor(caption_tools.apply_to_review(self.editor.get('1.0', 'end-1c'), changes))
+            for uid, new in changes.items():
+                self._tag_changes(uid, now[uid], new)
+            first = self.editor.tag_nextrange('claude', '1.0')
+            if first:
+                self.editor.see(first[0])
+        s = 'Claude changed %d of %d paragraphs (highlighted).  Compare with the page, then Save; Revert drops them.' % (
+            len(changes), len(parts)) if changes else 'Claude read %d paragraphs and changed nothing.' % len(parts)
+        if skipped:
+            s += '  Left alone, because you edited them meanwhile: %s.' % ', '.join(skipped)
+        lost = answer['missing']
+        if lost:
+            s += '  Printed outside all paragraphs, not filled in: %s%s' % (', '.join(lost[:12]), ' … (%d)' % len(lost) if len(lost) > 12 else '')
+        self._claude_note = s if changes else None
+        self.status.configure(text=s, foreground=NOTE_FG if changes or skipped or lost else MUTED)
+        if self.word_win is not None:
+            self.word_win.refresh()
+
+    def _tag_changes(self, uid, old, new):
+        """Highlight the words of a unit's new text that differ from the old one."""
+        text = self.editor.get('1.0', 'end-1c')
+        at = text.find('"unit_id": %s' % json.dumps(uid))
+        key = text.find('"text": "', at) if at >= 0 else -1
+        if key < 0:
+            return
+        start = key + len('"text": "')
+        a, b = [list(re.finditer(r'\S+', t)) for t in (old, new)]
+        pos = lambda k: '1.0+%dc' % (start + len(json.dumps(new[:k], ensure_ascii=False)) - 2)
+        for tag, _i1, _i2, j1, j2 in difflib.SequenceMatcher(None, [m.group() for m in a], [m.group() for m in b],
+                                                             autojunk=False).get_opcodes():
+            if tag != 'equal' and j2 > j1:
+                self.editor.tag_add('claude', pos(b[j1].start()), pos(b[j2 - 1].end()))
+
     # ------------------------------------------------------------------ captions
     def open_captions(self):
         """The caption helper for this page (``CaptionDialog``)."""
@@ -791,6 +885,7 @@ class CorrectionWindow(tk.Toplevel):
 
     def _replace_editor(self, new):
         """Another review JSON in the editor, as an unsaved change."""
+        self._claude_note = None
         top = self.editor.yview()[0]
         self.editor.delete('1.0', 'end')
         self.editor.insert('1.0', new)

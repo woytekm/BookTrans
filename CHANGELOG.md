@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.66 — OCR correction: Claude Help!
+
+Owner's request: for hopeless pages, let Claude read the page image and fill in the page's JSON.
+
+- **Claude Help!** in the OCR correction window sends the page image (at most 2400 px) with the paragraphs' boxes and current
+  text to Claude, through the Claude Code login that the translation uses (its model when the translation engine is
+  claude-code, else opus). Nothing is sent without pressing the button. A page takes about 12 s.
+- The answer goes into the review JSON as an **unsaved** change with the changed words highlighted: compare, then *Save*, or
+  *Revert*. The status line lists printed text that lies in no paragraph.
+- Only the text of existing paragraphs changes; boxes, roles and the division into paragraphs do not. Text without a
+  paragraph is not added, and a page without paragraphs cannot be helped yet.
+- A paragraph over a page break: only this page's part is sent; the word divided by the break is left alone. A paragraph edited
+  while Claude reads keeps the edit. The page cannot be changed while Claude reads; closing the window drops the answer.
+- `claude_page.py` (toolkit-free), `prompts/ocr_page.txt`; `translate.chat_claude_code` takes another command line (`cmd`) and
+  can return the whole result (`whole`). The pipeline, translation and rendering are unchanged.
+- Tests: `test_claude_page.py` (5), `test_gui_claude.py` (6).
+
 ## 0.65 — OCR correction: the total number of pages
 
 Owner's request: the line at the top of the OCR correction window says `Page 10 of 214 (R)`, not only `Page 10 (R)`.
