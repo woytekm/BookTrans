@@ -1,6 +1,7 @@
 """Stacked page edges at the outer side of a page, photographs with light parts, hairlines that are not text."""
 import numpy as np
 
+import docmodel
 import illustrations as I
 import stage1
 
@@ -91,3 +92,43 @@ def test_edge_margin_setting_is_checked_and_passed_on(tmp_path):
     del legacy.data['params']['edge_margin']                             # a project made before the setting
     c = legacy.command()
     assert c[c.index('--edge-margin') + 1] == 'auto'
+
+
+def _spread_page(flap=0, w=1100, h=1450):
+    """A left page: table at the border, ``flap`` px of cover, the page, a text column."""
+    g = np.full((h, w), 230, np.uint8)
+    g[:, :40] = 50
+    g[:, 40:40 + flap] = 130
+    for y in range(200, 1250, 24):
+        for x in range(420, 1040, 12):
+            g[y:y + 9, x:x + 7] = 40
+    return g
+
+
+def test_the_cover_flap_beside_the_page_is_ignored_on_either_side():
+    g = _spread_page(flap=200)
+    assert 236 <= I.page_edge(g, 'L') <= 256
+    assert I.page_ignore_margins(g, 'L')[0] >= 244 and I.page_ignore_margins(g, 'L')[2] == I.INNER_MARGIN
+    r = g[:, ::-1]
+    assert I.page_edge(r, 'R') == I.page_edge(g, 'L') and I.page_ignore_margins(r, 'R')[2] >= 244
+    assert I.page_edge(g, 'P') == 0 and I.page_ignore_margins(g, 'L', fixed=30)[0] == 30     # set by hand wins
+
+
+def test_a_loose_sheet_brighter_than_the_page_is_ignored_too():
+    g = _spread_page()
+    g[:, 40:230] = 250
+    assert 226 <= I.page_edge(g, 'L') <= 246
+
+
+def test_the_frame_of_a_tall_picture_is_not_the_edge_of_the_page():
+    g = _spread_page()
+    g[150:1300, 280:284] = 30                           # the frame's side, over 80 % of the height
+    g[150:154, 280:1000] = 30
+    assert I.page_edge(g, 'L') <= 60
+
+
+def test_marks_beside_the_page_are_dropped():
+    m = (250, 65, 10, 65)
+    assert docmodel._off_page([593, 37, 625, 52], m, 1100, 1450)       # above the page
+    assert docmodel._off_page([100, 700, 140, 730], m, 1100, 1450)     # on the cover
+    assert not docmodel._off_page([420, 1300, 440, 1316], m, 1100, 1450)
