@@ -7,10 +7,10 @@ from test_gui_smoke import _no_real_home, edit_app   # noqa: F401  (fixtures)
 import claude_page
 
 
-def _stub(monkeypatch, change=None, missing=(), error=None, gate=None):
+def _stub(monkeypatch, change=None, missing=(), error=None, gate=None, read=None, fix=None):
     calls = []
 
-    def ask(index, n, parts, lang, model, timeout):
+    def ask(index, n, parts, lang, model, timeout, words=()):
         calls.append((n, [p['id'] for p in parts], lang, model))
         if gate:
             gate.wait(5)
@@ -19,7 +19,10 @@ def _stub(monkeypatch, change=None, missing=(), error=None, gate=None):
         texts = {p['id']: p['text'] for p in parts}
         if change:
             texts[parts[0]['id']] = change + texts[parts[0]['id']]
-        return {'texts': texts, 'missing': list(missing)}
+        for w in words:
+            if fix and w['key'] in fix:
+                texts[w['id']] = texts[w['id']].replace(w['word'], fix[w['key']])
+        return {'texts': texts, 'words': {w['n']: read(w) for w in words} if read else {}, 'missing': list(missing)}
     monkeypatch.setattr(claude_page, 'ask', ask)
     return calls
 
@@ -98,3 +101,79 @@ def test_broken_json_is_not_sent(edit_app, monkeypatch):
     w.editor.delete('1.0', '1.1')
     w.claude_help()
     assert not calls and 'not asked' in w.status.cget('text')
+
+
+def _resolutions(a):
+    f = a.project.decisions_file
+    return json.loads(f.read_text(encoding='utf-8'))['resolutions'] if f.exists() else {}
+
+
+def _open_keys(w):
+    return [f[0] for f in w._open_flags()]
+
+
+def test_confirmed_words_are_accepted_by_save_and_not_before(edit_app, monkeypatch):
+    a = edit_app
+    w = g._open(a, 2)
+    keys = _open_keys(w)
+    assert len(keys) >= 2
+    _stub(monkeypatch, read=lambda x: (x['word'], x['key'] != keys[0]))                      # the first one is not legible
+    _ask(w)
+    s = w.status.cget('text')
+    assert '%d of %d confirmed' % (len(keys) - 1, len(keys)) in s and 'Still to check' in s
+    assert w.dirty and _resolutions(a) == {} and _open_keys(w) == keys                       # nothing stored by itself
+    assert w.save() and not w.dirty
+    assert _resolutions(a) == {k: '=' for k in keys[1:]} and _open_keys(w) == keys[:1]
+    assert not a.project.edits_file.exists()                                                 # no text was changed
+    assert '%d word' % (len(keys) - 1) in w.status.cget('text')
+    assert w.save() and 'Nothing to save' in w.status.cget('text')
+
+
+def test_changed_and_confirmed_words_are_saved_together(edit_app, monkeypatch):
+    a = edit_app
+    w = g._open(a, 2)
+    keys = _open_keys(w)
+    _stub(monkeypatch, fix={keys[0]: 'Neuwort'}, read=lambda x: ('Neuwort' if x['key'] == keys[0] else x['word'], True))
+    _ask(w)
+    assert w.save()
+    assert set(_resolutions(a)) == set(keys[1:]) and _open_keys(w) == []                     # the changed word is an edit
+    assert a.project.edits_file.exists()
+
+
+def test_a_different_reading_that_is_not_in_the_text_stays_open(edit_app, monkeypatch):
+    a = edit_app
+    w = g._open(a, 2)
+    keys = _open_keys(w)
+    _stub(monkeypatch, read=lambda x: ('Anders', True))
+    _ask(w)
+    assert 'Claude reads Anders' in w.status.cget('text') and not w.dirty and _open_keys(w) == keys
+
+
+def test_revert_forgets_the_confirmations(edit_app, monkeypatch):
+    a = edit_app
+    w = g._open(a, 2)
+    _stub(monkeypatch, read=lambda x: (x['word'], True))
+    _ask(w)
+    w.revert()
+    assert not w.dirty and w.save() and _resolutions(a) == {}
+
+
+def test_a_confirmed_word_changed_by_hand_afterwards_is_not_accepted(edit_app, monkeypatch):
+    a = edit_app
+    w = g._open(a, 2)
+    key, uid, s, e, text = w._open_flags()[0]
+    _stub(monkeypatch, read=lambda x: (x['word'], True))
+    _ask(w)
+    g._set_text(w, uid, text[:s] + 'Handwort' + text[e:])
+    assert w.save() and key not in _resolutions(a) and 'Handwort' in a.index.units[uid]['text']
+
+
+def test_confirmations_that_cannot_be_stored_stay_unsaved(edit_app, monkeypatch):
+    a = edit_app
+    w = g._open(a, 2)
+    _stub(monkeypatch, read=lambda x: (x['word'], True))
+    _ask(w)
+    def fail(_mutate):
+        raise OSError('disk full')
+    monkeypatch.setattr(a, 'update_decisions', fail)
+    assert not w.save() and w.dirty and w._confirmed and 'disk full' in w.status.cget('text')

@@ -131,6 +131,7 @@ class CorrectionWindow(tk.Toplevel):
         self.claude_btn.pack(side='right', padx=(0, 10))
         self._asking = False                                 # Claude is reading this page
         self._claude_note = None                             # what Claude did, shown while its change is unsaved
+        self._confirmed = {}                                 # flag key -> word that Claude confirmed; accepted by Save
         zb = ttk.Frame(self)
         zb.pack(fill='x', padx=10, pady=(6, 0))
         ttk.Button(zb, text='−', width=3, command=lambda: self.zoom_by(1 / ZOOM_STEP)).pack(side='left')
@@ -328,6 +329,7 @@ class CorrectionWindow(tk.Toplevel):
 
     # ------------------------------------------------------------------ the editor
     def _set_editor(self, review):
+        self._confirmed = {}
         self.editor.configure(state='normal')
         self.editor.delete('1.0', 'end')
         if review is not None:
@@ -417,6 +419,9 @@ class CorrectionWindow(tk.Toplevel):
         if errors:
             self.status.configure(text='Not saved: ' + '   '.join(errors[:3]), foreground=STATUS_COLORS['fail'])
             return False
+        confirmed = self._confirmed                              # reloading the page forgets them
+        if not changes and confirmed:
+            return self._accept_confirmed(confirmed, '')
         if not changes:
             self.editor.edit_modified(False)
             self.status.configure(text='Nothing to save: no "text" was changed.', foreground=MUTED)
@@ -428,8 +433,39 @@ class CorrectionWindow(tk.Toplevel):
             self.editor.edit_modified(True)
             self.status.configure(text='Not saved: %s' % e, foreground=STATUS_COLORS['fail'])
             return False
-        self.status.configure(text='Saved %d unit%s to review/unit_edits.json.' % (n, '' if n == 1 else 's'), foreground=STATUS_COLORS['ok'])
+        saved = 'Saved %d unit%s to review/unit_edits.json.' % (n, '' if n == 1 else 's')
+        self.status.configure(text=saved, foreground=STATUS_COLORS['ok'])
+        return self._accept_confirmed(confirmed, saved + '  ') if confirmed else True
+
+    def _accept_confirmed(self, confirmed, saved):
+        """Accept the flags Claude confirmed (flag key -> word), as far as they are still open and the text still has that
+        word.  -> True when the editor is in a saved state afterwards."""
+        keys = [k for k, uid, s, e, text in self._open_flags() if confirmed.get(k) == text[s:e]]
+        def mutate(d):
+            for k in keys:
+                ocr_decisions.resolve(d, k, ocr_decisions.ACCEPT)
+        self.editor.edit_modified(False)
+        try:
+            self.app.update_decisions(mutate)
+        except (OSError, ValueError) as e:
+            self._confirmed = confirmed
+            self.editor.edit_modified(True)
+            self.status.configure(text='%sThe words Claude confirmed were not saved: %s' % (saved, e), foreground=STATUS_COLORS['fail'])
+            return False
+        self._confirmed = {}
+        self.status.configure(text='%s%d word%s confirmed by Claude accepted as they are (review/ocr_decisions.json).' % (
+            saved, len(keys), '' if len(keys) == 1 else 's'), foreground=STATUS_COLORS['ok'])
         return True
+
+    def _open_flags(self):
+        """The undecided flags of the page in the text as it stands in the editor: ``[(key, unit id, start, end, unit text)]``."""
+        out = []
+        for m in sorted(self._marks, key=self._order):
+            if m['kind'] == 'flag' and m['cls'] in FLAGGED and not m.get('decision') and m.get('key'):
+                at = self.word_at(m)
+                if at is not None:
+                    out.append((m['key'], at[0], at[2], at[3], at[1]))
+        return out
 
     def revert(self):
         """Throw away the unsaved changes in the editor."""
@@ -804,6 +840,7 @@ class CorrectionWindow(tk.Toplevel):
                                 'Claude fills in the text of the paragraphs the pipeline found; it cannot add new ones yet.' % n,
                                 parent=self)
             return
+        words = claude_page.flagged_words(parts, [f[:4] for f in self._open_flags()])
         t = project.translation
         model = str(t.get('model') or '').strip() if t.get('provider') == 'claude-code' else ''
         lang, timeout = project.params.get('lang', 'deu'), t.get('timeout') or 600
@@ -815,10 +852,10 @@ class CorrectionWindow(tk.Toplevel):
             if self.winfo_exists():
                 self._asking = False
                 self.claude_btn.configure(state='normal', text='Claude Help!')
-                self._claude_answer(parts, sent, answer, error)
-        run_async(self.app, lambda: claude_page.ask(ix, n, parts, lang, model, timeout), done)
+                self._claude_answer(parts, sent, words, answer, error)
+        run_async(self.app, lambda: claude_page.ask(ix, n, parts, lang, model, timeout, words=words), done)
 
-    def _claude_answer(self, parts, sent, answer, error):
+    def _claude_answer(self, parts, sent, words, answer, error):
         now = self._editor_texts()
         if error is None and now is None:
             error = 'the review JSON was changed and is not valid any more'
@@ -835,15 +872,33 @@ class CorrectionWindow(tk.Toplevel):
                 self.editor.see(first[0])
         s = 'Claude changed %d of %d paragraphs (highlighted).  Compare with the page, then Save; Revert drops them.' % (
             len(changes), len(parts)) if changes else 'Claude read %d paragraphs and changed nothing.' % len(parts)
+        s += self._judge_words(words, answer)
         if skipped:
             s += '  Left alone, because you edited them meanwhile: %s.' % ', '.join(skipped)
         lost = answer['missing']
         if lost:
             s += '  Printed outside all paragraphs, not filled in: %s%s' % (', '.join(lost[:12]), ' … (%d)' % len(lost) if len(lost) > 12 else '')
-        self._claude_note = s if changes else None
-        self.status.configure(text=s, foreground=NOTE_FG if changes or skipped or lost else MUTED)
+        if self._confirmed:                                      # something to save, also when no text was changed
+            self.editor.edit_modified(True)
+        self._claude_note = s if changes or self._confirmed else None
+        self.status.configure(text=s, foreground=NOTE_FG if changes or self._confirmed or skipped or lost else MUTED)
         if self.word_win is not None:
             self.word_win.refresh()
+
+    def _judge_words(self, words, answer):
+        """Keep the flagged words Claude confirmed for Save.  -> what to say about the flagged words."""
+        if not words:
+            return ''
+        confirmed, differs, unread = claude_page.judge(words, answer)
+        here = {k: text[s:e] for k, _uid, s, e, text in self._open_flags()}
+        same = lambda w: here.get(w['key']) == w['word']         # not when the text was changed there, by Claude or by hand
+        self._confirmed = {w['key']: w['word'] for w in confirmed if same(w)}
+        left = ['%s (Claude reads %s)' % (w['word'], answer['words'][w['n']][0]) for w in differs if same(w)]
+        left += [w['word'] for w in unread if same(w)]
+        s = '  Flagged words: %d of %d confirmed, accepted when you Save.' % (len(self._confirmed), len(words))
+        if left:
+            s += '  Still to check: %s%s.' % (', '.join(left[:12]), ' … (%d)' % len(left) if len(left) > 12 else '')
+        return s
 
     def _tag_changes(self, uid, old, new):
         """Highlight the words of a unit's new text that differ from the old one."""

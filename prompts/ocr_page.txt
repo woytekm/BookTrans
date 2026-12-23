@@ -10,4 +10,13 @@ Rules:
 - If you cannot read a place, keep what the OCR has there. If the boxes hold no print at all, return the text unchanged.
 - List in "missing" the printed text (not handwriting or stamps) that lies in no box, in reading order, one entry per line of print.
 
+Then come the words a spell checker did not know, each marked [[ ]] in its surroundings, with its number "n" and the "id" of its paragraph. Many are right: names, places, old or rare words. Find each one on the page and return it in "words":
+- "printed": the word as it is printed, letter by letter, without [[ ]]. Look at the image, not at the given spelling; do not turn it into a more usual word. A word divided at a line end is joined.
+- "legible": true only if you can make out every letter of it in the image. If any letter is a guess, false.
+- The same reading belongs in the "text" of the paragraph.
+
+Paragraphs:
 {units}
+
+Words:
+{words}

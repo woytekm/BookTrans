@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.68 — Claude Help! checks the flagged words
+
+Owner's question: can Claude clear a page of its uncertain words, when they are only names and old spellings the dictionary lacks?
+
+- **Claude Help!** now also sends the page's open flagged words (uncertain and watch), each with the text around it. Claude writes
+  each one as it is printed and says whether every letter was legible.
+- A word that reads exactly the same and was legible is **confirmed**: *Save* accepts it like *Accept as it is* (stored in
+  `review/ocr_decisions.json`, *Undo my decision* works). *Revert* drops the confirmations; nothing is stored before *Save*.
+- A word Claude reads differently is changed in the text, as before. Illegible words, and different readings that did not get into
+  the text, stay flagged; the status line names them.
+- A confirmed word changed by hand before *Save* is not accepted. A word divided by a page break is not asked about.
+- Checked on two pages of the current book (166 and 29 flagged words): 123 and 26 confirmed. With a letter changed in 190 of these
+  words, none of the wrong spellings was confirmed. A page took 17-37 s.
+
 ## 0.67 — page size of sparse pages, scan edges
 
 - **Pages with little text** (title, contents, plates): the line pitch cannot be measured there, and the scan was analysed at full
