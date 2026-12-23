@@ -248,7 +248,7 @@ class CorrectionWindow(tk.Toplevel):
                 self.word_win.destroy()
             return
         self.title('OCR correction – page %d – %s' % (n, self.app.project.name))
-        self.head.configure(text='Page %d (%s)  ·  %s' % (n, page.get('side', ''), page.get('source_tiff') or ''))
+        self.head.configure(text='Page %d of %d (%s)  ·  %s' % (n, len(ix.page_by_no), page.get('side', ''), page.get('source_tiff') or ''))
         row = next(r for r in self.app.rows if r['page'] == n)
         self.counts.configure(text='auto %d   uncertain %d   watch %d   human %d' % (row['auto'], row['uncertain'], row['watch'], row['human']))
         self._marks = ix.page_marks(n)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.65 — OCR correction: the total number of pages
+
+Owner's request: the line at the top of the OCR correction window says `Page 10 of 214 (R)`, not only `Page 10 (R)`.
+
 ## 0.64 — word window: Mark as correct goes on to the next word
 
 Owner's request: *Mark as correct* accepts the word and then does what *Next* does, onto the next page too. After the last word of
