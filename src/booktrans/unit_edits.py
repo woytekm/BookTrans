@@ -14,11 +14,14 @@ on every pipeline run, so an edit is attached to the unit with the same hash, an
 ``validate_review`` checks a page's review JSON as edited in the GUI: only a unit's ``text`` may change.
 ``edit_touches`` tells whether an edit changed the word of an OCR flag (that flag then counts as decided by the human;
 the other flags of the paragraph stay open).
+``word_range`` finds the word of a flag or correction in the current text, also after it was edited.
 """
 import difflib
+import functools
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -120,8 +123,24 @@ def edited_ranges(unit):
     if not unit.get('ocr_edited'):
         return []
     old = unit.get('text_ocrfix', unit.get('text_raw', ''))
-    sm = difflib.SequenceMatcher(None, old, unit.get('text', ''), autojunk=False)
-    return [(i1, i2) for tag, i1, i2, _j1, _j2 in sm.get_opcodes() if tag != 'equal']
+    return [(i1, i2) for tag, i1, i2, _j1, _j2 in _char_opcodes(old, unit.get('text', '')) if tag != 'equal']
+
+
+@functools.lru_cache(maxsize=4096)
+def _char_opcodes(old, new):
+    """Character diff, remembered: every save re-marks the whole book, but only the saved units have a new text."""
+    return tuple(difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes())
+
+
+def _touched(ranges, lo, hi):
+    return any((a < hi and b > lo) or (a == b and lo <= a <= hi) for a, b in ranges)
+
+
+def correction_touched(unit, correction, ranges):
+    """True when the human edit changed the word an automatic correction had put into the text."""
+    before, after, off = correction.get('before', ''), correction.get('after') or '', correction['offset']
+    lo = text_offset(unit, off - len(before) if correction.get('rule') == 'abbrev_space' else off)
+    return _touched(ranges, lo, lo + len(after))
 
 
 def edit_touches(unit, raw_start, raw_end, token=None, ranges=None):
@@ -139,10 +158,7 @@ def edit_touches(unit, raw_start, raw_end, token=None, ranges=None):
             return token not in unit.get('text', '')
         lo = min(near, key=lambda p: abs(p - lo))
         hi = lo + len(token)
-    for a, b in ranges:
-        if (a < hi and b > lo) or (a == b and lo <= a <= hi):
-            return True
-    return False
+    return _touched(ranges, lo, hi)
 
 
 def map_offset(old, new, k):
@@ -173,6 +189,71 @@ def nearest_word(text, word, near):
     whole = [p for p in hits if not (p > 0 and alnum(text[p - 1]) and alnum(word[0]))
              and not (p + len(word) < len(text) and alnum(text[p + len(word)]) and alnum(word[-1]))]
     return min(whole or hits, key=lambda p: abs(p - near))
+
+
+_TOKEN = re.compile(r'\w+|\s+|[^\w\s]')
+
+
+def _spans(text):
+    return [m.span() for m in _TOKEN.finditer(text)]
+
+
+def _best_run(word, new, spans):
+    """The stretch of the tokens ``spans`` that ``word`` became, when a passage was rewritten into another number of
+    words: up to five tokens that spell something like it (``inder`` -> ``in der``), else the whole passage."""
+    best, run = .5, (spans[0][0], spans[-1][1])
+    for i in range(len(spans)):
+        for j in range(i, min(i + 5, len(spans))):
+            s = new[spans[i][0]:spans[j][1]]
+            if s != s.strip():
+                continue
+            r = difflib.SequenceMatcher(None, word, ''.join(s.split()), autojunk=False).ratio()
+            if r > best:
+                best, run = r, (spans[i][0], spans[j][1])
+    return run
+
+
+def map_word(old, new, lo, hi):
+    """The range of ``new`` (an edited version of ``old``) that holds what ``old[lo:hi]`` became, compared word by word.
+    Letters glued to the word belong to it; a word that was taken out gives an empty range."""
+    if old == new:
+        return lo, hi
+    a, b = _spans(old), _spans(new)
+    first = next(i for i, s in enumerate(a) if s[1] > lo)
+    last = next(i for i in range(len(a) - 1, -1, -1) if a[i][0] < hi)
+    ops = difflib.SequenceMatcher(None, [old[s:e] for s, e in a], [new[s:e] for s, e in b], autojunk=False).get_opcodes()
+
+    def image(i):                                      # -> (start, end, unchanged) of token i in the new text
+        for tag, i1, i2, j1, j2 in ops:
+            if i1 <= i < i2:
+                if tag == 'delete':
+                    at = b[j1][0] if j1 < len(b) else len(new)
+                    return at, at, False
+                if tag == 'equal' or i2 - i1 == j2 - j1:
+                    return b[j1 + i - i1] + (tag == 'equal',)
+                return _best_run(old[a[i][0]:a[i][1]], new, b[j1:j2]) + (False,)
+    (s, _, same_s), (_, e, same_e) = image(first), image(last)
+    s += lo - a[first][0] if same_s else 0
+    e -= a[last][1] - hi if same_e else 0
+    for tag, i1, _i2, j1, j2 in ops:
+        if tag == 'insert' and i1 == last + 1 and b[j1][0] == e:
+            e += len(re.match(r'\S*', new[e:b[j2 - 1][1]]).group())
+        if tag == 'insert' and i1 == first and b[j2 - 1][1] == s:
+            s -= len(re.search(r'\S*$', new[b[j1][0]:s]).group())
+    return s, max(s, e)
+
+
+def word_range(unit, raw_offset, word, text=None):
+    """Where the word of a mark is in the unit's current text (or in ``text``, typed but not saved) -> ``(start, end)``.
+    ``raw_offset``: its offset in ``text_raw``; ``word``: how the pipeline's text spells it (the OCR word of a flag, the
+    corrected word of a correction).  ``None`` when the pipeline's text does not have it."""
+    old = unit.get('text_ocrfix', unit['text']) if unit.get('ocr_edited') else unit['text']
+    lo = text_offset(unit, raw_offset)
+    if old[lo:lo + len(word)] != word:
+        lo = nearest_word(old, word, lo)
+    if lo is None or not word:
+        return None
+    return map_word(old, unit['text'] if text is None else text, lo, lo + len(word))
 
 
 def _find_all(text, sub):

@@ -225,7 +225,8 @@ class DocIndex:
                 # abbrev_space inserts a blank after "B.": its offset is the end of the token it follows
                 lo, hi = (off - len(before), off) if c.get('rule') == 'abbrev_space' else (off, off + len(before))
                 kind = 'human' if c.get('rule') == 'human' else 'auto'
-                marks.append(_mark(kind, uid, um, pages, lo, hi, token=before, after=c.get('after'),
+                changed = {'cls': 'human'} if edited and unit_edits.correction_touched(u, c, edited) else {}
+                marks.append(_mark(kind, uid, um, pages, lo, hi, token=before, after=c.get('after'), **changed,
                                    rule=c.get('rule'), cost=c.get('cost')))
             for f in flags_by_unit.get(uid, []):
                 lo, hi = f['offset'], f['offset'] + len(f.get('token', ''))
