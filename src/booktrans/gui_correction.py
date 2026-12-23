@@ -9,7 +9,7 @@ drawn as outlines only.
 Below the image is the *review JSON* of the page: the units (paragraphs) with ``text_raw`` (what the OCR read) and
 ``text`` (the corrected text).  Only ``text`` may be edited; *Save* checks the JSON, stores the changed texts as
 edits (``unit_edits.py``, ``review/unit_edits.json``) and re-marks the page.  Clicking a mark puts the cursor on its word
-in the text.  Prev / Next move through the pages in the same window.
+in the text and opens the word window (``gui_word.py``) to correct it.  Prev / Next move through the pages in the same window.
 """
 import json
 import tkinter as tk
@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw
 import caption_tools
 import ocr_decisions
 import unit_edits
+from gui_word import WordWindow
 from gui_widgets import (bind_wheel, debug_events, CANVAS_BG, CLASS_COLORS, CLASS_LABELS, FIND_CUR_BG, MAC, MOD, MOD_LABEL, MUTED, NOTE_FG, SEL_BG,
                          FIND_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto, mono_font, release_pending_images)
 
@@ -64,6 +65,8 @@ def describe_mark(m):
         s = '%s:  %s  \u2192  %s' % (what, m['token'], m['after'])
         if m.get('rule'):
             s += '   [%s]' % m['rule']
+        if m['kind'] == 'auto' and m['cls'] == 'human':
+            s += '   then changed by hand'
     else:
         s = '%s:  %s' % (what, m['token'])
         if m.get('reason'):
@@ -90,6 +93,8 @@ class CorrectionWindow(tk.Toplevel):
         self._scale = 1.0                                    # the scale in use
         self._orig = None                                    # the review JSON (dict) the editor was filled from
         self._press = None
+        self.word_win = None                                 # the word window, while it is open
+        self._selected = None                                # the mark it is on (outlined on the page)
         self.show = {c: tk.BooleanVar(value=True) for c in CLASS_COLORS}
 
         top = ttk.Frame(self, padding=(10, 8))
@@ -106,7 +111,7 @@ class CorrectionWindow(tk.Toplevel):
         bar.pack(fill='x', padx=10)
         for c in ('auto', 'uncertain', 'watch', 'human'):          # the legend doubles as the show/hide switches
             tk.Label(bar, text='■', fg=CLASS_COLORS[c], font=('TkDefaultFont', 14)).pack(side='left')
-            ttk.Checkbutton(bar, text=c, variable=self.show[c], command=self._draw).pack(side='left', padx=(0, 10))
+            ttk.Checkbutton(bar, text=c, variable=self.show[c], command=self._show_changed).pack(side='left', padx=(0, 10))
         self.note = ttk.Label(bar, text='', foreground=NOTE_FG)
         self.note.pack(side='right')
         self.accept_btn = ttk.Menubutton(bar, text='Accept as is \u25be')
@@ -125,7 +130,7 @@ class CorrectionWindow(tk.Toplevel):
         ttk.Button(zb, text='100%', width=5, command=lambda: self.set_zoom(1.0)).pack(side='left', padx=4)
         self.zoom_lbl = ttk.Label(zb, text='', foreground=MUTED)
         self.zoom_lbl.pack(side='left', padx=8)
-        ttk.Label(zb, text='%s + wheel: zoom   drag: move   click a mark: find it in the text' % MOD_LABEL,
+        ttk.Label(zb, text='%s + wheel: zoom   drag: move   click a mark: correct the word' % MOD_LABEL,
                   foreground=MUTED).pack(side='right')
 
         self.paned = ttk.PanedWindow(self, orient='vertical')
@@ -238,6 +243,8 @@ class CorrectionWindow(tk.Toplevel):
             self._set_editor(None)
             self._nav_state()
             self._draw()
+            if self.word_win is not None:
+                self.word_win.destroy()
             return
         self.title('OCR correction – page %d – %s' % (n, self.app.project.name))
         self.head.configure(text='Page %d (%s)  ·  %s' % (n, page.get('side', ''), page.get('source_tiff') or ''))
@@ -263,6 +270,8 @@ class CorrectionWindow(tk.Toplevel):
             self._img, self._error = None, 'Cannot open the page image:\n%s\n%s' % (path, e)
         self._nav_state()
         self._draw()
+        if self.word_win is not None:
+            self.word_win.refresh()
 
     def _nav_state(self):
         pages = self._pages()
@@ -287,6 +296,8 @@ class CorrectionWindow(tk.Toplevel):
             return
         if not self._confirm_leave():
             return
+        if self.word_win is not None:
+            self.word_win.destroy()
         self.app.windows.pop(self.page_no, None)
         self.page_no = n
         self.app.windows[n] = self
@@ -413,8 +424,7 @@ class CorrectionWindow(tk.Toplevel):
         return self.save() if a else True
 
     def locate(self, mark):
-        """Put the cursor on the word of ``mark`` in the editor text: the occurrence nearest to where the mark's offset
-        lands in the current text (shifted through the automatic corrections and the human edit), as a whole word."""
+        """Put the cursor on the word of ``mark`` in the editor text, as it is spelled now (``unit_edits.word_range``)."""
         if self._orig is None:
             return False
         text = self.editor.get('1.0', 'end-1c')
@@ -423,8 +433,7 @@ class CorrectionWindow(tk.Toplevel):
         if key < 0:
             return False
         start = key + len('"text": "')
-        # the corrected text holds the corrected word; a flag's word is still the OCR word
-        needle = mark['after'] if mark['kind'] in ('auto', 'human') and mark.get('after') else mark.get('token')
+        needle = self._pipeline_word(mark)
         if not needle:
             return False
         end = text.find('",\n', start)                          # end of this unit's "text" value (the next key follows)
@@ -435,15 +444,12 @@ class CorrectionWindow(tk.Toplevel):
             value = None
         unit = self.app.index.units.get(mark['unit']) if self.app.index else None
         if value is not None and unit is not None:
-            near = unit_edits.current_offset(unit, mark['offset'])
-            if value != unit.get('text'):                        # unsaved typing in the editor
-                near = unit_edits.map_offset(unit.get('text', ''), value, near)
-            k = unit_edits.nearest_word(value, needle, near)
-            if k is None:
-                pos, n = start, 0
+            r = unit_edits.word_range(unit, mark['offset'], needle, value)       # also finds an edited word
+            if r is None or r[0] == r[1]:                        # the word is gone: its place, or the paragraph
+                pos, n = start + (len(json.dumps(value[:r[0]], ensure_ascii=False)) - 2 if r else 0), 0
             else:
-                pos = start + len(json.dumps(value[:k], ensure_ascii=False)) - 2
-                n = len(json.dumps(needle, ensure_ascii=False)) - 2
+                pos = start + len(json.dumps(value[:r[0]], ensure_ascii=False)) - 2
+                n = len(json.dumps(value[r[0]:r[1]], ensure_ascii=False)) - 2
         else:
             enc = json.dumps(needle, ensure_ascii=False)[1:-1]
             pos = text.find(enc, start, end)
@@ -518,6 +524,7 @@ class CorrectionWindow(tk.Toplevel):
         c.delete('all')
         c.create_image(self._origin[0], self._origin[1], image=self._photo, anchor='nw')
         c.configure(scrollregion=(0, 0, max(w, iw), max(h, ih)))
+        self._outline()
 
     def _mark_at(self, e):
         x, y = self.canvas.canvasx(e.x) - self._origin[0], self.canvas.canvasy(e.y) - self._origin[1]
@@ -612,12 +619,111 @@ class CorrectionWindow(tk.Toplevel):
         self.canvas.scan_mark(e.x, e.y)
 
     def _release_event(self, e):
-        """A click (the pointer hardly moved) on a mark finds the mark in the text; a drag only moved the page."""
+        """A click (the pointer hardly moved) on a mark opens the word window on it; a drag only moved the page."""
         if self._press is None or abs(e.x - self._press[0]) > 4 or abs(e.y - self._press[1]) > 4:
             return
         m = self._mark_at(e)
-        if m is not None and not self.locate(m):
-            self.status.configure(text='The word could not be found in the text (it was edited).', foreground=NOTE_FG)
+        if m is not None:
+            self.open_word(m)
+
+    # ------------------------------------------------------------------ the word window (gui_word.WordWindow)
+    def open_word(self, m):
+        """The word window on mark ``m``; one per page window, a click on another mark moves it there."""
+        if self.word_win is None:
+            self.word_win = WordWindow(self, m)
+        else:
+            self.word_win.show(m)
+            self.word_win.lift()
+
+    @staticmethod
+    def same_mark(a, b):
+        return all(a[k] == b[k] for k in ('unit', 'offset', 'length', 'kind'))      # the marks are rebuilt on every save
+
+    @staticmethod
+    def _pipeline_word(m):
+        """How the pipeline's text spells the word: the corrected word of a correction; of a flag, still the OCR word."""
+        return m['after'] if m['kind'] in ('auto', 'human') and m.get('after') else m.get('token')
+
+    def _order(self, m):
+        units = [u['unit_id'] for u in self._orig['units']] if self._orig else []
+        return (units.index(m['unit']) if m['unit'] in units else len(units), m['offset'], m['length'], m['kind'])
+
+    def word_marks(self):
+        """The marks of the page in reading order, without the classes that are switched off."""
+        return sorted((m for m in self._marks if self.show[m['cls']].get()), key=self._order)
+
+    def neighbour(self, m, delta):
+        """The next (+1) / previous (-1) visible mark of the page, or ``None``.  ``m`` itself may be hidden by now."""
+        here = self._order(m)
+        if delta > 0:
+            return next((x for x in self.word_marks() if self._order(x) > here), None)
+        return next((x for x in reversed(self.word_marks()) if self._order(x) < here), None)
+
+    def _show_changed(self):
+        self._draw()
+        if self.word_win is not None:
+            self.word_win.refresh()
+
+    def word_at(self, m):
+        """The word of a mark in the text as it stands in the editor -> ``(unit id, unit text, start, end)`` or ``None``."""
+        try:
+            units = {u['unit_id']: u['text'] for u in json.loads(self.editor.get('1.0', 'end-1c'))['units']}
+            text = units[m['unit']]
+            r = unit_edits.word_range(self.app.index.units[m['unit']], m['offset'], self._pipeline_word(m) or '', text)
+        except (ValueError, KeyError, TypeError, AttributeError):          # half-typed JSON, or the page is gone
+            return None
+        if r is None:
+            return None
+        s, e = r
+        while e > s and text[e - 1].isspace():                   # "B. " of an added space after an abbreviation
+            e -= 1
+        while s < e and text[s].isspace():
+            s += 1
+        return m['unit'], text, s, e
+
+    def write_word(self, m, shown, new):
+        """Replace the word of a mark, which read ``shown`` when it was offered, and save.  -> ``(ok, message)``."""
+        if not new:
+            return False, 'Not written: the box is empty.  To take a word out, delete it in the text below.'
+        cur = self.word_at(m)
+        if cur is None:
+            return False, 'Not written: the word was not found in the text (is the JSON below valid?).'
+        uid, text, s, _e = cur
+        k = unit_edits.nearest_word(text, shown, s)
+        if k is None:
+            return False, 'Not written: the text has changed, \u201e%s\u201d is not in it any more.' % shown
+        self._replace_editor(caption_tools.apply_to_review(self.editor.get('1.0', 'end-1c'),
+                                                           {uid: text[:k] + new + text[k + len(shown):]}))
+        if not self.save():
+            return False, self.status.cget('text')
+        return True, 'Written: \u201e%s\u201d \u2192 \u201e%s\u201d' % (shown, new)
+
+    def show_mark(self, m):
+        """Outline the mark on the page (scrolled into view) and put the cursor on its word in the text."""
+        self.select_mark(m)
+        self.locate(m)
+        if not m['where'] or self._photo is None:
+            return
+        c, (x1, y1, x2, y2) = self.canvas, m['where'][0]['bbox']
+        for lo, hi, size, off, view, move in ((x1, x2, self._photo.width(), self._origin[0], c.xview(), c.xview_moveto),
+                                              (y1, y2, self._photo.height(), self._origin[1], c.yview(), c.yview_moveto)):
+            a, b = (lo * self._scale + off) / (size + 2 * off), (hi * self._scale + off) / (size + 2 * off)
+            if a < view[0] or b > view[1]:
+                move(max(0.0, (a + b) / 2 - (view[1] - view[0]) / 2))
+
+    def select_mark(self, m):
+        self._selected = m
+        self._outline()
+
+    def _outline(self):
+        c = self.canvas
+        c.delete('selected')
+        if self._selected is None or self._photo is None:
+            return
+        for w in self._selected['where']:
+            x1, y1, x2, y2 = [v * self._scale for v in w['bbox']]
+            ox, oy = self._origin
+            c.create_rectangle(ox + x1 - 6, oy + y1 - 6, ox + x2 + 6, oy + y2 + 6, outline=CANVAS_BG, width=3, tags='selected')
 
     # ------------------------------------------------------------------ captions
     def open_captions(self):
@@ -637,15 +743,19 @@ class CorrectionWindow(tk.Toplevel):
         except ValueError as e:
             messagebox.showerror('Captions', str(e), parent=self)
             return False
+        self._replace_editor(new)
+        self.status.configure(text='%d caption text(s) changed in the review JSON: Save to keep them.' % len(changes),
+                              foreground=NOTE_FG)
+        return True
+
+    def _replace_editor(self, new):
+        """Another review JSON in the editor, as an unsaved change."""
         top = self.editor.yview()[0]
         self.editor.delete('1.0', 'end')
         self.editor.insert('1.0', new)
         self.editor.yview_moveto(top)
         self.editor.edit_modified(True)
         self._modified()
-        self.status.configure(text='%d caption text(s) changed in the review JSON: Save to keep them.' % len(changes),
-                              foreground=NOTE_FG)
-        return True
 
     def close(self):
         if not self._confirm_leave():
@@ -654,6 +764,8 @@ class CorrectionWindow(tk.Toplevel):
         self.destroy()
 
     def destroy(self):
+        if self.word_win is not None:                # first: it clears its outline on this window's canvas
+            self.word_win.destroy()
         self._photo = None                           # freed here, in the main thread, not by a later garbage collection
         self._img = None
         super().destroy()

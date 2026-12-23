@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.61 — OCR correction: the word window
+
+Owner's request: an easier way to correct the marked words than editing the review JSON.
+
+- A click on a mark opens a small window (`gui_word.WordWindow`): the word's status in its colour (corrected
+  automatically, uncertain, watch, decided by a human), the word in a text box, the candidates (for an automatic correction:
+  what the OCR read), and **Previous**, **Next**, **Write**, **Close**. The click still puts the cursor on the word in the text.
+- *Write* replaces the word in its text block and saves (`review/unit_edits.json`, like *Save*; other unsaved typing in the
+  JSON is saved with it); the window stays on the word. An unchanged or empty box writes nothing. *Previous* / *Next* follow the
+  reading order of the page and skip classes that are switched off; a typed word that was not written is dropped, with a note.
+  *Close* leaves without writing. Keys: Enter = Write, Up / Down = Previous / Next, Esc = Close.
+- The word is outlined on the page and scrolled into view.
+- `unit_edits.word_range`: finds the word of a mark in the current text also after it was edited (word-by-word comparison), so
+  an edited word can be opened and corrected again; *Find in the text* uses it too.
+- An automatic correction whose word a human changed is now shown as decided (green); it stayed blue.
+- Character comparisons of edited paragraphs are remembered: with 531 edited paragraphs a save re-marks the book in 0.1 s
+  instead of 5.8 s.
+- Tests: `test_gui_word.py` (9), 10 more in `test_unit_edits.py`.
+
 ## 0.60 — the fold of a spread: a line over the whole height, not the darkest column
 
 Owner's report: in the full scan of *Deutsche Kulturdenkmäler in Oberschlesien* (107 scans) the spreads were cut far from

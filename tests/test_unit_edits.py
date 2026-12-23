@@ -193,3 +193,53 @@ def test_current_offset_follows_corrections_and_the_human_edit():
     u.update(text_ocrfix=corrected, text='Bei den größeren Sportplätzen ist namentlich bei den', ocr_edited=True)
     k = ue.current_offset(u, raw.index('namentlich'))
     assert u['text'][k:k + 10] == 'namentlich'
+
+
+# ---------------------------------------------------------------- the word of a mark in the current text (word window)
+def _word(u, raw_word, pipeline_word=None, text=None):
+    r = ue.word_range(u, u['text_raw'].index(raw_word), pipeline_word or raw_word, text)
+    return r and (u['text'] if text is None else text)[r[0]:r[1]]
+
+
+@pytest.mark.parametrize('human, want', [
+    ('Der vesten Burg zu Neisse', 'vesten'),                     # untouched
+    ('Der festen Burg zu Neisse', 'festen'),                     # rewritten
+    ('Der ganz festen, alten Burg zu Neisse', 'festen'),         # other words added around it
+    ('Der ve sten Burg zu Neisse', 've sten'),                   # cut in two
+    ('Der vesten-artigen Burg zu Neisse', 'vesten-artigen'),     # something glued to it
+    ('Der Burg zu Neisse', ''),                                  # taken out
+    ('Die feste Burgen zu Neisse', 'feste'),                     # its neighbours changed too
+])
+def test_the_word_of_a_mark_is_found_after_an_edit(human, want):
+    raw = 'Der vesten Burg zu Neisse'
+    assert _word(_edited(raw, raw, human), 'vesten') == want
+
+
+def test_the_word_is_found_behind_automatic_corrections_and_in_unsaved_text():
+    raw, cor = 'Die grösseren vesten Burgen', 'Die größeren vesten Burgen'
+    c = [{'offset': 4, 'before': 'grösseren', 'after': 'größeren', 'rule': 'x'}]
+    u = {'unit_id': 'u', 'text_raw': raw, 'text': cor, 'ocr_corrections': c}
+    assert _word(u, 'vesten') == 'vesten' and _word(u, 'grösseren', 'größeren') == 'größeren'
+    assert _word(u, 'vesten', text='Die größeren festen Burgen') == 'festen'          # typed, not saved
+    assert ue.word_range(u, 0, 'fehlt') is None
+
+
+def test_the_right_one_of_equal_words_is_found():
+    raw = 'ein Ort, ein Ort, ein Ort'
+    u = _edited(raw, raw, 'ein Ort, ein Dorf, ein Ort')
+    assert [u['text'][slice(*ue.word_range(u, k, 'Ort'))] for k in (4, 13, 22)] == ['Ort', 'Dorf', 'Ort']
+
+
+def test_an_automatic_correction_changed_by_a_human_counts_as_decided():
+    import pageindex
+    raw, cor = 'Die grösseren vesten Burgen', 'Die größeren vesten Burgen'
+    c = [{'offset': 4, 'before': 'grösseren', 'after': 'größeren', 'rule': 'x'}]
+
+    def cls(human):
+        u = _edited(raw, cor, human, c)
+        doc = {'pages': [{'page': 1, 'blocks': [{'block_id': 'b', 'kind': 'text', 'unit_id': u['unit_id'],
+                                                 'lines': [{'text': raw, 'bbox': [0, 0, 300, 10]}]}]}],
+               'units': [dict(u, source_block_ids=['b'])]}
+        return [m['cls'] for m in pageindex.DocIndex(doc).page_marks(1)]
+    assert cls('Die großen vesten Burgen') == ['human']
+    assert cls('Die größeren festen Burgen') == ['auto']             # another word was changed
