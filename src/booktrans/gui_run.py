@@ -17,7 +17,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from gui_widgets import MUTED, STATUS_COLORS, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font
-from project import (LAYOUTS, OCRFIX_MODES, PROVIDERS, TR_SOURCES, PipelineRun, ProjectError, check_params,
+from project import (LAYOUTS, OCR_LANGS, OCRFIX_MODES, PROVIDERS, TR_SOURCES, PipelineRun, ProjectError, check_params,
                      check_translation, tiffs_in)
 import spreads
 
@@ -200,7 +200,7 @@ class RunWindow(ProcessWindow):
             self.refresh_input()
         g = ttk.Frame(f)
         g.pack(fill='x')
-        cells = [('OCR language', ttk.Entry(g, textvariable=self.v['lang'], width=10)),
+        cells = [('OCR language', ttk.Combobox(g, textvariable=self.v['lang'], values=OCR_LANGS, width=9)),
                  ('Page layout', ttk.Combobox(g, textvariable=self.v['layout'], values=LAYOUTS, state='readonly', width=8)),
                  ('Scale', ttk.Entry(g, textvariable=self.v['scale'], width=7)),
                  ('OCR scale', ttk.Entry(g, textvariable=self.v['ocr_scale'], width=7)),
@@ -223,6 +223,9 @@ class RunWindow(ProcessWindow):
                               % (self.project.book_dir() / 'document.json'), foreground=MUTED, wraplength=860,
                       justify='left').pack(anchor='w', pady=(4, 0))
         else:
+            face = self.project.typeface()
+            ttk.Label(f, text='OCR language auto: Antiqua (deu) or Fraktur (deu_latf), found from a few scans.%s'
+                              % (' Last run: %s.' % face.capitalize() if face else ''), foreground=MUTED).pack(anchor='w', pady=(4, 0))
             self._build_what(f)
 
     def _build_what(self, f):

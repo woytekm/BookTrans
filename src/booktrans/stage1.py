@@ -12,7 +12,9 @@ from imgutil import crop_for_ocr, paper_color
 from deskew import deskew_page, correction_matrix, apply_correction
 from illustrations import detect_illustrations, mask_box, edge_margins, page_ignore_margins
 from scale import estimate_scale
+import contents
 import log
+import typeface
 
 
 def load_rgb(path):
@@ -196,7 +198,7 @@ def detect_text_regions(rgb, lang='deu', side='L', exclude=(), margins=None):
         x1,y1,x2,y2=r['bbox']
         crop,_=crop_for_ocr(rgb,r['bbox'],context=10,pad=24,color=paper)
         # psm 6 works well for paragraph/title blocks; preserve line breaks via TSV.
-        text=pytesseract.image_to_string(crop,lang=lang,config='--psm 6').strip()
+        text=typeface.clean(pytesseract.image_to_string(crop,lang=lang,config='--psm 6').strip(),lang)
         data=pytesseract.image_to_data(crop,lang=lang,config='--psm 6',output_type=Output.DICT)
         hs=[]; confs=[]
         for i,t in enumerate(data['text']):
@@ -208,7 +210,9 @@ def detect_text_regions(rgb, lang='deu', side='L', exclude=(), margins=None):
                         'ocr_confidence':round(avg_conf,1),'ocr_line_height':round(avg_h,1),'text':text})
     return regions
 
-def process_page(rgb, side, x_offset, lang, edge_margin='auto'):
+def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0):
+    """-> (regions, ignore margins, contents): ``contents`` is ``None`` or what ``contents.detect`` found; such a page has
+    no text regions, stage 2 reads its entries.  ``full``: a function giving the full-resolution page (``f`` x this one)."""
     # Illustrations first (geometry only), then text outside them.
     # the stacked page edges at the outer side of a thick book can be wider than the fixed margin
     margins = page_ignore_margins(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), side, edge_margin)
@@ -217,7 +221,13 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto'):
     elif margins != edge_margins(side):
         log.info('stage1', '  page %s: stacked page edges, ignore margins %s' % (side, list(margins)))
     image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(rgb, side, margins)]
-    text_regions = detect_text_regions(rgb, lang, side, exclude=[mask_box(r) for r in image_regions], margins=margins)
+    cont = contents.detect(rgb, side, margins, lang, full, f)
+    if cont:
+        image_regions = contents.share_with_pictures(cont, image_regions)
+        text_regions = []
+        log.info('stage1', '  a table of contents: %d entries, %d page numbers' % (len(cont['entries']), len(cont['numbers'])))
+    else:
+        text_regions = detect_text_regions(rgb, lang, side, exclude=[mask_box(r) for r in image_regions], margins=margins)
     # Estimate body line height and classify text regions by typography scale.
     hs=[r['ocr_line_height'] for r in text_regions if r['ocr_line_height']>0]
     body_h=float(np.median(hs)) if hs else 20
@@ -238,7 +248,7 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto'):
         x1,y1,x2,y2=r['bbox']; r['bbox_global']=[x1+x_offset,y1,x2+x_offset,y2]
         regions.append(r)
     regions.sort(key=lambda r:(r['bbox'][1],r['bbox'][0]))
-    return regions, margins
+    return regions, margins, cont
 
 def draw_debug(rgb, regions, out_path):
     img=cv2.cvtColor(rgb,cv2.COLOR_RGB2BGR).copy()
@@ -265,6 +275,7 @@ def main():
     ap.add_argument('--layout', choices=['spread','page','crop'], default='spread',
                     help='spread: open book, split at the gutter (default); page: one whole page; crop: part of a page')
     args=ap.parse_args()
+    typeface.use(args.lang)
     args.output.mkdir(parents=True,exist_ok=True)
     log.info('stage1','loading %s' % args.input)
     full=load_rgb(args.input)
@@ -290,7 +301,13 @@ def main():
         page,skew=deskew_page(page)
         log.info('stage1','  skew: baselines %.2f deg, column edges %.2f deg (%s, %d lines)' % (skew['angle_deg'],skew['edge_tilt_deg'],skew['edge_model'],skew['lines_used']))
         log.info('stage1','  detecting illustrations and text regions...')
-        regions,margins=process_page(page,side,offset,args.lang,args.edge_margin)
+        def full_page(made=[],shape=page.shape,offset=offset,skew=skew):
+            if not made:
+                fp=full[:,int(round(offset*f)):int(round((offset+shape[1])*f))]
+                m=correction_matrix(skew['baseline_slope'],skew['edge_slope'],fp.shape)
+                made.append(apply_correction(fp,m) if (abs(skew['baseline_slope'])>=.0005 or abs(skew['edge_slope'])>=.0005) else fp)
+            return made[0]
+        regions,margins,cont=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f)
         nimg=sum('image' in r['type'] or 'drawing' in r['type'] for r in regions)
         log.info('stage1','  found %d illustrations, %d text regions' % (nimg,len(regions)-nimg))
         for r in regions: log.debug('stage1','%s %s %s' % (r['id'],r['type'],[int(v) for v in r['bbox']]))
@@ -300,11 +317,9 @@ def main():
         rec={'page':page_no,'side':side,'x_offset':offset,'width':page.shape[1],'height':page.shape[0],
              'skew_deg':skew['angle_deg'],'deskew':skew,'page_image':name,'scale':f,
              'ignore_margins':[int(v) for v in margins],'regions':regions}
+        if cont: rec.update({'page_type':'contents','contents':cont})
         if f>1:
-            x0=int(round(offset*f)); x1=int(round((offset+page.shape[1])*f))
-            fp=full[:,x0:x1]
-            m=correction_matrix(skew['baseline_slope'],skew['edge_slope'],fp.shape)
-            fp=apply_correction(fp,m) if (abs(skew['baseline_slope'])>=.0005 or abs(skew['edge_slope'])>=.0005) else fp
+            fp=full_page()
             fname=f"page_{page_no:02d}_{side}_full.png"
             log.info('stage1','  writing full-resolution page %s (%dx%d)' % (fname,fp.shape[1],fp.shape[0]))
             Image.fromarray(fp).save(args.output/fname,compress_level=1)

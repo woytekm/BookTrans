@@ -48,6 +48,7 @@ KIND_HINT = {
     'caption': 'a figure caption (short; keep the figure number and the order of the parts)',
     'author_byline_candidate': "an author's name line (keep the name unchanged)",
     'footnote_or_footer': 'a footnote (keep it short and in the style of a footnote)',
+    'contents_entry': 'an entry of the table of contents (short; keep its numbering, names of authors unchanged)',
     'paragraph': 'a paragraph of running text',
 }
 

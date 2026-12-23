@@ -117,6 +117,8 @@ def mark_noise(page, lex=None):
         if r.get('translation_status') != 'translate':
             continue
         letters = sum(c.isalpha() for c in clean_text(r))
+        if r.get('page_ref') and letters:           # an entry of a table of contents, however short
+            continue
         narrow = r.get('type') == 'paragraph' and widest and region_width(r) < 0.25 * widest
         if letters < 3 or narrow:
             r['translation_status'] = 'exclude'
@@ -124,7 +126,7 @@ def mark_noise(page, lex=None):
     where = ('scan %s page %s' % (page['input_index'], page.get('page'))) if page.get('input_index') else \
         'page %s' % page.get('page')
     texts = [r for r in page['regions'] if r.get('lines')]
-    judged = [r for r in texts if r.get('translation_status') == 'translate' and RD.judgeable(r)]
+    judged = [r for r in texts if r.get('translation_status') == 'translate' and not r.get('page_ref') and RD.judgeable(r)]
     if judged:
         lex = lex if lex is not None else RD.lexicon()
         dropped = 0

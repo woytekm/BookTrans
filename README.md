@@ -19,6 +19,7 @@ A Python-based document reconstruction and translation project for historical bo
 - `src/booktrans/booktrans.py` — **one-command wrapper**: runs stages 1–4 on a TIFF and writes the result folder described below.
 - `src/booktrans/docmodel.py` — builds the nested page model (`document.json`) and crops the figures.
 - `src/booktrans/render.py` — **page assembly**: rebuilds each page from `document.json` plus a translations JSON (clean paper canvas, figures and page furniture pasted back, translated text typeset into the original blocks).
+- `src/booktrans/contents.py` — tables of contents: recognised by their column of page numbers, read entry by entry.
 - `src/booktrans/marks.py` — page numbers, printer's marks and rules (kept as image crops).
 - `src/booktrans/stage4.py` — cross-page paragraph links, dehyphenation and translation units (`units.json`).
 - `examples/` — representative JSON and diagnostic outputs from the Stage 2.1 experiments. These are examples, not golden test fixtures.
@@ -34,6 +35,8 @@ Tesseract is an external system dependency. Install Tesseract and German languag
 ```bash
 sudo port install tesseract tesseract-deu
 ```
+
+For books printed in Fraktur, download the Fraktur data once (13 MB, into `tessdata/`): `cd src/booktrans && python typeface.py fetch`.
 
 ## Running the current prototype
 
@@ -78,7 +81,7 @@ python render.py output/0001/document.json translations.json -o output/0001/rend
 
 **Font fitting.** The original's letter-spacing is wider than most book fonts', so the translation would set denser than the scan. By default (`--tracking auto`) the renderer fits the letter-spacing per block so the original lines, set in the new font, would be as wide as on the scan (capped at 0.12 em), with the size kept near the glyph height. `report.json` gives `tracking_em` and `lines_original` per unit. Manual controls: `--tracking EM` (0 = none), `--size-scale F`, `--word-space F`.
 
-Useful options: `--layout spread|page|crop` (open book split at the gutter / one whole page / part of a page), `--scale auto|N` (how much larger than the sample scans the input is; auto measures the line pitch, so 600 DPI scans and crops are handled by analysing a downscaled working copy while OCR and figures use the full-resolution pixels), `--ocr-scale`, `--lang` (default `deu`), `-v` (print every region and OCR line with its confidence). Progress with timings is printed to the terminal while it runs.
+Useful options: `--layout spread|page|crop` (open book split at the gutter / one whole page / part of a page), `--scale auto|N` (how much larger than the sample scans the input is; auto measures the line pitch, so 600 DPI scans and crops are handled by analysing a downscaled working copy while OCR and figures use the full-resolution pixels), `--ocr-scale`, `--lang` (default `auto`: `deu`, or `deu_latf` for a book printed in Fraktur), `-v` (print every region and OCR line with its confidence). Progress with timings is printed to the terminal while it runs.
 
 This creates `output/0001/` with `document.json` (nested model: pages → blocks → lines, layout, typography, figure links, translation units), `pages/` (deskewed page images; all coordinates refer to them), `figures/` (every illustration cropped to a PNG), `debug/` (overlays) and `stages/` (raw JSON of stages 1–4). With several inputs the result is one book folder (see above). The individual stages can still be run separately:
 

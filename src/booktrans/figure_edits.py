@@ -254,6 +254,7 @@ def ocr_region(doc, page, block, lang='deu', upscale=2.0):
     import pytesseract
     from pytesseract import Output
     from PIL import Image
+    import typeface
     base = Path(doc.get('_dir', '.'))
     f = float(page.get('scale') or 1.0)
     if page.get('image_full') and (base / page['image_full']).exists():
@@ -267,10 +268,11 @@ def ocr_region(doc, page, block, lang='deu', upscale=2.0):
     k = upscale if s < 1.5 else 1.0
     if k != 1.0:
         crop = crop.resize((int(crop.width * k), int(crop.height * k)), Image.LANCZOS)
+    typeface.use(lang)
     d = pytesseract.image_to_data(crop, lang=lang, config='--psm 6', output_type=Output.DICT)
     lines = {}
     for i, t in enumerate(d['text']):
-        t = (t or '').strip()
+        t = typeface.clean((t or '').strip(), lang)
         if not t or float(d['conf'][i]) < 0:
             continue
         key = (d['block_num'][i], d['par_num'][i], d['line_num'][i])

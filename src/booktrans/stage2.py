@@ -17,7 +17,9 @@ from pytesseract import Output
 from imgutil import crop_for_ocr, load_pages, load_full_pages, paper_color
 from illustrations import mask_box
 import captions
+import contents
 import log
+import typeface
 
 
 SEGMENT_GAP_FACTOR = 3.0   # a gap wider than this many glyph heights splits a line
@@ -46,7 +48,7 @@ def split_at_gaps(ids, d):
     return segs
 
 
-def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0):
+def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0, psm=6):
     """OCR one coarse region of ``page`` and return line objects in page coordinates.
 
     The region is cut with real context pixels and surrounded by paper-coloured
@@ -73,7 +75,8 @@ def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0):
     if scale!=1 and not scale_done: gray=cv2.resize(gray,None,fx=scale,fy=scale,interpolation=cv2.INTER_CUBIC)
     # CLAHE helps soft ~135 DPI scans; on real high-resolution pixels it only distorts thin small caps.
     if not scale_done: gray=cv2.createCLAHE(clipLimit=1.5,tileGridSize=(8,8)).apply(gray)
-    d=pytesseract.image_to_data(gray,lang=lang,config='--psm 6',output_type=Output.DICT)
+    d=pytesseract.image_to_data(gray,lang=lang,config='--psm %d' % psm,output_type=Output.DICT)
+    d['text']=[typeface.clean(t,lang) for t in d['text']]
     if scale!=1:
         for k in ('left','top','width','height'): d[k]=[int(round(v/scale)) for v in d[k]]
     groups={}
@@ -412,6 +415,7 @@ def main():
     ap=argparse.ArgumentParser(); ap.add_argument('input',type=Path); ap.add_argument('--stage1-json',type=Path,default=Path('out1/page_structure.json'))
     ap.add_argument('-o','--output',type=Path,default=Path('stage2_out')); ap.add_argument('--lang',default='deu')
     ap.add_argument('--ocr-scale',type=float,default=2.0,help='upscale factor applied to OCR crops (default 2.0; 1 = off)'); a=ap.parse_args()
+    typeface.use(a.lang)
     base=json.loads(a.stage1_json.read_text(encoding='utf8'))
     # Analyse the exact (deskewed) page images Stage 1 saved; ``a.input`` is only
     # the fallback for old Stage 1 JSON without page images.
@@ -447,45 +451,55 @@ def main():
             ls=ocr_lines(ocr_page,r['bbox'],a.lang,scale=a.ocr_scale,hires=ocr_full,f=f); all_lines.extend(ls)
             n_done+=1
             log.info('stage2','  region %d/%d %s: %d lines' % (n_done,len(todo),r['bbox'],len(ls)))
-        n_raw=len(all_lines)
-        all_lines=dedupe_lines(all_lines)
-        if n_raw!=len(all_lines): log.info('stage2','  removed %d duplicate lines' % (n_raw-len(all_lines)))
-        all_lines.sort(key=lambda z:(z['bbox'][1],z['bbox'][0]))
-        lines,body=classify_lines(all_lines,image_boxes,page.shape[0])
-        figs=[im['bbox'] for im in image_boxes]
-        n0=len(lines); lines=captions.drop_junk_in_figures(lines,figs)
-        if n0!=len(lines): log.info('stage2','  dropped %d low-confidence line(s) inside figures' % (n0-len(lines)))
-        n0=sum(l['type']=='caption_line' for l in lines); lines=captions.join_caption_rows(lines,figs,page)
-        n1=sum(l['type']=='caption_line' for l in lines)
-        if n0!=n1: log.info('stage2','  joined caption pieces: %d -> %d caption lines' % (n0,n1))
-        for i,ln in enumerate(lines):
-            if ln['type']=='caption_line':
-                lines[i]=captions.reocr_line(ln,ocr_page,a.lang,hires=ocr_full,f=f)
-                if lines[i] is not ln: log.info('stage2','  caption re-read: %r (%.0f) -> %r (%.0f)' % (ln['text'],ln['confidence'],lines[i]['text'],lines[i]['confidence']))
-        junk=[l for l in lines if l['type']=='caption_line' and captions.is_junk_caption(l)]
-        if junk:
-            log.info('stage2','  dropped %d junk caption piece(s): %s' % (len(junk),', '.join(repr(l['text']) for l in junk)))
-            lines=[l for l in lines if l not in junk]
-        kinds={}
-        for ln in lines: kinds[ln['type']]=kinds.get(ln['type'],0)+1
-        log.info('stage2','  %d lines (%s), body glyph height %.1f px' % (len(lines),', '.join('%d %s' % (v,k.replace('_line','')) for k,v in sorted(kinds.items())),body))
-        for ln in lines: log.debug('stage2','%-14s conf %3d %s' % (ln['type'],ln['confidence'],ln['text'][:70]))
-        for i,ln in enumerate(lines):
-            if ln['type']!='caption_line' and i+1<len(lines) and ln['bbox'][1]<page.shape[0]*.55 and ln['bbox'][0]>page.shape[1]*.45:
-                if lines[i+1]['type']=='heading_line':
-                    ln['type']='author_byline_candidate'; ln['classification_reason']='right-aligned line immediately before heading'; ln['classification_confidence']=.72
-        regs=build_regions(lines,body)
-        log.info('stage2','  built %d regions: %s' % (len(regs),', '.join('%d %s' % (sum(r['type']==t for r in regs),t) for t in sorted({r['type'] for r in regs}))))
+        page_extra={}
+        if p.get('page_type')=='contents':
+            # a table of contents: stage 1 found its lines, each is read on its own (no classification, no paragraphs)
+            regs,body=contents.read_entries(p['contents'],
+                lambda b,psm: ocr_lines(ocr_page,b,a.lang,context=3,scale=a.ocr_scale,hires=ocr_full,f=f,psm=psm),
+                lambda b: contents.read_spaced(ocr_page,ocr_full,f,b,a.lang))
+            lines=[l for r in regs for l in r['lines']]
+            log.info('stage2','  table of contents: %d entries read, %d with a page number' % (len(regs),sum('page_ref' in r for r in regs)))
+            page_extra={'page_type':'contents','page_numbers':p['contents']['numbers']}
+        else:
+            n_raw=len(all_lines)
+            all_lines=dedupe_lines(all_lines)
+            if n_raw!=len(all_lines): log.info('stage2','  removed %d duplicate lines' % (n_raw-len(all_lines)))
+            all_lines.sort(key=lambda z:(z['bbox'][1],z['bbox'][0]))
+            lines,body=classify_lines(all_lines,image_boxes,page.shape[0])
+            figs=[im['bbox'] for im in image_boxes]
+            n0=len(lines); lines=captions.drop_junk_in_figures(lines,figs)
+            if n0!=len(lines): log.info('stage2','  dropped %d low-confidence line(s) inside figures' % (n0-len(lines)))
+            n0=sum(l['type']=='caption_line' for l in lines); lines=captions.join_caption_rows(lines,figs,page)
+            n1=sum(l['type']=='caption_line' for l in lines)
+            if n0!=n1: log.info('stage2','  joined caption pieces: %d -> %d caption lines' % (n0,n1))
+            for i,ln in enumerate(lines):
+                if ln['type']=='caption_line':
+                    lines[i]=captions.reocr_line(ln,ocr_page,a.lang,hires=ocr_full,f=f)
+                    if lines[i] is not ln: log.info('stage2','  caption re-read: %r (%.0f) -> %r (%.0f)' % (ln['text'],ln['confidence'],lines[i]['text'],lines[i]['confidence']))
+            junk=[l for l in lines if l['type']=='caption_line' and captions.is_junk_caption(l)]
+            if junk:
+                log.info('stage2','  dropped %d junk caption piece(s): %s' % (len(junk),', '.join(repr(l['text']) for l in junk)))
+                lines=[l for l in lines if l not in junk]
+            kinds={}
+            for ln in lines: kinds[ln['type']]=kinds.get(ln['type'],0)+1
+            log.info('stage2','  %d lines (%s), body glyph height %.1f px' % (len(lines),', '.join('%d %s' % (v,k.replace('_line','')) for k,v in sorted(kinds.items())),body))
+            for ln in lines: log.debug('stage2','%-14s conf %3d %s' % (ln['type'],ln['confidence'],ln['text'][:70]))
+            for i,ln in enumerate(lines):
+                if ln['type']!='caption_line' and i+1<len(lines) and ln['bbox'][1]<page.shape[0]*.55 and ln['bbox'][0]>page.shape[1]*.45:
+                    if lines[i+1]['type']=='heading_line':
+                        ln['type']='author_byline_candidate'; ln['classification_reason']='right-aligned line immediately before heading'; ln['classification_confidence']=.72
+            regs=build_regions(lines,body)
+            log.info('stage2','  built %d regions: %s' % (len(regs),', '.join('%d %s' % (sum(r['type']==t for r in regs),t) for t in sorted({r['type'] for r in regs}))))
         for im in image_boxes: regs.append(im)
         regs.sort(key=lambda r:(r['bbox'][1],r['bbox'][0]))
         for i,r in enumerate(regs,1): r['id']=i
         result['pages'].append({'page':p['page'],'side':side,'x_offset':xoff,'width':p['width'],'height':p['height'],
                                 'skew_deg':p.get('skew_deg'),'deskew':p.get('deskew'),'page_image':p.get('page_image'),
                                 'scale':f,'page_image_full':p.get('page_image_full'),
-                                'estimated_body_glyph_height':round(body,1),'regions':regs,'line_count':len(lines)})
+                                'estimated_body_glyph_height':round(body,1),'regions':regs,'line_count':len(lines),**page_extra})
     (a.output/'page_structure_stage2.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf8')
     dbg=cv2.cvtColor(src,cv2.COLOR_RGB2BGR).copy()
-    colors={'heading':(0,140,255),'paragraph':(0,180,0),'caption':(200,0,200),'footnote_or_footer':(180,100,0),'author_byline_candidate':(255,120,0)}
+    colors={'heading':(0,140,255),'paragraph':(0,180,0),'caption':(200,0,200),'footnote_or_footer':(180,100,0),'author_byline_candidate':(255,120,0),'contents_entry':(0,160,160)}
     for p in result['pages']:
         for r in p['regions']:
             x1,y1,x2,y2=r['bbox']; x1+=p['x_offset']; x2+=p['x_offset']; c=colors.get(r['type'],(0,180,0))

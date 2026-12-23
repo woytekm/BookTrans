@@ -1,0 +1,195 @@
+"""Fraktur or Antiqua: detection, OCR data, cleaned text, the default font and the project settings."""
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+import booktrans as B
+import envcheck as E
+import project as PR
+import typeface as T
+import typeset as TS
+
+
+def totals(deu, latf=None):
+    d = {'deu': list(deu)}
+    if latf:
+        d['deu_latf'] = list(latf)
+    return d
+
+
+def test_the_model_that_reads_more_words_well_wins():
+    # letters, letters read well, letters x confidence; numbers measured on real books
+    assert T.judge(totals((1077, 299, 60000), (1059, 767, 82000))) == 'fraktur'
+    assert T.judge(totals((803, 459, 56000), (802, 639, 66000))) == 'fraktur'        # the closest Fraktur scan
+    assert T.judge(totals((895, 851, 82000), (893, 828, 80000))) == 'antiqua'        # the closest Antiqua scan
+    assert T.judge(totals((171, 0, 500), (543, 0, 500))) is None                     # a plate
+
+
+def test_without_the_fraktur_model_the_confidence_decides():
+    assert T.judge(totals((1000, 800, 87000))) == 'antiqua'
+    assert T.judge(totals((1000, 350, 61000))) == 'missing'
+    assert T.judge(totals((40, 0, 200))) is None
+
+
+def test_scans_are_picked_over_the_whole_book():
+    k = T.pick(200)
+    assert len(k) == T.MAX_SCANS and k[0] == 100 and min(k) == 20 and max(k) == 180
+    assert T.pick(2) == [0, 1] and T.pick(1) == [0] and sorted(T.pick(9)) == list(range(9))
+
+
+def fake(monkeypatch, have=('deu', 'deu_latf')):
+    monkeypatch.setattr(T, 'installed', lambda: ('/nowhere', list(have)))
+    monkeypatch.setattr(T, 'local_langs', lambda: [])
+
+
+def test_detect_reads_on_until_there_is_enough_text(monkeypatch):
+    fake(monkeypatch)
+    seen = []
+
+    def read(t, langs):
+        seen.append(t)
+        return {x: [0, 0, 0] if len(seen) <= 3 else [900, 300 if x == 'deu' else 800, 70000] for x in langs}
+    monkeypatch.setattr(T, 'BATCH', 1)
+    d = T.detect(['%d.tif' % i for i in range(50)], read)
+    assert (d['typeface'], d['lang'], d['found'], len(seen)) == ('fraktur', 'deu_latf', True, 4)
+    d = T.detect(['a.tif'], lambda t, langs: {x: [0, 0, 0] for x in langs})
+    assert (d['typeface'], d['lang'], d['found']) == ('antiqua', 'deu', False)
+
+
+def test_fraktur_without_its_data_stops_with_the_command_to_get_them(monkeypatch):
+    fake(monkeypatch, ['deu'])
+    with pytest.raises(T.TypefaceError, match='typeface.py fetch'):
+        T.detect(['a.tif'], lambda t, langs: {'deu': [900, 300, 54000]})
+    with pytest.raises(T.TypefaceError, match='typeface.py fetch'):
+        T.use('deu_latf')
+
+
+def test_missing_data_stop_the_run_before_anything_is_deleted(tmp_path, monkeypatch):
+    fake(monkeypatch, ['deu'])
+    keep = tmp_path / 'book' / 'document.json'
+    keep.parent.mkdir()
+    keep.write_text('{}', encoding='utf-8')
+    with pytest.raises(SystemExit):
+        B.process_book([tmp_path / 'a.tif', tmp_path / 'b.tif'], tmp_path, 'book', lang='deu_latf')
+    assert keep.exists()
+
+
+def test_the_program_folder_adds_a_language_to_the_installed_ones(tmp_path, monkeypatch):
+    system, own = tmp_path / 'system', tmp_path / 'own'
+    system.mkdir(); own.mkdir()
+    (system / 'deu.traineddata').write_bytes(b'd')
+    (own / 'deu_latf.traineddata').write_bytes(b'f')
+    monkeypatch.setattr(T, 'DATA_DIR', own)
+    monkeypatch.setattr(T, 'installed', lambda: (str(system), ['deu']))
+    monkeypatch.setenv('TESSDATA_PREFIX', 'before')
+    import os
+    T.use('deu')
+    assert os.environ['TESSDATA_PREFIX'] == 'before' and T.local_langs() == ['deu_latf']      # nothing changed
+    T.use('deu+deu_latf')
+    assert os.environ['TESSDATA_PREFIX'] == str(own) and T.local_langs() == ['deu_latf']
+    assert (own / 'deu.traineddata').read_bytes() == b'd'
+
+
+def test_fetch_refuses_an_unexpected_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(T, 'DATA_DIR', tmp_path / 'tessdata')
+    src = tmp_path / 'model'
+    src.write_bytes(b'model')
+    with pytest.raises(T.TypefaceError):
+        T.fetch(src.as_uri(), '0' * 64)
+    assert T.local_langs() == []
+    T.fetch(src.as_uri(), hashlib.sha256(b'model').hexdigest())
+    assert T.local_langs() == ['deu_latf']
+
+
+def test_fraktur_text_is_written_in_todays_letters():
+    assert T.clean('Beiſpiel na< Oſten, Wetterſc<utz', 'deu_latf') == 'Beispiel nach Osten, Wetterschutz'
+    assert T.clean('ſ <', 'deu') == 'ſ <'                             # other models: nothing is touched
+
+
+def test_stage2_stores_the_cleaned_text(monkeypatch):
+    import numpy as np
+    import stage2
+    d = {'text': ['Beiſpiel', 'na<'], 'conf': [90, 90], 'left': [10, 170], 'top': [10, 10], 'width': [150, 60], 'height': [20, 20],
+         'block_num': [1, 1], 'par_num': [1, 1], 'line_num': [1, 1]}
+    monkeypatch.setattr(stage2.pytesseract, 'image_to_data', lambda *a, **k: {k2: list(v) for k2, v in d.items()})
+    page = np.full((100, 300, 3), 240, np.uint8)
+    (ln,) = stage2.ocr_lines(page, [5, 5, 280, 40], 'deu_latf', 1)
+    assert ln['text'] == 'Beispiel nach' and [w['text'] for w in ln['words']] == ['Beispiel', 'nach']
+    (ln,) = stage2.ocr_lines(page, [5, 5, 280, 40], 'deu', 1)
+    assert ln['text'] == 'Beiſpiel na<'
+
+
+def test_a_finding_is_kept_for_resume_but_a_chosen_language_is_none(tmp_path, monkeypatch):
+    fake(monkeypatch)
+    found = {'typeface': 'fraktur', 'lang': 'deu_latf', 'found': True}
+    calls = []
+    monkeypatch.setattr(T, 'detect', lambda t: calls.append(1) or dict(found))
+    T.store(T.decide('auto', ['a'], tmp_path), tmp_path)
+    assert T.decide('auto', ['a'], tmp_path, keep=True)['lang'] == 'deu_latf' and len(calls) == 1
+    assert T.decide('auto', ['a'], tmp_path)['lang'] == 'deu_latf' and len(calls) == 2           # from scratch: asked again
+    T.store(T.decide('deu', ['a'], tmp_path), tmp_path)
+    assert T.load(tmp_path)['typeface'] == 'antiqua' and len(calls) == 2
+    assert T.decide('auto', ['a'], tmp_path, keep=True)['lang'] == 'deu_latf' and len(calls) == 3
+
+
+def test_the_default_font_follows_the_typeface(tmp_path, monkeypatch):
+    monkeypatch.delenv('BOOKTRANS_FONTS', raising=False)
+    assert TS.font_set('auto', {'typeface': 'fraktur'}) == 'fraktur' and TS.font_set('antiqua', {'typeface': 'fraktur'}) == 'antiqua'
+    assert TS.font_set('auto', {}) == TS.font_set(None) == 'antiqua'
+    f = TS.Fonts(face='fraktur')
+    assert all('GrenzeGotisch' in f.paths[k] for k in ('regular', 'bold', 'italic', 'f2'))
+    assert 'CrimsonText' in TS.Fonts().paths['regular']
+    own = TS.Fonts(TS.ROOT / 'fonts' / 'CrimsonPro-Regular.ttf', face='fraktur')                 # a named font wins, unmixed
+    assert all('CrimsonPro' in p for p in own.paths.values())
+    cfg = tmp_path / 'fonts.json'
+    cfg.write_text(json.dumps({'regular': str(TS.ROOT / 'fonts' / 'CrimsonPro-Regular.ttf')}), encoding='utf-8')
+    monkeypatch.setenv('BOOKTRANS_FONTS', str(cfg))
+    assert 'CrimsonPro' in TS.Fonts(face='fraktur').paths['regular']                             # a file without a Fraktur set
+
+
+def test_both_default_fonts_have_the_polish_and_german_letters():
+    for face in ('antiqua', 'fraktur'):
+        for style, spec in TS.default_fonts(face).items():
+            f = TS.load_font(spec, 60)
+            none = bytes(f.getmask('\U0010fffe'))                                 # the box drawn for a letter the font lacks
+            assert not [c for c in 'ąćęłńóśźżĄĆĘŁŃÓŚŹŻäöüßÄÖÜ„”–—…§0123456789' if bytes(f.getmask(c)) == none], (face, style)
+
+
+def test_project_settings(tmp_path):
+    scans = tmp_path / 'scans'
+    scans.mkdir()
+    p = PR.Project.create(tmp_path / 'p', 'book', scans)
+    cmd = p.command()
+    assert p.params['lang'] == 'auto' and cmd[cmd.index('--lang') + 1] == 'auto' and p.render_settings['font_set'] == 'auto'
+    assert p.ocr_lang() == 'deu' and p.typeface() is None                       # not run yet
+    T.store({'typeface': 'fraktur', 'lang': 'deu_latf', 'found': True}, p.book_dir())
+    assert p.ocr_lang() == 'deu_latf' and p.typeface() == 'fraktur'
+    p.params['lang'] = 'deu+eng'
+    assert p.ocr_lang() == 'deu+eng'
+    for bad in ('auto+eng', ''):
+        with pytest.raises(PR.ProjectError):
+            PR.check_params(dict(PR.DEFAULT_PARAMS, lang=bad))
+    with pytest.raises(PR.ProjectError):
+        PR.check_render(dict(PR.DEFAULT_RENDER, font_set='gothic'))
+    d = json.loads(p.file.read_text(encoding='utf-8'))                          # an old project keeps reading with deu
+    del d['params']['lang'], d['render']['font_set']
+    p.file.write_text(json.dumps(d), encoding='utf-8')
+    q = PR.Project.load(p.root)
+    assert q.params['lang'] == 'deu' and q.render_settings['font_set'] == 'auto'
+
+
+def test_environment_check_names_the_fraktur_data(tmp_path, monkeypatch):
+    monkeypatch.setattr(T, 'DATA_DIR', tmp_path)
+
+    def run(cmd):
+        return 0, 'tesseract 5' if '--version' in cmd else 'List of available languages in "/x/" (1):\ndeu\n'
+
+    def rows(lang):
+        return {c.name: c for c in E.check_tesseract(lang, lambda: ('/usr/bin/tesseract', True), run)}
+    c = rows('auto')
+    assert c['language deu'].status == E.OK and c['language deu_latf (Fraktur)'].status == E.INFO
+    assert rows('deu_latf')['language deu_latf'].status == E.FAIL and 'typeface.py fetch' in rows('deu_latf')['language deu_latf'].hint
+    (tmp_path / 'deu_latf.traineddata').write_bytes(b'x')
+    assert rows('auto')['language deu_latf'].status == rows('deu_latf')['language deu_latf'].status == E.OK

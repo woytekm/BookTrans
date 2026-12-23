@@ -33,7 +33,8 @@ def test_single_tiff_resume_keeps_stages_1_to_3(tmp_path, monkeypatch):
     calls.clear()
     out2, _ = B.process(tiff, tmp_path / 'o', resume=True)
     assert out2 == out and calls == ['stage4.py'] and keep.exists()
-    assert json.loads((out / 'document.json').read_text(encoding='utf-8')) == {'pages': [], 'units': []}
+    assert json.loads((out / 'document.json').read_text(encoding='utf-8')) == {'pages': [], 'units': [], 'typeface': 'antiqua',
+                                                                              'ocr_lang': 'deu'}
     calls.clear()
     B.process(tiff, tmp_path / 'o')                              # without --resume: everything, the folder is recreated
     assert calls == ['stage1.py', 'stage2.py', 'stage3.py', 'stage4.py'] and not keep.exists()

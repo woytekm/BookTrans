@@ -25,7 +25,10 @@ ROOT = HERE.parent.parent
 DEFAULT_FONT_DIRS = [ROOT / 'fonts']
 DEFAULT_FONTS_FILE = ROOT / 'config' / 'fonts.json'
 BUILTIN_FONTS = {'regular': 'fonts/CrimsonText-Regular.ttf', 'bold': 'fonts/CrimsonText-SemiBold.ttf',
-                 'italic': 'fonts/CrimsonText-Italic.ttf'}
+                 'italic': 'fonts/CrimsonText-Italic.ttf',
+                 'fraktur': {'regular': 'fonts/GrenzeGotisch[wght].ttf@350', 'bold': 'fonts/GrenzeGotisch[wght].ttf@550',
+                             'italic': 'fonts/GrenzeGotisch[wght].ttf@450'}}
+FONT_SETS = ('auto', 'antiqua', 'fraktur')
 SINGLE_LETTER = {'a', 'i', 'o', 'u', 'w', 'z'}      # Polish: do not end a line with these
 RMIN, RMAX = 0.75, 2.0           # allowed word-space stretch (1 = natural)
 
@@ -97,21 +100,35 @@ def default_fonts_file():
     return Path(os.path.expanduser(env)) if env else DEFAULT_FONTS_FILE
 
 
-def default_fonts():
+def font_set(choice, doc=None):
+    """Which default font a book gets, 'antiqua' or 'fraktur': the choice, or for 'auto' the typeface of the original
+    (``typeface`` of document.json; documents made before 0.69 have none: antiqua)."""
+    if choice in FONT_SETS[1:]:
+        return choice
+    return 'fraktur' if (doc or {}).get('typeface') == 'fraktur' else 'antiqua'
+
+
+def default_fonts(face='antiqua'):
     """The default font as {regular, bold, italic} specs (absolute paths; bold / italic None when the file does not
-    name them), from ``default_fonts_file()``; the bundled Crimson Text when there is no such file.  Raises
+    name them), from ``default_fonts_file()``; the bundled fonts when there is no such file.  ``face`` 'fraktur': the
+    file's ``fraktur`` set (without one, its ordinary font).  Raises
     ``ValueError`` for a file that cannot be read or names no regular font."""
     f = default_fonts_file()
     if not f.exists():
         if os.environ.get('BOOKTRANS_FONTS', '').strip():
             raise ValueError('BOOKTRANS_FONTS: %s does not exist' % f)
-        return {k: _resolve(v) for k, v in BUILTIN_FONTS.items()}
+        data = BUILTIN_FONTS['fraktur'] if face == 'fraktur' else BUILTIN_FONTS
+        return {k: _resolve(data[k]) for k in ('regular', 'bold', 'italic')}
     try:
         data = json.loads(f.read_text(encoding='utf-8'))
     except (OSError, ValueError) as e:
         raise ValueError('cannot read %s: %s' % (f, e))
     if not isinstance(data, dict) or not str(data.get('regular') or '').strip():
         raise ValueError('%s names no "regular" font' % f)
+    if face == 'fraktur' and data.get('fraktur'):
+        data = data['fraktur']
+        if not isinstance(data, dict) or not str(data.get('regular') or '').strip():
+            raise ValueError('%s: "fraktur" names no "regular" font' % f)
     base = ROOT if f == DEFAULT_FONTS_FILE else f.parent
     return {k: (_resolve(str(data[k]).strip(), base) if str(data.get(k) or '').strip() else None)
             for k in ('regular', 'bold', 'italic')}
@@ -119,14 +136,14 @@ def default_fonts():
 
 class Fonts:
     """The regular, bold and italic font of the rebuilt text.  Without a regular font: the configured default
-    (``config/fonts.json`` or ``$BOOKTRANS_FONTS``, see ``default_fonts``).  A font is a TTF/OTF path, or ``path@weight`` for a
+    for ``face`` (``config/fonts.json`` or ``$BOOKTRANS_FONTS``, see ``default_fonts``).  A font is a TTF/OTF path, or ``path@weight`` for a
     variable font.  Without bold / italic, siblings of the regular file are used (``X-Regular.ttf`` ->
     ``X-SemiBold.ttf``, ``X-Italic.ttf``), else the regular font itself; nothing is mixed in from another family."""
 
-    def __init__(self, regular=None, bold=None, italic=None, f2=None):
+    def __init__(self, regular=None, bold=None, italic=None, f2=None, face='antiqua'):
         if not regular:                               # the configured default font (config/fonts.json)
             try:
-                d = default_fonts()
+                d = default_fonts(face)
             except ValueError as e:
                 raise SystemExit('default font: %s' % e)
             regular = d['regular']

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every analysis stage on one TIFF and write a self-contained result folder.
 
-    python booktrans.py 0001.tif [-o output_root] [--lang deu] [--ocr-scale 2.0]
+    python booktrans.py 0001.tif [-o output_root] [--lang auto] [--ocr-scale 2.0]
 
 creates ``<output_root>/<tiff name>/``:
 
@@ -41,6 +41,7 @@ sys.path.insert(0, str(HERE))
 from docmodel import build_document   # noqa: E402
 import log                             # noqa: E402
 import spreads                         # noqa: E402
+import typeface                        # noqa: E402
 
 
 def run(cmd):
@@ -68,6 +69,21 @@ def ocr_correct(out, suggest=False, aggressive=False, edits=None, decisions=None
     return True
 
 
+def type_of_book(lang, tiffs, out, keep):
+    """``typeface.decide``, with a readable end when the OCR data are missing (nothing has been deleted yet)."""
+    try:
+        return typeface.decide(lang, tiffs, out, keep)
+    except typeface.TypefaceError as e:
+        raise SystemExit(str(e))
+
+
+def write_document(doc, face, out):
+    """``document.json`` with the typeface of the original; ``stages/typeface.json`` keeps it for ``--resume``."""
+    doc['typeface'], doc['ocr_lang'] = face['typeface'], face['lang']
+    typeface.store(face, out)
+    (out / 'document.json').write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
 def step(n, title):
     log.info('wrap', '=== stage %d/4: %s ===' % (n, title))
 
@@ -82,6 +98,8 @@ def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spr
     s1, s2, s3, s4 = (st / n for n in ('s1', 's2', 's3', 's4'))
     done = (s3 / 'page_structure_stage3.json').exists()
     log.info('wrap', 'input %s -> %s' % (tiff, out))
+    face = type_of_book(lang, [tiff], out, resume and done and not redo)
+    lang = face['lang']
     if redo and done:
         log.info('wrap', '%s: --redo, running everything again' % tiff.name)
     if resume and done and not redo:
@@ -103,7 +121,7 @@ def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spr
     run([HERE / 'stage4.py', s3 / 'page_structure_stage3.json', '-o', s4])
     log.info('wrap', '=== building document.json and cropping figures ===')
     doc = build_document(json.loads((s4 / 'units.json').read_text(encoding='utf-8')), s1, out, tiff)
-    (out / 'document.json').write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
+    write_document(doc, face, out)
     log.info('wrap', 'wrote %s' % (out / 'document.json'))
     dbg = out / 'debug'; dbg.mkdir(exist_ok=True)
     for src in list(s1.glob('debug*.png')) + list(s2.glob('*debug*.png')) + list(s3.glob('debug*.png')):
@@ -118,6 +136,8 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
     out = Path(out_root) / name
     if redo:
         resume = True
+    face = type_of_book(lang, tiffs, out, resume)
+    lang = face['lang']
     if out.exists() and not resume:
         shutil.rmtree(out)
     for stem in redo:
@@ -125,6 +145,7 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
         if st.exists():
             log.info('wrap', '%s: --redo, its stages are deleted and run again' % stem)
             shutil.rmtree(st)
+    typeface.store(face, out)                        # at once: an interrupted run is continued with the same OCR data
     s4 = out / 'stages' / 's4'
     log.info('wrap', 'book %s: %d spreads -> %s' % (name, len(tiffs), out))
     s3_files = []
@@ -154,7 +175,7 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
         pg['stage1_dir'] = str(out / 'stages' / t.stem / 's1')
     log.info('wrap', '=== building document.json and cropping figures ===')
     doc = build_document(units_doc, None, out, name, book=True)
-    (out / 'document.json').write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
+    write_document(doc, face, out)
     log.info('wrap', 'wrote %s (%d pages, %d units)' % (out / 'document.json', len(doc['pages']), len(doc['units'])))
     dbg = out / 'debug'; dbg.mkdir(exist_ok=True)
     for t in tiffs:
@@ -189,7 +210,9 @@ def main():
                     help='redo these spreads completely although they are finished, keep the others (implies --resume): '
                          'scan names or numbers, ranges allowed, e.g. "0010,0012-0014" or "10,12-14"')
     ap.add_argument('-o', '--output', type=Path, default=Path('output'))
-    ap.add_argument('--lang', default='deu')
+    ap.add_argument('--lang', default='auto',
+                    help='Tesseract language: auto (default) = deu or, for a book in Fraktur, deu_latf, found from a few scans '
+                         '(typeface.py); or e.g. deu, deu_latf, deu+eng')
     ap.add_argument('--ocr-scale', type=float, default=2.0)
     ap.add_argument('--scale', default='auto',
                     help='full px per working px (auto = measured from the body line pitch; 1 = analyse as is). Larger scans are analysed downscaled; OCR and figures use full resolution')
@@ -206,6 +229,8 @@ def main():
     ap.add_argument('--translations', type=Path, help='translations JSON ({"units": {unit_id: {"pl": text}}}); if given, the pages are also rebuilt into <out>/<name>/render/')
     ap.add_argument('--background', choices=['paper', 'scan'], default='paper', help='for --translations: clean paper canvas or the scan with text wiped')
     ap.add_argument('--font', type=Path, help='regular serif TTF with Polish letters, or path@weight for a variable font (default: config/fonts.json, Crimson Text)')
+    ap.add_argument('--font-set', choices=['auto', 'antiqua', 'fraktur'], default='auto',
+                    help='default font when --font is not given: auto = by the typeface of the original')
     ap.add_argument('--bold-font', type=Path)
     ap.add_argument('--italic-font', type=Path)
     ap.add_argument('--f2-font', type=Path)
@@ -253,10 +278,11 @@ def main():
                      % (out / 'ocr_review.json'))
         if a.translations:
             from render import render, Fonts
+            from typeset import font_set
             log.info('wrap', '=== page assembly (render.py) ===')
             doc['_dir'] = str(out)
             trans = json.loads(a.translations.read_text(encoding='utf-8'))
-            names, rep = render(doc, trans, out / 'render', Fonts(a.font, a.bold_font, a.italic_font, a.f2_font), a.background,
+            names, rep = render(doc, trans, out / 'render', Fonts(a.font, a.bold_font, a.italic_font, a.f2_font, font_set(a.font_set, doc)), a.background,
                                tracking=None if a.tracking == 'auto' else float(a.tracking),
                                size_scale=a.size_scale, word_space=a.word_space)
             for w in rep['warnings']:

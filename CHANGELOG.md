@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.69 — tables of contents, Fraktur
+
+### Fraktur or Antiqua
+
+The program finds out which kind of type a book is printed in, and presets the OCR data and the output font.
+
+- **OCR language `auto`** (new default for new projects and `booktrans.py`): text areas of a few scans are read with the Antiqua
+  model (`deu`) and the Fraktur model (`deu_latf`); the one that reads more letters with confidence is used for the whole book
+  (`typeface.py`, 5-13 s per book). `--resume` keeps the answer. Existing projects keep their language, `deu`.
+- **Fraktur data**: download once with `python typeface.py fetch` (13 MB, into `tessdata/`). If a book looks like Fraktur and they
+  are missing, the run stops before anything is deleted and says so. Antiqua books do not need them.
+- **Default font by typeface**: Antiqua: Crimson Text as before; Fraktur: **Grenze Gotisch** (bundled, OFL). Both are set in
+  `config/fonts.json`. In the render window, *Book*, *Default font* chooses `auto`, `antiqua` or `fraktur`; a font file named
+  under *Font* still wins (`render.py --font-set`).
+- Text read with the Fraktur model is stored in today's letters: `ſ` as `s`, and the `<` the model writes for the ligature ch as `ch`.
+- `document.json` has `typeface` and `ocr_lang`.
+- Checked: all five books at hand recognised (four Antiqua, one folder of Fraktur scans); two Antiqua spreads give the same
+  `document.json` as 0.68 apart from the two new fields.
+- Limits: one answer for the whole book. The Fraktur model often reads tz as `ß` (`Görlißer`) and ck as `d` or `k`.
+
+### Tables of contents
+
+Before, a contents page went through the same steps as running text: page numbers got lost, dots were read as letters, and the
+whole page could become one picture. Now such a page is recognised before OCR and read entry by entry.
+
+- **Recognised by its column of page numbers** (`contents.py`): short items on one right-hand edge, clear of the text or led to by
+  dots, on blank paper. Only then are they read; most must be numbers, and they must rise down the page. Other pages take the same
+  path as before.
+- **Entries**: a title of several lines is one entry, joined with its number by following the dots (curved pages too). Authors
+  printed beside the titles, a line on the author's post, and large headings stay separate. Letter-spaced capitals (`I N H A L T`)
+  are read as a word.
+- **document.json**: page `type: contents`, blocks `contents_entry` with `page_ref` (the number) and `leader` (the dots); the
+  printed numbers are kept as picture crops. An entry with a number is never dropped as noise.
+- **Drawing**: the number stays where it was printed, the last line of the translation stands on its row, and a new row of dots
+  runs from the end of the text to the number. Entries of one kind share one type size.
+- Checked: 322 processed pages of 5 books, only contents pages recognised; 8 other spreads of the current book give the same
+  `document.json` as 0.68. Contents pages of 4 books come out complete.
+- Limits: the numbers are those of the original book. On the phone photos of the *Winterführer* some entries are still misread,
+  and its descriptions under the entries are cut into pieces. Subject indexes are not handled yet. A page processed before
+  0.69 must be processed again.
+
 ## 0.68 — Claude Help! checks the flagged words
 
 Owner's question: can Claude clear a page of its uncertain words, when they are only names and old spellings the dictionary lacks?

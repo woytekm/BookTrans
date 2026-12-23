@@ -111,6 +111,8 @@ JSON), and `render/` when translations were given (`page_NN_X.png`, `compare.png
 | `src/booktrans/stage3.py` | illustration objects, caption association, translation status |
 | `src/booktrans/stage4.py` | cross-page paragraph links, dehyphenation, translation units (`units.json`) |
 | `src/booktrans/docmodel.py` | builds `document.json` (layout, typography, blocks, figures, units), crops figures |
+| `src/booktrans/contents.py` | tables of contents: finds the column of page numbers, builds entries, reads their lines |
+| `src/booktrans/typeface.py`, `tessdata/` | Fraktur or Antiqua (`--lang auto`), Tesseract data for Fraktur (`fetch`; the folder is git-ignored), cleaned Fraktur text |
 | `src/booktrans/marks.py` | page numbers, printer's marks, rules (kept as image crops) |
 | `src/booktrans/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model) |
 | `src/booktrans/layout.py` | the layout plan of the book: line slots, page-synchronised body flow, per-page fit, fixed frames (`RENDERING.md`) |
@@ -133,7 +135,7 @@ JSON), and `render/` when translations were given (`page_NN_X.png`, `compare.png
 | `src/booktrans/envcheck.py` | toolkit-free: the environment check (also `python envcheck.py` in a terminal) |
 | `src/booktrans/pageindex.py` | toolkit-free: traces `ocrfix` offsets back to pages/lines (`replay` of stage 4), page rows, the page JSON views, marks |
 | `src/booktrans/gui_demo.py` | a synthetic demo project built with the real stage 4 and `ocrfix.run` |
-| `fonts/` | bundled Crimson Text and Crimson Pro (SIL OFL) |
+| `fonts/` | bundled Crimson Text, Crimson Pro and Grenze Gotisch (default for Fraktur books) (SIL OFL) |
 | `prompts/translate_pl.txt` | the translation prompt |
 | `examples/` | `0001.pl.json`, `0002.pl.json` (hand translations), render comparisons, older stage JSONs |
 | `tests/` | pytest, synthetic data only (the sample scans are not in the repository) |

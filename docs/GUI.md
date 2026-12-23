@@ -203,7 +203,7 @@ Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens
 
 **New project** (`gui_dialogs.NewProjectDialog`): name (filled from the input folder, never overwritten once you changed it), input
 folder with a live TIFF count (warns about an empty folder, notes the single-TIFF naming), output directory with the resulting project
-folder, the parameters (language, layout, scale, OCR scale, OCR correction mode, Hunspell suggestions), *Check environment*, *Create*.
+folder, the parameters (language: `auto`, `deu`, `deu_latf` or typed; layout, scale, OCR scale, OCR correction mode, Hunspell suggestions), *Check environment*, *Create*.
 
 **Environment check** (`gui_dialogs.EnvWindow`, also `python envcheck.py [PROJECT]` in a terminal): Python and Tk; the pipeline
 modules; the Tesseract program (also looked for outside `PATH`, where a MacPorts install hides from an app started in Finder), the
@@ -266,7 +266,7 @@ adjusted by hand, check counts; red rows: collision or overflow, amber: drift or
 (original | rebuilt), *rebuilt* or *original*; zoom (buttons, Ctrl/Cmd + wheel, +/-/0/1), drag to move; outlines: the selected block
 (green; on the rebuilt page solid where its translation is drawn - body text flows, it can land lines away - and dashed at its place in the original), blocks with a collision or overflow (red / orange), blocks with an adjustment (blue), optionally all text blocks; a click
 selects the text block under the pointer. Right, three tabs, each saving at once and laying the book out again:
-*Book* (font, bold, italic with file choosers, blank = the configured default font; letter-spacing auto/em, size, word space,
+*Book* (default font by typeface: auto / antiqua / fraktur; font, bold, italic with file choosers, blank = the configured default font; letter-spacing auto/em, size, word space,
 paragraph indent, page fit, background, ink auto/R,G,B, final resolution; Apply validates with `project.check_render`; below, the fonts
 in use, the ink match and the base size); *Page* (the page's body fit: lines, empty lines, pushed paragraphs, size and letter-spacing;
 size factor and letter-spacing change to fix the fit by hand, *Automatic* to clear; *Text ends on this page* (the next text page

@@ -843,7 +843,7 @@ class CorrectionWindow(tk.Toplevel):
         words = claude_page.flagged_words(parts, [f[:4] for f in self._open_flags()])
         t = project.translation
         model = str(t.get('model') or '').strip() if t.get('provider') == 'claude-code' else ''
-        lang, timeout = project.params.get('lang', 'deu'), t.get('timeout') or 600
+        lang, timeout = project.ocr_lang(), t.get('timeout') or 600
         self._asking = True
         self.claude_btn.configure(state='disabled', text='Claude reads…')
         self.status.configure(text='Page %d was sent to Claude; the answer usually takes less than a minute.' % n, foreground=MUTED)
@@ -1046,7 +1046,7 @@ class CaptionDialog(tk.Toplevel):
         c = self.caps[self.i]
         self.configure(cursor='watch'); self.update_idletasks()
         try:
-            text, conf = caption_tools.read_again(self.win._img, c['bbox'], self.win.app.project.params.get('lang', 'deu'))
+            text, conf = caption_tools.read_again(self.win._img, c['bbox'], self.win.app.project.ocr_lang())
         except Exception as e:                       # tesseract missing or failing: say so, keep the text
             self.status.configure(text='Read again failed: %s' % e, foreground=NOTE_FG)
             return

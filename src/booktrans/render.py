@@ -27,7 +27,7 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import log  # noqa: E402
-from typeset import (Fonts, SUP_RAISE, typeset, pieces_of, break_lines, line_words, text_of,  # noqa: E402,F401
+from typeset import (FONT_SETS, Fonts, font_set, SUP_RAISE, typeset, pieces_of, break_lines, line_words, text_of,  # noqa: E402,F401
                      SINGLE_LETTER, RMIN, RMAX, _HYPH)
 from layout import (make_plan, fit_track, calibrated_size, block_style, anchor_of,  # noqa: E402,F401
                     FIT_UP, FIT_MAX_EM, DEFAULTS)
@@ -213,8 +213,13 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
     wipe_ids = set(pp.get('wipe', []))
     for b in page['blocks']:
         if background == 'scan' and b['block_id'] in wipe_ids:
-            x1, y1, x2, y2 = [int(round(v * S)) for v in (b['bbox'][0] - 3, b['bbox'][1] - 3, b['bbox'][2] + 3, b['bbox'][3] + 3)]
-            canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
+            # widely set entries of a table of contents: line by line, the paper between them stays
+            for box in ([ln['bbox'] for ln in b['lines']] if b['role'] == 'contents_entry' else [b['bbox']]):
+                x1, y1, x2, y2 = [int(round(v * S)) for v in (box[0] - 3, box[1] - 3, box[2] + 3, box[3] + 3)]
+                canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
+            if b.get('leader'):                                # the old row of dots; a new one is drawn
+                x1, y1, x2, y2 = [int(round(v * S)) for v in b['leader']['bbox']]
+                canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
         if b['kind'] == 'removed' and background == 'scan':    # an illustration removed by hand: wiped from the scan
             x1, y1, x2, y2 = [int(round(v * S)) for v in (b['bbox'][0] - 3, b['bbox'][1] - 3, b['bbox'][2] + 3, b['bbox'][3] + 3)]
             canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
@@ -236,6 +241,10 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
         box = (max(0, x1 - pad), max(0, y1 - pad), x2 + pad, y2 + pad)
         canvas.paste(orig.crop(box), box[:2])
     draw = ImageDraw.Draw(canvas)
+    for row in pp.get('dots', []):                  # leaders of a table of contents
+        r = max(0.6, row['r'] * S)
+        for x, y in row['at']:
+            draw.ellipse((x * S - r, y * S - 2 * r, x * S + r, y * S), fill=ink)
     for line in pp['lines']:
         draw_line(draw, line, fonts.get(line['style'], line['size'] * S), S, ink, fonts=fonts)
     if position == 'centered':                      # the drawn page moved onto a page of the book's size
@@ -413,6 +422,8 @@ def main():
     ap.add_argument('translations', type=Path, help='JSON with {"units": {unit_id: {"pl": text}}}')
     ap.add_argument('-o', '--output', type=Path, default=None, help='default: <document dir>/render')
     ap.add_argument('--font', type=Path, help='regular serif TTF with Polish letters, or path@weight for a variable font (default: config/fonts.json, Crimson Text)')
+    ap.add_argument('--font-set', choices=FONT_SETS, default='auto',
+                    help='default font when --font is not given: auto = by the typeface of the original (Fraktur: Grenze Gotisch)')
     ap.add_argument('--bold-font', type=Path)
     ap.add_argument('--italic-font', type=Path)
     ap.add_argument('--f2-font', type=Path, help='"font B" for text marked <f2>...</f2> (default: the regular font)')
@@ -476,7 +487,7 @@ def main():
         import render_overrides
         settings['blocks'], settings['pages'], stale = render_overrides.resolve(doc, render_overrides.load(a.overrides))
         log.info('render', 'overrides: %d block(s), %d page(s) adjusted by hand' % (len(settings['blocks']), len(settings['pages'])))
-    fonts = Fonts(a.font, a.bold_font, a.italic_font, a.f2_font)
+    fonts = Fonts(a.font, a.bold_font, a.italic_font, a.f2_font, font_set(a.font_set, doc))
     try:
         hs = [float(x) for x in a.heading_sizes.split(',')]
         assert len(hs) == 4 and all(0.5 <= x <= 4 for x in hs)

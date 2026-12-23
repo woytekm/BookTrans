@@ -39,7 +39,7 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import log  # noqa: E402
-from typeset import Fonts  # noqa: E402
+from typeset import Fonts, font_set  # noqa: E402
 import layout as L  # noqa: E402
 from render import parse_pages  # noqa: E402
 from typecolour import ZOOM, darkness, scan_metrics, set_block, sample_blocks  # noqa: E402,F401
@@ -128,7 +128,7 @@ def main():
     a = ap.parse_args()
     doc = json.loads(a.document.read_text(encoding='utf-8'))
     doc['_dir'] = str(a.document.parent)
-    default = Fonts()
+    default = Fonts(face=font_set('auto', doc))
     cands = [('%s (default)' % default.name, default)]
     for name, fn in (('Crimson Text (bundled)', 'CrimsonText-Regular.ttf'), ('Crimson Pro Light (bundled)', 'CrimsonPro-Light.ttf'),
                      ('Crimson Pro (bundled)', 'CrimsonPro-Regular.ttf')):

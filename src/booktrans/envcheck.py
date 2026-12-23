@@ -159,13 +159,23 @@ def check_tesseract(lang='deu', find=find_tesseract, run=run_cmd):
                          'pytesseract looks it up on PATH: start the GUI/pipeline from a shell where "which tesseract" works'))
     rc, text = run([exe, '--list-langs'])
     folder, langs = parse_langs(text) if rc == 0 else (None, [])
+    import typeface
+    own = [x for x in typeface.local_langs() if x not in langs]
+    if lang == typeface.AUTO and typeface.LANGS['fraktur'] not in langs + own:
+        out.append(Check(G_OCR, 'language deu_latf (Fraktur)', INFO, 'not installed: needed only for a book printed in Fraktur',
+                         typeface.FETCH_HINT))
+    if lang == typeface.AUTO:
+        lang = '+'.join(x for x in typeface.LANGS.values() if x == 'deu' or x in langs + own)
     for lg in lang.split('+'):
+        if lg in own:
+            out.append(Check(G_OCR, 'language %s' % lg, OK, str(typeface.DATA_DIR / (lg + '.traineddata')), ''))
+            continue
         if rc != 0:
             out.append(Check(G_OCR, 'language %s' % lg, WARN, 'cannot list languages: %s' % text.strip()[:120], ''))
             continue
         if lg not in langs:
             out.append(Check(G_OCR, 'language %s' % lg, FAIL, 'not installed (found: %s)' % (', '.join(langs) or 'none'),
-                             'MacPorts: sudo port install tesseract-%s' % lg))
+                             typeface.FETCH_HINT if lg == typeface.LANGS['fraktur'] else 'MacPorts: sudo port install tesseract-%s' % lg))
             continue
         f = Path(folder) / ('%s.traineddata' % lg) if folder else None
         if f is not None and f.is_file():
@@ -279,12 +289,13 @@ def check_assets(root=ROOT):
     out = []
     from typeset import default_fonts, default_fonts_file, font_spec
     try:
-        d = default_fonts()
-        for style in ('regular', 'bold', 'italic'):
-            if not d[style]:
+        fonts = [(s + k, default_fonts(face)[k]) for face, s in (('antiqua', ''), ('fraktur', 'Fraktur '))
+                 for k in ('regular', 'bold', 'italic')]
+        for style, spec in fonts:
+            if not spec:
                 out.append(Check(G_RENDER, 'default font: %s' % style, OK, 'siblings of the regular file', ''))
                 continue
-            p = Path(font_spec(d[style])[0])
+            p = Path(font_spec(spec)[0])
             ok = p.is_file() and p.stat().st_size > 0
             out.append(Check(G_RENDER, 'default font: %s' % style, OK if ok else (FAIL if style == 'regular' else WARN),
                              p.name if ok else 'missing: %s' % p,
