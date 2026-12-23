@@ -6,6 +6,7 @@ import pytest
 import test_gui_smoke as g                                           # skips this module too when there is no display
 from test_gui_smoke import _no_real_home, edit_app   # noqa: F401  (fixtures)
 from gui_widgets import CLASS_COLORS, CLASS_LABELS
+import gui_correction
 import gui_word
 
 
@@ -147,3 +148,17 @@ def test_the_message_line():
     assert gui_word.candidates_text(dict(m, candidates=[])) == ''
     assert 'festen' in gui_word.candidates_text(dict(m, candidates=[], decision='replaced:festen'))
     assert gui_word.candidates_text({'kind': 'auto', 'token': 'grösseren'}) == 'The OCR read: grösseren'
+
+
+def test_the_highlight_on_the_page_turns_green_after_write(edit_app):
+    w = g._open(edit_app, 1)
+    m = next(x for x in w.word_marks() if x['kind'] == 'flag')
+    d = _word_win(w, m)
+    d.var.set('Prüfwort')
+    d.write()
+    hits = [h for h in w._hits if w.same_mark(h[4], m)]
+    assert hits and all(h[4]['cls'] == 'human' for h in hits)
+    size = (w._photo.width(), w._photo.height())
+    x1, y1, x2, y2, _m = hits[0]
+    r, gr, b = gui_correction.compose_marks(w._img, size, w._marks)[0].getpixel((x1, (y1 + y2) // 2))
+    assert gr > r and gr > b                                            # what is drawn there is green
