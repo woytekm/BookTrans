@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.67 — page size of sparse pages, scan edges
+
+- **Pages with little text** (title, contents, plates): the line pitch cannot be measured there, and the scan was analysed at full
+  size: a spread of plates became one picture, a title page kept Tesseract busy for minutes. Now the scan's DPI decides
+  (`scale.dpi_scale`: DPI / 135; not below 1250 px height; without a usable DPI as before). A few widely spaced lines no longer
+  set the scale either.
+- **Beside the page**: cover flap, stacked pages and loose sheets on the outer side of a spread are ignored up to the page's own
+  edge (`illustrations.page_edge`: a line or step over the whole height, both ends included, within 30 % of the width). Marks
+  found in the ignored border are dropped. *Edge margin* set by hand still wins; single pages and crops are unchanged.
+- Checked on 8 spreads of the current book: the 5 text spreads give the same blocks as before; 3 spreads of plates now have
+  separate pictures and captions. `page_edge` cuts no text or picture on that book's 198 pages analysed at working size.
+- Known: a loose sheet lying at an angle beside an empty page is still taken for a picture (0157).
+
 ## 0.66 — OCR correction: Claude Help!
 
 Owner's request: for hopeless pages, let Claude read the page image and fill in the page's JSON.

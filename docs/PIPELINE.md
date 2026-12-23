@@ -9,7 +9,8 @@ This document distinguishes the intended pipeline from the currently implemented
 3. On each page, use OpenCV thresholding and morphology to propose coarse text regions.
    The outer side of a page is ignored (65 px, `illustrations.edge_margins`), widened over a detected band of
    **stacked page edges** (`illustrations.book_edge`: vertical lines with an unbroken run of 8 % of the page height,
-   starting at the border, up to 15 % of the width; since 2026-11-19; `--edge-margin N` sets the outer margin by
+   starting at the border, up to 15 % of the width; since 2026-11-19) and up to the **page's own edge** (`illustrations.page_edge`:
+   a line or step over the whole height of a spread's page, up to 30 % of the width: cover flap, loose sheet; `--edge-margin N` sets the outer margin by
    hand instead, `auto` is the default) - near the front and back of a thick book that band is wider than 65 px and was read as
    text and figures. Short candidates whose ink lies in a hairline (85 % in 2 rows: a crease, a scanner line;
    `stage1.thin_line`) are not text. Photographs are grown over their light parts (`illustrations.grow_halftone`:
@@ -79,7 +80,7 @@ This document distinguishes the intended pipeline from the currently implemented
 11. Translation (not implemented; contract in `TRANSLATION.md`) produces a translations JSON.
 12. `render.py` rebuilds each page (see `RENDERING.md`).
 
-At high resolution (`--scale auto` detects it from the body line pitch) steps 2-4, 7-8 run on an area-averaged working copy at the sample scale; OCR crops and figure crops come from the full-resolution page, which gets the same split and deskew.
+At high resolution (`--scale auto` detects it from the body line pitch, or from the scan's DPI when a page has too little text) steps 2-4, 7-8 run on an area-averaged working copy at the sample scale; OCR crops and figure crops come from the full-resolution page, which gets the same split and deskew.
 
 ## Intended full flow
 

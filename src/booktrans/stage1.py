@@ -20,6 +20,13 @@ def load_rgb(path):
     return np.array(im)
 
 
+def scan_dpi(path):
+    """The resolution stored in the scan (vertical), or None."""
+    with Image.open(path) as im:
+        dpi = im.info.get('dpi')
+    return float(dpi[1]) if dpi else None
+
+
 FOLD_STRIPS = 48    # flat strips over the height of the scan that vote for the fold
 
 
@@ -231,7 +238,7 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto'):
         x1,y1,x2,y2=r['bbox']; r['bbox_global']=[x1+x_offset,y1,x2+x_offset,y2]
         regions.append(r)
     regions.sort(key=lambda r:(r['bbox'][1],r['bbox'][0]))
-    return regions
+    return regions, margins
 
 def draw_debug(rgb, regions, out_path):
     img=cv2.cvtColor(rgb,cv2.COLOR_RGB2BGR).copy()
@@ -262,12 +269,12 @@ def main():
     log.info('stage1','loading %s' % args.input)
     full=load_rgb(args.input)
     log.info('stage1','image %dx%d px, layout=%s' % (full.shape[1],full.shape[0],args.layout))
-    f,scale_info=estimate_scale(full,None if args.scale=='auto' else float(args.scale))
+    f,scale_info=estimate_scale(full,None if args.scale=='auto' else float(args.scale),dpi=scan_dpi(args.input))
     # Layout analysis is tuned in pixels for the sample scans (body line pitch ~23 px). A larger scan is
     # analysed on an area-averaged working copy; full-resolution pixels are kept
     # for OCR and for the extracted figures (same split and the same affine map).
     if f>1:
-        log.info('stage1','scale %.2f (body line pitch %s px): analysing a %dx%d working copy, OCR/figures use full resolution' % (f,scale_info.get('line_pitch_px'),round(full.shape[1]/f),round(full.shape[0]/f)))
+        log.info('stage1','scale %.2f (%s): analysing a %dx%d working copy, OCR/figures use full resolution' % (f,('body line pitch %s px' % scale_info['line_pitch_px']) if 'line_pitch_px' in scale_info else scale_info.get('note','forced'),round(full.shape[1]/f),round(full.shape[0]/f)))
     else:
         log.info('stage1','scale 1.0 (%s): analysing the scan as it is' % (('line pitch %s px' % scale_info['line_pitch_px']) if 'line_pitch_px' in scale_info else scale_info.get('note','forced')))
     rgb=cv2.resize(full,(int(round(full.shape[1]/f)),int(round(full.shape[0]/f))),interpolation=cv2.INTER_AREA) if f>1 else full
@@ -283,7 +290,7 @@ def main():
         page,skew=deskew_page(page)
         log.info('stage1','  skew: baselines %.2f deg, column edges %.2f deg (%s, %d lines)' % (skew['angle_deg'],skew['edge_tilt_deg'],skew['edge_model'],skew['lines_used']))
         log.info('stage1','  detecting illustrations and text regions...')
-        regions=process_page(page,side,offset,args.lang,args.edge_margin)
+        regions,margins=process_page(page,side,offset,args.lang,args.edge_margin)
         nimg=sum('image' in r['type'] or 'drawing' in r['type'] for r in regions)
         log.info('stage1','  found %d illustrations, %d text regions' % (nimg,len(regions)-nimg))
         for r in regions: log.debug('stage1','%s %s %s' % (r['id'],r['type'],[int(v) for v in r['bbox']]))
@@ -291,7 +298,8 @@ def main():
         Image.fromarray(page).save(args.output/name)
         deskewed.append(page)
         rec={'page':page_no,'side':side,'x_offset':offset,'width':page.shape[1],'height':page.shape[0],
-             'skew_deg':skew['angle_deg'],'deskew':skew,'page_image':name,'scale':f,'regions':regions}
+             'skew_deg':skew['angle_deg'],'deskew':skew,'page_image':name,'scale':f,
+             'ignore_margins':[int(v) for v in margins],'regions':regions}
         if f>1:
             x0=int(round(offset*f)); x1=int(round((offset+page.shape[1])*f))
             fp=full[:,x0:x1]

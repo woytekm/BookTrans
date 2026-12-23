@@ -87,8 +87,48 @@ def book_edge(gray, side):
     return out
 
 
+PAGE_EDGE_STRIPS = 40       # flat strips over the height that vote for the page's outer edge
+PAGE_EDGE_MAX_FRAC = 0.30   # the edge is looked for within this of the outer border
+PAGE_EDGE_AGREE = 0.75      # ... and needs a line or step in this many strips
+PAGE_EDGE_ENDS = 0.60       # ... and in this many of the strips at the very top and at the very bottom
+
+
+def page_edge(gray, side):
+    """Width in px of what lies beside the page of an open spread on its outer side: table, cover flap, stacked pages, a
+    loose sheet.  -> px from the outer border, 0 when no edge is found.
+
+    The edge of the page is a line or a brightness step over the whole height of the book, like the fold
+    (``stage1.detect_gutter``).  The frame of a tall picture with a text column under it can be nearly as long, but it
+    does not reach the top and the bottom of the page; so both ends must agree too."""
+    if side not in ('L', 'R'):
+        return 0
+    g = gray if side == 'L' else gray[:, ::-1]
+    h, w = g.shape
+    m = int(w * PAGE_EDGE_MAX_FRAC)
+    inner = g[:, w // 3:]
+    paper = float(np.percentile(inner[h // 5:4 * h // 5], 70))
+    ys = np.linspace(0, h, PAGE_EDGE_STRIPS + 1).astype(int)
+    rows = list(zip(ys, ys[1:]))
+    strips = np.array([np.median(g[a:b, :m + 40], axis=0) for a, b in rows]).astype(np.float32)
+    on_book = np.array([np.median(inner[a:b]) for a, b in rows]) > .6 * paper    # not the table above and below it
+    if on_book.sum() > PAGE_EDGE_STRIPS / 2:
+        strips = strips[on_book]
+    d = max(2, int(w * .004))
+    level = cv2.blur(strips, (d, 1))
+    step = np.zeros_like(strips)
+    step[:, d:-d] = np.abs(level[:, 2 * d:] - level[:, :-2 * d])
+    line = cv2.morphologyEx(strips, cv2.MORPH_CLOSE, np.ones((1, int(w * .012) | 1), np.uint8)) - strips
+    votes = (np.maximum(step, line) > .04 * paper).astype(np.uint8)
+    votes = cv2.dilate(votes, np.ones((1, 2 * max(2, int(w * .008)) + 1), np.uint8))   # the edge may lean a little
+    k = max(2, len(votes) // 12)
+    ends = np.minimum(votes[:k].mean(axis=0), votes[-k:].mean(axis=0))
+    x = np.nonzero((votes.mean(axis=0) >= PAGE_EDGE_AGREE)[:m] & (ends >= PAGE_EDGE_ENDS)[:m])[0]
+    return int(x[-1]) + 1 if len(x) else 0
+
+
 def page_ignore_margins(gray, side, fixed=None):
-    """``edge_margins`` widened over a detected band of stacked page edges (``book_edge``) on the outer side(s).
+    """``edge_margins`` widened over a detected band of stacked page edges (``book_edge``) on the outer side(s), and up to
+    the page's own edge where that lies further in (``page_edge``).
     ``fixed``: a number of px to ignore on the outer side(s) instead (the project's *edge margin* set by hand; 0 =
     nothing), or None / 'auto' for the detection."""
     ml, mt, mr, mb = edge_margins(side)
@@ -107,6 +147,11 @@ def page_ignore_margins(gray, side, fixed=None):
         ml = max(ml, e['left'] + pad)
     if e['right']:
         mr = max(mr, e['right'] + pad)
+    x = page_edge(gray, side)
+    if x and side == 'L':
+        ml = max(ml, x + pad)
+    elif x:
+        mr = max(mr, x + pad)
     return ml, mt, mr, mb
 
 

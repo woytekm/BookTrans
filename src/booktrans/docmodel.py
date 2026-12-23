@@ -94,11 +94,19 @@ def _save_crop(page_img, full_img, f, bbox, path):
     Image.fromarray(crop).save(path)
 
 
-def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_rel=None, keep_prefix=False):
+def _off_page(box, margins, w, h):
+    """True when the middle of ``box`` lies in the ignored border of the page."""
+    x, y = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+    return x < margins[0] or y < margins[1] or x > w - margins[2] or y > h - margins[3]
+
+
+def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_rel=None, keep_prefix=False,
+               margins=None):
     """Return the nested model of one page; writes figure crops into ``fig_dir``.
 
     ``keep_prefix``: keep Stage 4's per-input prefix (``s3-``) in block ids, as a book made of
-    several spreads needs unique ids; illustration ids then get the prefix as well.
+    several spreads needs unique ids; illustration ids then get the prefix as well.  ``margins``: stage 1's ignore
+    margins (left, top, right, bottom); a mark outside them on a page of a spread is the table or the cover.
     """
     rid = (lambda i: i) if keep_prefix else _nid
     ipre = ('s%d-' % page['input_index']) if keep_prefix and page.get('input_index') else ''
@@ -170,7 +178,9 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
     blocks += list(fig_of.values())
     layout_cols = [{'left': round(L, 1), 'right': round(R, 1)}] if edges else []
     boxes = [b['bbox'] for b in blocks]
-    for k, m in enumerate(find_marks(page_img, boxes, content_area, layout_cols), 1):
+    marks = [m for m in find_marks(page_img, boxes, content_area, layout_cols)
+             if not (margins and page['side'] in ('L', 'R') and _off_page(m['bbox'], margins, w, h))]
+    for k, m in enumerate(marks, 1):
         fn = '%s_%s_%02d.png' % (stem, m['role'], k)
         _save_crop(page_img, full_img, f, m['bbox'], fig_dir / fn)
         blocks.append({'block_id': ipre + 'p%d-%s-%d' % (page['page'], m['role'], k), 'kind': 'graphic',
@@ -212,6 +222,15 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
     }
 
 
+def _ignore_margins(s1_dir, page_no):
+    """Stage 1's ignore margins of a page, or ``None`` (results made before they were stored)."""
+    f = Path(s1_dir) / 'page_structure.json'
+    if not f.exists():
+        return None
+    pages = json.loads(f.read_text(encoding='utf-8')).get('pages', [])
+    return next((p.get('ignore_margins') for p in pages if p.get('page') == page_no), None)
+
+
 def build_document(units_doc, stage1_dir, out_dir, source_file, book=False):
     """Assemble ``document.json`` content; copies page images, writes figures.
 
@@ -238,7 +257,8 @@ def build_document(units_doc, stage1_dir, out_dir, source_file, book=False):
             full_rel = 'pages/' + pre + page['page_image_full']
             shutil.copy(s1 / page['page_image_full'], out_dir / full_rel)
             full_arr = np.asarray(Image.open(out_dir / full_rel).convert('RGB'))
-        pg = build_page(page, 'pages/' + name, arr, out_dir / 'figures', unit_of, full_arr, full_rel, keep_prefix=book)
+        pg = build_page(page, 'pages/' + name, arr, out_dir / 'figures', unit_of, full_arr, full_rel, keep_prefix=book,
+                        margins=_ignore_margins(s1, orig_no))
         if book:
             pg.update({'source_tiff': Path(page['source_tiff']).name, 'spread': page.get('input_index'),
                        'page_in_spread': orig_no})

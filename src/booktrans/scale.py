@@ -18,6 +18,8 @@ import numpy as np
 from deskew import ink_mask
 
 REF_PITCH = 23.3        # px, body line pitch of the sample scans (the tuning size)
+REF_DPI = 135.0         # resolution of the sample scans
+MIN_WORK_HEIGHT = 1250  # px: the DPI never shrinks a scan below this height (small images can carry a wrong DPI)
 SNAP = 1.25             # below this ratio the scan is used as it is
 MIN_PEAK = 0.10         # autocorrelation peak / lag-0 value needed to trust a strip
 
@@ -71,12 +73,32 @@ def estimate_line_pitch(rgb, target=1000):
     return best_med * g, info
 
 
-def estimate_scale(rgb, override=None):
-    """``(f, info)``; ``override`` forces a value (``f <= 1`` means "no downscaling")."""
+def dpi_scale(height, dpi):
+    """The scale the scan's resolution suggests, or ``None`` without a usable DPI."""
+    try:
+        dpi = float(dpi)
+    except (TypeError, ValueError):
+        return None
+    if not dpi >= 100:                      # 72 / 96: a default, not a scanner's resolution (NaN fails too)
+        return None
+    return max(1.0, min(dpi / REF_DPI, height / float(MIN_WORK_HEIGHT)))
+
+
+def estimate_scale(rgb, override=None, dpi=None):
+    """``(f, info)``; ``override`` forces a value (``f <= 1`` means "no downscaling").
+
+    A title page, a list of contents or a page of pictures has too few lines to measure; a few widely spaced ones give a
+    far too large pitch.  Then the resolution of the scan (``dpi``) decides, if it is known."""
     if override is not None:
         return max(1.0, float(override)), {'method': 'override'}
     pitch, info = estimate_line_pitch(rgb)
     info['method'] = 'line_pitch'
+    nominal = dpi_scale(rgb.shape[0], dpi)
+    wide = pitch is not None and nominal and info['cluster_size'] < 15 and pitch / REF_PITCH > 1.6 * nominal
+    if nominal and (pitch is None or wide):
+        info['method'] = 'dpi'
+        info['note'] = '%s; from the scan\'s %.0f dpi' % ('few, widely spaced lines' if wide else 'no reliable line pitch', float(dpi))
+        return (nominal if nominal >= SNAP else 1.0), info
     if pitch is None:
         info['note'] = 'no reliable line pitch; scan used as is'
         return 1.0, info
