@@ -110,12 +110,30 @@ def line_words_ok(line):
     return bool(ws) and ' '.join(w['text'] for w in ws) == line.get('text')
 
 
+def _part_box(word, c0, c1):
+    """The part of a word's box that the characters ``[c0, c1)`` take up, cut at separators such as a hyphen (never inside
+    a run of letters) and estimated from the number of characters.  Tesseract reads
+    ``Boidol-Kattowit`` as one word: a mark on each half needs its own box, or one hides the other.  The whole box when
+    nothing but punctuation is left over."""
+    text, (x1, y1, x2, y2) = word['text'], word['bbox']
+    c0, c1 = max(0, c0), min(len(text), c1)
+    while 0 < c0 < len(text) and text[c0 - 1].isalnum():       # a few letters of a plain word: that whole word
+        c0 -= 1
+    while 0 < c1 < len(text) and text[c1].isalnum():
+        c1 += 1
+    if c1 <= c0 or not any(ch.isalnum() for ch in text[:c0] + text[c1:]):
+        return word['bbox']
+    w = (x2 - x1) / len(text)
+    return [int(round(x1 + c0 * w)), y1, int(round(x1 + c1 * w)), y2]
+
+
 def line_box(line, c0, c1):
     """Box (page coordinates) of the characters ``[c0, c1)`` of a line's raw text -> ``(bbox, exact)``.
 
     ``exact``: the box is the union of the Tesseract word boxes the range touches (stage 2 stores them since
     schema 1.1).  Otherwise (older documents) it is an estimate: the line box cut proportionally to the
-    character position, which is good to a few characters for a proportional font."""
+    character position, which is good to a few characters for a proportional font.  A word the range covers only
+    in part is cut the same way (``_part_box``)."""
     n = max(1, len(line.get('text', '')))
     if line_words_ok(line):
         hit, pos = [], 0
@@ -123,7 +141,7 @@ def line_box(line, c0, c1):
             s, e = pos, pos + len(w['text'])
             pos = e + 1
             if (c0 < e and c1 > s) or (c0 == c1 and s <= c0 <= e):
-                hit.append(w['bbox'])
+                hit.append(_part_box(w, c0 - s, c1 - s))
         if hit:
             return [min(b[0] for b in hit), min(b[1] for b in hit), max(b[2] for b in hit), max(b[3] for b in hit)], True
     x1, y1, x2, y2 = line['bbox']

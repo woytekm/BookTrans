@@ -214,3 +214,14 @@ def test_an_edited_paragraph_keeps_its_other_flags_open():
     ix = P.DocIndex(doc, {'flags': flags})
     cls = {m['token']: m['cls'] for p in (1, 2) for m in ix.page_marks(p) if m['kind'] == 'flag'}
     assert cls == {'Binfassung': 'human', 'stark': 'uncertain', 'Profile': 'uncertain'}
+
+
+def test_two_marked_words_in_one_ocr_word_get_a_box_each():
+    # Tesseract reads "Boidol-Kattowit" as one word with one box; the two marks must not lie on top of each other
+    line = {'text': 'Lehrer Boidol-Kattowit: Abb.', 'bbox': [0, 0, 280, 10],
+            'words': [{'text': 'Lehrer', 'bbox': [0, 0, 60, 10]}, {'text': 'Boidol-Kattowit:', 'bbox': [70, 0, 230, 10]},
+                      {'text': 'Abb.', 'bbox': [240, 0, 280, 10]}]}
+    (a, ea), (b, eb) = P.line_box(line, 7, 13), P.line_box(line, 14, 22)
+    assert ea and eb and a == [70, 0, 130, 10] and b == [140, 0, 220, 10]
+    assert P.line_box(line, 7, 22) == ([70, 0, 230, 10], True)          # only punctuation is left over: the whole box
+    assert P.line_box(line, 0, 13) == ([0, 0, 130, 10], True)           # over two words, the second cut

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.62 — OCR correction: two marked words in one OCR word
+
+Owner's report: after *Write* the word window said "decided by a human", but the highlight on the page kept its old colour.
+
+- Cause: Tesseract reads `Boidol-Kattowit` as one word with one box, and both of its marks were drawn over the whole box; the
+  open one lay on top and hid the green one. Only the upper mark could be clicked.
+- A mark that covers only part of an OCR word now gets that part of the box, cut at the hyphen or other
+  separator and estimated from the number of characters (`pageindex._part_box`); the whole box when only punctuation is left over.
+- Takes effect at once, without a pipeline run.
+- Tests: 1 new (`test_pageindex.py`).
+
 ## 0.61 — OCR correction: the word window
 
 Owner's request: an easier way to correct the marked words than editing the review JSON.
