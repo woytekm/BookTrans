@@ -1,0 +1,13 @@
+The image is one page of an old printed book (language, as Tesseract names it: {lang}). It may be set in Antiqua or in a blackletter type such as Fraktur or Schwabacher. Below the instructions is a JSON list of the page's text paragraphs as an OCR program read them. Each has an "id", its "boxes" ([left, top, right, bottom] in pixels of the image, which is {width} x {height}) and the "text" the OCR made of it, which can be badly wrong.
+
+For every id, read what is printed inside its boxes and return it as "text".
+
+Rules:
+- Copy what is printed, letter by letter: the old spelling, names, numbers, punctuation and capitals stay as they are. Never translate, modernise, complete or improve anything. Write the long s of blackletter as s.
+- One paragraph is one line of text. Join a word that is divided by a hyphen at a line end; keep hyphens that belong to the word.
+- Use only the text inside the boxes of that id. Do not move text from one id to another.
+- "continues": the paragraph goes on from the previous page or on the next page. A word cut by the page edge was left out of "text" on purpose: leave it out too.
+- If you cannot read a place, keep what the OCR has there. If the boxes hold no print at all, return the text unchanged.
+- List in "missing" the printed text (not handwriting or stamps) that lies in no box, in reading order, one entry per line of print.
+
+{units}

@@ -243,9 +243,11 @@ def parse_claude_result(stdout):
 
 
 def chat_claude_code(claude_bin, model, prompt, timeout, extra_args=None, keep_api_key=False, tries=4, run=subprocess.run,
-                     sleep=None):
+                     sleep=None, cmd=None, whole=False):
+    """One headless call, retried when the service is busy.  ``cmd``: another command line than ``claude_command``'s;
+    ``whole``: return the whole result object, not only its text (``claude_page.py``)."""
     sleep = sleep or time.sleep
-    cmd = claude_command(claude_bin, model, extra_args)
+    cmd = cmd or claude_command(claude_bin, model, extra_args)
     for k in range(tries):
         t0 = time.time()
         try:
@@ -282,7 +284,7 @@ def chat_claude_code(claude_bin, model, prompt, timeout, extra_args=None, keep_a
         log.info('translate', '  model call (claude-code %s): %.1fs, input %s tok (+%s cached), output %s tok%s' % (
             model, dt, inp if inp is not None else '?', use.get('cache_read_input_tokens') or 0,
             outt if outt is not None else '?', (', notional cost %.4f USD' % cost) if isinstance(cost, (int, float)) else ''))
-        return text
+        return data if whole else text
     raise RuntimeError('Claude Code: giving up after %d attempts' % tries)
 
 

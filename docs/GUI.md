@@ -324,6 +324,11 @@ proposed Polish, kind, how often, other forms seen, units); *Accept → central*
 (several rows at once), *Collect candidates…* opens *Run translation* with "collect glossary candidates" ticked (`translate.py
 --harvest`). See `TRANSLATION.md` → *One central glossary for all books*.
 
+**Claude Help!** (since 0.66; `claude_page.py`, prompt `prompts/ocr_page.txt`): for pages the OCR read badly. The page image and
+its paragraphs (boxes, current text) go to Claude through Claude Code; the texts come back as an unsaved change in the review JSON,
+changed words highlighted. *Save* keeps them as human edits (`review/unit_edits.json`), *Revert* drops them. Only texts of
+existing paragraphs change; print outside all paragraphs is listed in the status line.
+
 **Captions…** (since 2026-11-18; `gui_correction.CaptionDialog`, logic in the toolkit-free `caption_tools.py`): captions are the
 worst-read text, and a caption may come out in pieces (several units). The dialog lists the page's caption units; for the selected
 one it shows the caption's whole row enlarged (the letters between pieces are often what the OCR missed), the OCR text and an edit
@@ -343,6 +348,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `glossary_store.py`, `glossary_harvest.py` | yes | the central glossary (user folder, project layer, rejections, import) and the harvest of candidates from a translation |
 | `gui_glossary.py` | no | the glossary window |
 | `text_edits.py` | yes | human corrections of the translation, keyed by the German text, set over `translations.json` |
+| `claude_page.py` | yes | a page read by Claude: what is sent, the checked answer, merging it into the paragraphs |
 | `caption_tools.py` | yes | the correction window's caption helper: caption units of a page, the enlarged row, read again, join, apply to the review JSON |
 | `gui_demo.py` | yes | synthetic demo project (real stage 4 units, real `ocrfix.run`) |
 | `gui.py` | no | main window, menu, page list, JSON tabs, recent projects |
