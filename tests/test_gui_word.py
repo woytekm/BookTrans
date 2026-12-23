@@ -163,7 +163,7 @@ def test_the_highlight_on_the_page_turns_green_after_write(edit_app):
     assert gr > r and gr > b                                            # what is drawn there is green
 
 
-def test_mark_as_correct_accepts_the_word_and_leaves_the_text(edit_app):
+def test_mark_as_correct_accepts_the_word_and_goes_to_the_next(edit_app):
     a = edit_app
     w = g._open(a, 1)
     m = next(x for x in w.word_marks() if x['kind'] == 'flag')
@@ -176,8 +176,10 @@ def test_mark_as_correct_accepts_the_word_and_leaves_the_text(edit_app):
     d.var.set(d.shown)
     d.correct_btn.invoke()
     assert json.loads(a.project.decisions_file.read_text(encoding='utf-8'))['resolutions'] == {m['key']: '='}
-    assert w.word_win is d and d.state_lbl.cget('text') == CLASS_LABELS['human'] and 'marked as correct' in d.result.cget('text')
-    assert _text(a, m) == old and not a.project.edits_file.exists() and not _enabled(d.correct_btn)
+    assert w.word_win is d and w.same_mark(d.mark, w.neighbour(m, 1)) and 'marked as correct' in d.result.cget('text')
+    assert _text(a, m) == old and not a.project.edits_file.exists()
+    d.go(-1)
+    assert w.same_mark(d.mark, m) and d.state_lbl.cget('text') == CLASS_LABELS['human'] and not _enabled(d.correct_btn)
     assert all(h[4]['cls'] == 'human' for h in w._hits if w.same_mark(h[4], m))
     d = _word_win(w, next(x for x in w.word_marks() if x['kind'] == 'auto'))
     assert not _enabled(d.correct_btn)                                # not a flag: nothing to accept
@@ -234,3 +236,18 @@ def test_next_page_in_its_own_window(edit_app):
     d.go(1)
     assert w1.word_win is None and w1.page_no == 1 and not d.winfo_exists()
     assert w2.word_win is not None and w2.word_win.mark['cls'] in ('uncertain', 'watch')
+
+
+def test_mark_as_correct_on_the_last_word_goes_to_the_next_page_or_stays(edit_app):
+    a = edit_app
+    w = g._open(a, 1)
+    w.show['auto'].set(False)                                         # flags only, so that the last mark is one
+    d = _last(w)
+    d.mark_correct()
+    assert w.page_no == 2 and d.mark['cls'] in ('uncertain', 'watch')
+    assert 'marked as correct' in d.result.cget('text') and 'page 2' in d.result.cget('text')
+    d = _last(w)
+    m = d.mark
+    d.mark_correct()                                                  # no flag on a later page: it stays on the word
+    assert w.page_no == 2 and w.same_mark(d.mark, m) and d.state_lbl.cget('text') == CLASS_LABELS['human']
+    assert 'marked as correct' in d.result.cget('text')

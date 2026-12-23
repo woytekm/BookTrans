@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.64 — word window: Mark as correct goes on to the next word
+
+Owner's request: *Mark as correct* accepts the word and then does what *Next* does, onto the next page too. After the last word of
+the book's flagged pages it stays on the word. *Write* still stays. Tests: 1 new (`test_gui_word.py`), 1 changed.
+
 ## 0.63 — word window: Mark as correct; Next goes on to the next page
 
 Owner's request.

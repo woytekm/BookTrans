@@ -2,7 +2,7 @@
 
 Opened by a click on a mark in the OCR correction window.  From top to bottom: the word's status in its colour, the word
 in a text box, a line with the candidates (or what the OCR read), and the buttons.  *Write* puts the word into its text
-block and saves it, and the window stays; *Mark as correct* accepts a flagged word as it is; *Previous* / *Next* go to the
+block and saves it, and the window stays; *Mark as correct* accepts a flagged word as it is and goes on like *Next*; *Previous* / *Next* go to the
 neighbouring marks of the page in reading order (classes switched off in the correction window are skipped), and after the
 last one *Next* goes on to the next page with a flagged word; *Close* leaves without writing.
 """
@@ -141,7 +141,7 @@ class WordWindow(tk.Toplevel):
         self._say(text, STATUS_COLORS['ok' if ok else 'fail'])
 
     def mark_correct(self):
-        """The flagged word needs no correction: it counts as decided from now on.  The window stays on the word."""
+        """The flagged word needs no correction: it counts as decided from now on.  Then on to the next word."""
         if not self._open_flag():
             return
         if self._typed():
@@ -149,17 +149,19 @@ class WordWindow(tk.Toplevel):
             return
         ok, text = self.win.mark_correct(self.mark)
         self._say(text, STATUS_COLORS['ok' if ok else 'fail'])
+        if ok:
+            self.go(1, text)                                    # nowhere to go: it stays, with the message
 
     def _typed(self):
         """The word in the box when it differs from the text, else ``''``."""
         t = ' '.join(self.var.get().split())
         return t if self.shown and t != self.shown else ''
 
-    def go(self, delta):
+    def go(self, delta, note=''):
         """The previous (-1) / next (+1) mark of the page; after the last one, the first open flag of the next page that has
-        one.  A typed word that was not written is dropped, and said so."""
+        one.  A typed word that was not written is dropped, and said so (else ``note`` is shown)."""
         typed = self._typed()
-        note = 'Not written: „%s”' % typed if typed else ''
+        note = 'Not written: „%s”' % typed if typed else note
         m = self.win.neighbour(self.mark, delta)
         if m is not None:
             self.show(m, note)

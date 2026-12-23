@@ -304,7 +304,7 @@ Stage A already has the window as a separate, per-page, reused toplevel with the
 that the page stays visible. Status in the class colour, the word as it is in the text now, candidates (or what the OCR read).
 *Write* replaces the word and saves the page like *Save* (`review/unit_edits.json`), and the window stays; *Previous* / *Next* go
 through the visible marks in reading order; *Close* writes nothing. Since 0.63 *Mark as correct* accepts a flagged word as it is
-(`review/ocr_decisions.json`), and *Next* after the last mark goes on to the first open flag of the next page that has one.
+(`review/ocr_decisions.json`) and goes on like *Next* (since 0.64), and *Next* after the last mark goes on to the first open flag of the next page that has one.
 Enter = Write, Cmd/Ctrl+Enter = Mark as correct, Up / Down = Previous / Next, Esc = Close.
 
 **Correcting the translation by hand** (since 2026-11-19): in the render window's Block tab the Polish of the selected block is
