@@ -328,6 +328,10 @@ proposed Polish, kind, how often, other forms seen, units); *Accept → central*
 its paragraphs (boxes, current text) go to Claude through Claude Code; the texts come back as an unsaved change in the review JSON,
 changed words highlighted. *Save* keeps them as human edits (`review/unit_edits.json`), *Revert* drops them. Only texts of
 existing paragraphs change; print outside all paragraphs is listed in the status line.
+Since 0.68 the page's open flags (uncertain and watch) are asked about too, each with its surroundings (`claude_page.flagged_words`).
+Claude writes the word as printed and says whether every letter was legible; only a legible, identical reading confirms it
+(`claude_page.judge`). *Save* then accepts the confirmed words (`"="` in `review/ocr_decisions.json`), unless the word was changed
+meanwhile. The status line names the words that are still to check.
 
 **Captions…** (since 2026-11-18; `gui_correction.CaptionDialog`, logic in the toolkit-free `caption_tools.py`): captions are the
 worst-read text, and a caption may come out in pieces (several units). The dialog lists the page's caption units; for the selected

@@ -49,7 +49,7 @@ def test_the_message_has_the_reduced_image_and_scaled_boxes(index):
     assert Image.open(io.BytesIO(base64.b64decode(content[0]['source']['data']))).size == (1600, 2400)
     text = content[1]['text']
     assert '1600 x 2400' in text and 'deu' in text and '{' + 'units}' not in text
-    sent = json.loads(text[text.index('\n[\n') + 1:])
+    sent, _ = json.JSONDecoder().raw_decode(text, text.index('\n[\n') + 1)
     assert sent[0]['boxes'] == [[160, 320, 480, 640]] and sent[0]['continues'] is True
     assert C.page_image(index, 2)[1:] == (100, 150, 1.0)                           # no full image: the page image
 
@@ -63,7 +63,7 @@ def test_only_known_ids_and_real_text_are_taken(index):
     uid = parts[0]['id']
     a = C.parse(_answer([{'id': uid, 'text': ' Die\n Einfassung '}, {'id': 'u9999', 'text': 'x'}, {'id': uid + 'x', 'text': ''}],
                         ['INHALT', ' ', 'SEITE  9']), parts)
-    assert a == {'texts': {uid: 'Die Einfassung'}, 'missing': ['INHALT', 'SEITE 9']}
+    assert a == {'texts': {uid: 'Die Einfassung'}, 'words': {}, 'missing': ['INHALT', 'SEITE 9']}
     for bad in ({}, {'structured_output': None}, {'structured_output': {'units': 'x'}}):
         with pytest.raises(RuntimeError):
             C.parse(bad, parts)
@@ -78,6 +78,33 @@ def test_merge_changes_only_this_pages_part_and_not_what_was_edited_meanwhile(in
     assert skipped == [] and changes == {uid: t[uid].replace('Binfassung', 'Einfassung').replace('vesten', 'festen')}
     assert C.merge(parts, ans, t, dict(t, **{uid: 'edited'})) == ({}, [uid])
     assert C.merge(parts, {'texts': {uid: parts[0]['text']}, 'missing': []}, t, t) == ({}, [])
+
+
+def test_flagged_words_of_this_page_are_asked_about_in_their_context(index):
+    t = _texts(index)
+    parts = C.page_parts(index, 1, t)
+    uid, text = parts[0]['id'], t[parts[0]['id']]
+    at = lambda w: (text.index(w), text.index(w) + len(w))
+    words = C.flagged_words(parts, [('k1', uid) + at('Binfassung'), ('k2', uid) + at('Spitzbogen'), ('k3', uid) + at('Profile'),
+                                    ('k4', uid) + at('vesten'), ('k5', 'u2', 0, 3), ('k6', uid, 5, 5)])
+    assert [(w['n'], w['key'], w['word']) for w in words] == [(1, 'k1', 'Binfassung'), (2, 'k4', 'vesten')]     # not the next page's
+    assert words[0]['context'].startswith('Die [[Binfassung]] ist im')
+    jpeg, w, h, f = C.page_image(index, 1)
+    sent = json.loads(C.message(jpeg, w, h, f, parts, 'deu', words))['message']['content'][1]['text']
+    assert '[[vesten]]' in sent and '"key"' not in sent and '{words}' not in sent
+
+
+def test_only_a_legible_identical_reading_confirms_a_word(index):
+    parts = C.page_parts(index, 1, _texts(index))
+    words = [{'n': i, 'key': 'k%d' % i, 'id': 'u1', 'word': x} for i, x in enumerate(['Pitschen', 'Hamann', 'vesten', 'Xyz', 'Foo', 'Bar'], 1)]
+    raw = _answer([])
+    raw['structured_output']['words'] = [
+        {'n': 1, 'printed': 'Pitschen,', 'legible': True}, {'n': 2, 'printed': 'Hamann', 'legible': False},
+        {'n': 3, 'printed': 'Vesten', 'legible': True}, {'n': 4, 'printed': '', 'legible': True},
+        {'n': 5, 'printed': 'Foo', 'legible': 'yes'}, 'nonsense', {'n': 99, 'printed': 'x', 'legible': True}]
+    confirmed, differs, unread = C.judge(words, C.parse(raw, parts))
+    assert [w['word'] for w in confirmed] == ['Pitschen'] and [w['word'] for w in differs] == ['vesten']
+    assert [w['word'] for w in unread] == ['Hamann', 'Xyz', 'Foo', 'Bar']
 
 
 def test_ask_runs_claude_code_without_tools_and_reports_what_is_wrong(index, monkeypatch):
