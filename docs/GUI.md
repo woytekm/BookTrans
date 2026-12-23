@@ -303,8 +303,9 @@ Stage A already has the window as a separate, per-page, reused toplevel with the
 **Word window** (since 0.61; `gui_word.WordWindow`): a click on a mark opens it, one per correction window, over the text pane so
 that the page stays visible. Status in the class colour, the word as it is in the text now, candidates (or what the OCR read).
 *Write* replaces the word and saves the page like *Save* (`review/unit_edits.json`), and the window stays; *Previous* / *Next* go
-through the visible marks in reading order; *Close* writes nothing. Enter = Write, Up / Down = Previous / Next, Esc = Close.
-Accepting a word as it is stays in the right-click menu.
+through the visible marks in reading order; *Close* writes nothing. Since 0.63 *Mark as correct* accepts a flagged word as it is
+(`review/ocr_decisions.json`), and *Next* after the last mark goes on to the first open flag of the next page that has one.
+Enter = Write, Cmd/Ctrl+Enter = Mark as correct, Up / Down = Previous / Next, Esc = Close.
 
 **Correcting the translation by hand** (since 2026-11-19): in the render window's Block tab the Polish of the selected block is
 editable (Enter = a forced line break, kept only in a text corrected by hand; *Mark selection* Italic, Bold, Spaced, Font B, Sup, Plain and *Heading size* H1-H4 - the marked words on their own line at the Book tab's *H1, H2, H3, H4 ×* of the text size); *Translate* (shown instead of *Machine translation* while the unit has no translation, e.g. an illustration turned into text) sends this one unit to the model with the project's translation settings (`translate.py --only`); *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,

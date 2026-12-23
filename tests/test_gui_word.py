@@ -97,12 +97,11 @@ def test_next_and_previous_go_through_the_visible_marks_in_reading_order(edit_ap
     d = _word_win(w, marks[0])
     assert not _enabled(d.prev_btn) and d.count.cget('text') == '1 of %d' % len(marks)
     seen = [d.mark]
-    while _enabled(d.next_btn):
+    for _ in marks[1:]:
+        assert _enabled(d.next_btn)
         d.go(1)
         seen.append(d.mark)
-    assert len(seen) == len(marks) and all(w.same_mark(x, y) for x, y in zip(seen, marks))
-    d.go(1)
-    assert w.same_mark(d.mark, marks[-1])
+    assert w.page_no == 1 and all(w.same_mark(x, y) for x, y in zip(seen, marks))
     w.show['auto'].set(False)
     w._show_changed()
     while _enabled(d.prev_btn):
@@ -162,3 +161,76 @@ def test_the_highlight_on_the_page_turns_green_after_write(edit_app):
     x1, y1, x2, y2, _m = hits[0]
     r, gr, b = gui_correction.compose_marks(w._img, size, w._marks)[0].getpixel((x1, (y1 + y2) // 2))
     assert gr > r and gr > b                                            # what is drawn there is green
+
+
+def test_mark_as_correct_accepts_the_word_and_leaves_the_text(edit_app):
+    a = edit_app
+    w = g._open(a, 1)
+    m = next(x for x in w.word_marks() if x['kind'] == 'flag')
+    d = _word_win(w, m)
+    old = _text(a, m)
+    assert _enabled(d.correct_btn)
+    d.var.set('getippt')                                              # a changed word is not what gets accepted
+    d.mark_correct()
+    assert 'Write' in d.result.cget('text') and not a.project.decisions_file.exists()
+    d.var.set(d.shown)
+    d.correct_btn.invoke()
+    assert json.loads(a.project.decisions_file.read_text(encoding='utf-8'))['resolutions'] == {m['key']: '='}
+    assert w.word_win is d and d.state_lbl.cget('text') == CLASS_LABELS['human'] and 'marked as correct' in d.result.cget('text')
+    assert _text(a, m) == old and not a.project.edits_file.exists() and not _enabled(d.correct_btn)
+    assert all(h[4]['cls'] == 'human' for h in w._hits if w.same_mark(h[4], m))
+    d = _word_win(w, next(x for x in w.word_marks() if x['kind'] == 'auto'))
+    assert not _enabled(d.correct_btn)                                # not a flag: nothing to accept
+
+
+def _last(w):
+    return _word_win(w, w.word_marks()[-1])
+
+
+def test_next_after_the_last_word_goes_to_the_first_flag_of_a_later_page(edit_app):
+    a = edit_app
+    w = g._open(a, 1)
+    d = _last(w)
+    d.var.set('getippt')
+    assert _enabled(d.next_btn)
+    d.go(1)
+    first = next(x for x in w.word_marks() if x['cls'] in ('uncertain', 'watch'))
+    assert w.page_no == 2 and w.word_win is d and w.same_mark(d.mark, first) and d.title().endswith('page 2')
+    assert d.var.get() == first['token'] and w.canvas.find_withtag('selected')
+    assert 'getippt' in d.result.cget('text') and 'page 2' in d.result.cget('text')
+    d = _last(w)                                                      # page 3 has no open flag
+    assert not _enabled(d.next_btn)
+    d.go(1)
+    assert w.page_no == 2 and w.word_win is d
+
+
+def test_a_page_without_open_flags_is_passed_over(edit_app):
+    a = edit_app
+    w = g._open(a, 1)
+    for r in a.rows:
+        if r['page'] == 2:
+            r['uncertain'] = r['watch'] = 0
+        if r['page'] == 3:
+            r['watch'] = 1
+    assert w.next_flagged_page() == 3
+    w.show['watch'].set(False)                                        # switched off: not a reason to stop there
+    assert w.next_flagged_page() is None
+
+
+def test_next_page_with_unsaved_json_asks_first(edit_app, monkeypatch):
+    import tkinter.messagebox as mb
+    w = g._open(edit_app, 1)
+    d = _last(w)
+    g._set_text(w, w._orig['units'][0]['unit_id'], 'something else')
+    monkeypatch.setattr(mb, 'askyesnocancel', lambda *x, **k: None)   # Cancel
+    d.go(1)
+    assert w.page_no == 1 and w.word_win is d and w.dirty
+
+
+def test_next_page_in_its_own_window(edit_app):
+    a = edit_app
+    w1, w2 = g._open(a, 1), g._open(a, 2)
+    d = _last(w1)
+    d.go(1)
+    assert w1.word_win is None and w1.page_no == 1 and not d.winfo_exists()
+    assert w2.word_win is not None and w2.word_win.mark['cls'] in ('uncertain', 'watch')

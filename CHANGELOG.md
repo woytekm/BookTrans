@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.63 — word window: Mark as correct; Next goes on to the next page
+
+Owner's request.
+
+- **Mark as correct** accepts a flagged word as it is (the same decision as *Accept as it is* in the right-click menu,
+  `review/ocr_decisions.json`): it turns green, the text is not touched and the window stays. Active for open flags
+  (uncertain, watch) only. Key: Cmd/Ctrl+Enter.
+- **Next** after the last marked word of a page goes on to the next page that has an open flag and opens its first one; pages
+  without one are passed over. Classes that are switched off do not count. Unsaved typing in the review JSON is asked about
+  first, as with *Next* page. A page that is open in its own window is continued there. *Previous* stays on the page.
+- Tests: 5 new (`test_gui_word.py`).
+
 ## 0.62 — OCR correction: two marked words in one OCR word
 
 Owner's report: after *Write* the word window said "decided by a human", but the highlight on the page kept its old colour.
