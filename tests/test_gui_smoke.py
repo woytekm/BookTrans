@@ -560,7 +560,7 @@ def test_prev_next_move_through_the_pages_in_one_window(edit_app):
     assert str(w.prev_btn.cget('state')) == 'disabled' and str(w.next_btn.cget('state')) == 'normal'
     w.go(1)
     assert w.page_no == 2 and list(a.windows) == [2] and a.windows[2] is w
-    assert w.head.cget('text').startswith('Page 2') and a._selected_page() == 2
+    assert w.head.cget('text').startswith('Page 2 of 3 (') and a._selected_page() == 2
     assert w._orig['page'] == 2 and '"page": 2' in w.editor.get('1.0', 'end-1c')
     w.go(1)
     assert w.page_no == 3 and str(w.next_btn.cget('state')) == 'disabled'
