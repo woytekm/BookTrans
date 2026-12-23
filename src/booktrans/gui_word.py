@@ -2,13 +2,14 @@
 
 Opened by a click on a mark in the OCR correction window.  From top to bottom: the word's status in its colour, the word
 in a text box, a line with the candidates (or what the OCR read), and the buttons.  *Write* puts the word into its text
-block and saves it, and the window stays; *Previous* / *Next* go to the neighbouring marks of the page in reading order
-(classes switched off in the correction window are skipped); *Close* leaves without writing.
+block and saves it, and the window stays; *Mark as correct* accepts a flagged word as it is; *Previous* / *Next* go to the
+neighbouring marks of the page in reading order (classes switched off in the correction window are skipped), and after the
+last one *Next* goes on to the next page with a flagged word; *Close* leaves without writing.
 """
 import tkinter as tk
 from tkinter import ttk
 
-from gui_widgets import CLASS_COLORS, CLASS_LABELS, MUTED, NOTE_FG, STATUS_COLORS
+from gui_widgets import CLASS_COLORS, CLASS_LABELS, MOD, MUTED, NOTE_FG, STATUS_COLORS
 
 
 def candidates_text(m):
@@ -29,7 +30,6 @@ class WordWindow(tk.Toplevel):
     def __init__(self, win, mark):
         super().__init__(win)
         self.win, self.mark, self.shown = win, mark, None      # shown: the word in the text when the box was filled
-        self.title('Word – page %d' % win.page_no)
         self.resizable(False, False)
         self.transient(win)
         body = ttk.Frame(self, padding=(12, 10))
@@ -55,11 +55,14 @@ class WordWindow(tk.Toplevel):
         self.close_btn.pack(side='right')
         self.write_btn = ttk.Button(bb, text='Write', command=self.write)
         self.write_btn.pack(side='right', padx=6)
+        self.correct_btn = ttk.Button(bb, text='Mark as correct', command=self.mark_correct)
+        self.correct_btn.pack(side='right', padx=(24, 0))
         self.result = ttk.Label(body, text='', wraplength=400, justify='left')
         self.result.pack(fill='x', pady=(8, 0))
         self.message = ttk.Label(body, text='', wraplength=400, justify='left')
         self.message.pack(fill='x', pady=(2, 0))
         for key, fn in (('<Return>', self.write), ('<KP_Enter>', self.write), ('<Escape>', self.destroy),
+                        ('<%s-Return>' % MOD, self.mark_correct),
                         ('<Up>', lambda: self.go(-1)), ('<Down>', lambda: self.go(1))):
             self.entry.bind(key, lambda _e, fn=fn: (fn(), 'break')[1])
         self.protocol('WM_DELETE_WINDOW', self.destroy)
@@ -72,6 +75,7 @@ class WordWindow(tk.Toplevel):
     def show(self, mark, note=''):
         """Fill the window for ``mark`` and point at its word on the page and in the text."""
         self.mark = mark
+        self.title('Word – page %d' % self.win.page_no)
         self._fill()
         self._status()
         self._say(note, NOTE_FG)
@@ -97,8 +101,13 @@ class WordWindow(tk.Toplevel):
         marks = self.win.word_marks()
         i = next((k for k, x in enumerate(marks) if self.win.same_mark(x, m)), None)
         self.count.configure(text='%s of %d' % ('–' if i is None else i + 1, len(marks)))
-        for btn, d in ((self.prev_btn, -1), (self.next_btn, 1)):
-            btn.configure(state='normal' if self.win.neighbour(m, d) else 'disabled')
+        for btn, on in ((self.prev_btn, self.win.neighbour(m, -1)),
+                        (self.next_btn, self.win.neighbour(m, 1) or self.win.next_flagged_page() is not None),
+                        (self.correct_btn, self._open_flag())):
+            btn.configure(state='normal' if on else 'disabled')
+
+    def _open_flag(self):
+        return self.mark['kind'] == 'flag' and self.mark['cls'] != 'human' and bool(self.shown)
 
     def _say(self, text, colour):
         self.result.configure(text=text, foreground=colour)
@@ -131,13 +140,31 @@ class WordWindow(tk.Toplevel):
             self.win.show_mark(self.mark)
         self._say(text, STATUS_COLORS['ok' if ok else 'fail'])
 
-    def go(self, delta):
-        """The previous (-1) / next (+1) mark of the page.  A typed word that was not written is dropped, and said so."""
-        m = self.win.neighbour(self.mark, delta)
-        if m is None:
+    def mark_correct(self):
+        """The flagged word needs no correction: it counts as decided from now on.  The window stays on the word."""
+        if not self._open_flag():
             return
-        typed = ' '.join(self.var.get().split())
-        self.show(m, 'Not written: „%s”' % typed if self.shown and typed != self.shown else '')
+        if self._typed():
+            self._say('The word in the box was changed: Write keeps your word; to mark the printed one, restore it first.', NOTE_FG)
+            return
+        ok, text = self.win.mark_correct(self.mark)
+        self._say(text, STATUS_COLORS['ok' if ok else 'fail'])
+
+    def _typed(self):
+        """The word in the box when it differs from the text, else ``''``."""
+        t = ' '.join(self.var.get().split())
+        return t if self.shown and t != self.shown else ''
+
+    def go(self, delta):
+        """The previous (-1) / next (+1) mark of the page; after the last one, the first open flag of the next page that has
+        one.  A typed word that was not written is dropped, and said so."""
+        typed = self._typed()
+        note = 'Not written: „%s”' % typed if typed else ''
+        m = self.win.neighbour(self.mark, delta)
+        if m is not None:
+            self.show(m, note)
+        elif delta > 0 and self.win.next_page_word() and note and self.winfo_exists():
+            self._say('%s   %s' % (note, self.result.cget('text')), NOTE_FG)
 
     def destroy(self):
         if self.win.word_win is self:

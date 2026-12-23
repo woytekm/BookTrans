@@ -25,6 +25,7 @@ from gui_widgets import (bind_wheel, debug_events, CANVAS_BG, CLASS_COLORS, CLAS
                          FIND_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto, mono_font, release_pending_images)
 
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.1, 6.0       # a click on + / - multiplies by this; limits of the scale
+FLAGGED = ('uncertain', 'watch')                     # the classes of a flag nobody has decided yet
 PAD = 2                      # px around a mark box (page pixels, before scaling)
 
 
@@ -287,15 +288,19 @@ class CorrectionWindow(tk.Toplevel):
         i = pages.index(self.page_no) + delta
         if not 0 <= i < len(pages):
             return
-        n = pages[i]
+        self.go_to(pages[i])
+
+    def go_to(self, n):
+        """Show page ``n`` in this window.  -> False when it is not: the page has its own window (now in front), or the user
+        cancelled because of unsaved changes."""
         other = self.app.windows.get(n)
         if other is not None and other is not self:             # that page already has its window: show that one
             other.deiconify()
             other.lift()
             other.focus_force()
-            return
+            return False
         if not self._confirm_leave():
-            return
+            return False
         if self.word_win is not None:
             self.word_win.destroy()
         self.app.windows.pop(self.page_no, None)
@@ -306,6 +311,7 @@ class CorrectionWindow(tk.Toplevel):
         self.load()
         self.canvas.xview_moveto(0)
         self.canvas.yview_moveto(0)
+        return True
 
     # ------------------------------------------------------------------ the editor
     def _set_editor(self, review):
@@ -658,6 +664,41 @@ class CorrectionWindow(tk.Toplevel):
         if delta > 0:
             return next((x for x in self.word_marks() if self._order(x) > here), None)
         return next((x for x in reversed(self.word_marks()) if self._order(x) < here), None)
+
+    def next_flagged_page(self):
+        """The next page of the book with an open flag (uncertain or watch, unless switched off), or ``None``."""
+        classes = [c for c in FLAGGED if self.show[c].get()]
+        return next((r['page'] for r in sorted(self.app.rows, key=lambda r: r['page'])
+                     if r['page'] > self.page_no and any(r[c] for c in classes)), None)
+
+    def next_page_word(self):
+        """Take the word window to the first open flag of the next page that has one.  -> False when the page was not
+        left.  A page that is open in its own window gets the word window there."""
+        n = self.next_flagged_page()
+        if n is None:
+            return False
+        ww, self.word_win = self.word_win, None                  # it goes along instead of closing with the page
+        moved = self.go_to(n)
+        self.word_win = ww
+        win = self if moved else self.app.windows.get(n)
+        if win is None:                                          # cancelled: unsaved changes on this page
+            return False
+        flags = sorted((m for m in win._marks if m['cls'] in FLAGGED and (win is not self or self.show[m['cls']].get())),
+                       key=win._order)
+        note = 'Continued on page %d.' % n
+        if win is self:
+            ww.show(flags[0], note)
+        else:
+            ww.destroy()
+            win.open_word(flags[0])
+            win.word_win._say(note, NOTE_FG)
+        return True
+
+    def mark_correct(self, m):
+        """The flagged word is right as it is (like *Accept as it is* in the right-click menu).  -> ``(ok, message)``."""
+        if not self.decide(m, ocr_decisions.ACCEPT):
+            return False, self.status.cget('text') or 'Not saved.'
+        return True, '\u201e%s\u201d is marked as correct.' % m['token']
 
     def _show_changed(self):
         self._draw()
