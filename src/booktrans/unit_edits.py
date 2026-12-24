@@ -11,6 +11,9 @@ so that a re-run reproduces the edits).  ``base`` ties an edit to the OCR text i
 on every pipeline run, so an edit is attached to the unit with the same hash, and not applied at all when no unit has it
 (*stale*: the OCR changed under it).
 
+An edit may have ``"forward": [{"offset": 12, "token": "vesten", "word": "besten"}]``: words the program corrected like an
+earlier correction by a human (``forward.py``); ``offset`` and ``token`` are those of the OCR flag, in ``text_raw``.
+
 ``validate_review`` checks a page's review JSON as edited in the GUI: only a unit's ``text`` may change.
 ``edit_touches`` tells whether an edit changed the word of an OCR flag (that flag then counts as decided by the human;
 the other flags of the paragraph stay open).
@@ -60,20 +63,38 @@ def save_edits(path, edits):
     os.replace(str(tmp), str(p))
 
 
-def set_edit(edits, unit, text):
-    """Record ``text`` as the human text of ``unit`` (a unit of the document *without* this edit applied).
-    An edit that equals the pipeline's text is removed instead.  -> True when an edit is stored."""
+def _still_there(unit, entry, text):
+    """True when ``text`` still has the word a forward entry put there."""
+    r = word_range(unit, entry['offset'], entry['token'], text)
+    if r is None:
+        return False
+    word = entry['word']
+    at = nearest_word(text, word, r[0])
+    if at is None or not (at < r[1] and at + len(word) > r[0]):
+        return False
+    return not (text[at - 1:at].isalnum() and word[0].isalnum()) and not (
+        text[at + len(word):at + len(word) + 1].isalnum() and word[-1].isalnum())
+
+
+def set_edit(edits, unit, text, forward=None):
+    """Record ``text`` as the human text of ``unit`` (with or without an earlier edit applied).
+    An edit that equals the pipeline's text is removed instead.  ``forward``: the unit's forward entries, default those it
+    has; entries whose word ``text`` does not have any more are dropped.  -> True when an edit is stored."""
     base_text = unit.get('text_ocrfix', unit['text'])
     if text == base_text:
         edits['units'].pop(unit['unit_id'], None)
         return False
     edits['units'][unit['unit_id']] = {'base': text_hash(unit), 'text': text,
                                        'edited': time.strftime('%Y-%m-%dT%H:%M:%S')}
+    kept = [e for e in (unit.get('ocr_forward', []) if forward is None else forward) if _still_there(unit, e, text)]
+    if kept:
+        edits['units'][unit['unit_id']]['forward'] = sorted(kept, key=lambda e: e['offset'])
     return True
 
 
 def apply_edits(doc, edits):
-    """Apply ``edits`` to ``doc`` in place.  -> ``{'applied': [unit ids], 'stale': [edit keys]}``.
+    """Apply ``edits`` to ``doc`` in place.  -> ``{'applied': [unit ids], 'stale': [edit keys],
+    'moved': {edit key: unit id}}`` (``moved``: edits of renumbered units, see ``rekey``).
 
     The unit gets ``text`` = the human text, ``ocr_edited`` = True and ``text_ocrfix`` = the text the pipeline made
     (kept so that an edit can be undone).  Idempotent: a document that already carries the edit is left as it is."""
@@ -81,7 +102,7 @@ def apply_edits(doc, edits):
     by_hash = {}
     for u in doc.get('units', []):
         by_hash.setdefault(text_hash(u), []).append(u)
-    applied, stale = [], []
+    applied, stale, moved = [], [], {}
     for key, e in edits.get('units', {}).items():
         u = by_id.get(key)
         if u is None or text_hash(u) != e.get('base'):
@@ -94,8 +115,25 @@ def apply_edits(doc, edits):
             u['text_ocrfix'] = u['text']
         u['text'] = e['text']
         u['ocr_edited'] = True
+        u.pop('ocr_forward', None)
+        if e.get('forward'):
+            u['ocr_forward'] = e['forward']
         applied.append(u['unit_id'])
-    return {'applied': applied, 'stale': stale}
+        if key != u['unit_id']:
+            moved[key] = u['unit_id']
+    return {'applied': applied, 'stale': stale, 'moved': moved}
+
+
+def rekey(edits, result):
+    """The edits under the present numbers of their units (``result``: of ``apply_edits``), so that a new edit of the unit
+    that now has an old number does not overwrite them.  Stale edits are kept, under a key no unit has."""
+    out = {k: v for k, v in edits.items() if k != 'units'}
+    out['units'] = {}
+    for key, e in edits['units'].items():
+        if key in result['stale']:
+            key = key if key.endswith('~stale') else key + '~stale'
+        out['units'][result['moved'].get(key, key)] = e
+    return out
 
 
 def revert(unit):
@@ -103,6 +141,7 @@ def revert(unit):
     if unit.get('ocr_edited'):
         unit['text'] = unit.pop('text_ocrfix', unit['text'])
         unit.pop('ocr_edited', None)
+        unit.pop('ocr_forward', None)
 
 
 def text_offset(unit, raw_offset):

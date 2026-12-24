@@ -251,3 +251,61 @@ def test_mark_as_correct_on_the_last_word_goes_to_the_next_page_or_stays(edit_ap
     d.mark_correct()                                                  # no flag on a later page: it stays on the word
     assert w.page_no == 2 and w.same_mark(d.mark, m) and d.state_lbl.cget('text') == CLASS_LABELS['human']
     assert 'marked as correct' in d.result.cget('text')
+
+
+# ---------------------------------------------------------------- forward autocorrect
+@pytest.fixture()
+def forward_app(tmp_path, monkeypatch):
+    """The demo book with the misread word of page 1 (vesten) on pages 2 and 3 as well."""
+    swap = {'dessen Profil': 'dessen vesten', 'Die Fenster sind': 'Die vesten sind'}
+
+    def lines(ls):
+        for a, b in swap.items():
+            ls = [s.replace(a, b) for s in ls]
+        return ls
+    monkeypatch.setattr(g.gui_demo, 'PAGES', [(n, side, tif, [(i, r, lines(ls), st) for i, r, ls, st in blocks])
+                                              for n, side, tif, blocks in g.gui_demo.PAGES])
+    yield from g.edit_app.__wrapped__(tmp_path)
+
+
+def _vesten(ix, n):
+    return next(x for x in ix.page_marks(n) if x['token'] == 'vesten')
+
+
+def test_write_corrects_the_later_same_words_in_light_green(forward_app):
+    a = forward_app
+    w = g._open(a, 1)
+    d = _word_win(w, _vesten(a.index, 1))
+    d.var.set('festen')
+    d.write()
+    assert '2 later words' in d.result.cget('text') and '2 later words' in w.status.cget('text')
+    assert [_vesten(a.index, n)['cls'] for n in (1, 2, 3)] == ['human', 'forward', 'forward']
+    assert CLASS_COLORS['forward'] != CLASS_COLORS['human'] and [r['forward'] for r in a.rows] == [0, 1, 1]
+    w2 = g._open(a, 2)
+    m = _vesten(a.index, 2)
+    assert 'festen' in _text(a, m) and any(h[4]['cls'] == 'forward' for h in w2._hits)
+    assert 'festen' in gui_correction.describe_mark(m)
+    d2 = _word_win(w2, m)
+    assert d2.var.get() == 'festen' and d2.state_lbl.cget('text') == CLASS_LABELS['forward'] and 'vesten' in d2.message.cget('text')
+    d2.mark_correct()                                                 # compared with the page: a human's from now on
+    assert _vesten(a.index, 2)['cls'] == 'human' and 'festen' in _text(a, m)
+    w3 = g._open(a, 3)
+    m3 = _vesten(a.index, 3)
+    items = dict(i for i in w3.menu_for(m3) if i)
+    next(fn for label, fn in items.items() if label.startswith('Put'))()
+    assert _vesten(a.index, 3)['cls'] in gui_correction.FLAGGED and 'vesten' in _text(a, m3)
+    a.reload()
+    g.pump(a)
+    assert _vesten(a.index, 2)['cls'] == 'human' and 'festen' in _text(a, _vesten(a.index, 1))
+
+
+def test_write_leaves_a_page_with_unsaved_changes_alone(forward_app):
+    a = forward_app
+    w, w2 = g._open(a, 1), g._open(a, 2)
+    m2 = _vesten(a.index, 2)
+    g._set_text(w2, m2['unit'], 'Etwas anderes')
+    d = _word_win(w, _vesten(a.index, 1))
+    d.var.set('festen')
+    d.write()
+    assert '1 left alone' in d.result.cget('text') and w2.dirty and 'vesten' in _text(a, m2)
+    assert _vesten(a.index, 3)['cls'] == 'forward'

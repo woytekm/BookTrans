@@ -1,6 +1,19 @@
 # Changelog
 
-## 0.69 — tables of contents, Fraktur
+## 0.69 — tables of contents, Fraktur, forward autocorrect
+
+### Forward autocorrect
+
+- *Write* on a flagged word also corrects the **later** flagged words of the book that the OCR read exactly the same (same
+  case) and that nobody has decided yet. The window says how many and on which pages (`forward.py`).
+- These words are flagged as `forward`, not as human corrections: **light green** on the page (words corrected by hand are now a
+  darker green), with their own switch in the correction window and their own column *Forward* in the page list.
+- *Mark as correct* confirms such a word (it turns dark green); a right click also offers to put the OCR word back in that one place.
+  Writing another word over the first one changes the forward ones after it too; writing the OCR word takes them back.
+- The flag is kept in `review/unit_edits.json` (`forward`) and survives new pipeline runs. Pages open in another window with
+  unsaved changes are left alone.
+- Fixed: after a run that renumbered the paragraphs, saving a paragraph could overwrite the saved edit of another one that had the
+  same number before.
 
 ### Fraktur or Antiqua
 

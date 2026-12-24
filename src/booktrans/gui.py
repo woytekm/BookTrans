@@ -46,7 +46,8 @@ RECENT_FILE = Path.home() / '.booktrans_gui.json'
 # (tree column id, heading, width, anchor, key in the page row)
 COLUMNS = [('page', 'Page', 58, 'e', 'page'), ('side', 'Side', 48, 'center', 'side'), ('source', 'Source', 120, 'w', 'source'),
            ('blocks', 'Blocks', 62, 'e', 'text_blocks'), ('figs', 'Figs', 50, 'e', 'figures'), ('auto', 'Auto', 54, 'e', 'auto'),
-           ('uncertain', 'Uncertain', 86, 'e', 'uncertain'), ('watch', 'Watch', 62, 'e', 'watch'), ('human', 'Human', 66, 'e', 'human')]
+           ('uncertain', 'Uncertain', 86, 'e', 'uncertain'), ('watch', 'Watch', 62, 'e', 'watch'), ('human', 'Human', 66, 'e', 'human'),
+           ('forward', 'Forward', 70, 'e', 'forward')]
 TABS = [('model', 'Page model'), ('review', 'Review JSON'), ('marks', 'Marks')]
 TAB_HELP = {
     'model': 'The page as stored in document.json: geometry, typography, blocks and OCR lines (raw OCR, never edited).',
@@ -396,6 +397,7 @@ class MainWindow(tk.Tk):
             except ValueError as e:
                 raise ProjectError(str(e))
             result = unit_edits.apply_edits(doc, edits)
+            edits = unit_edits.rekey(edits, result)                              # likewise (written with the next edit)
             decisions, moved, stale_dec = ocr_decisions.remap(decisions, doc)    # unit numbers may have changed
             if moved or stale_dec:
                 ocr_decisions.save_decisions(proj.decisions_file, decisions)
@@ -443,13 +445,13 @@ class MainWindow(tk.Tk):
 
         run_async(self, work, done)
 
-    def commit_edits(self, changes):
+    def commit_edits(self, changes, forward=None):
         """Store human texts (``{unit id: text}``) in ``review/unit_edits.json``, apply them to the loaded document and
-        re-mark.  The file is written first: when that fails nothing has changed in memory.  -> number of units changed."""
+        re-mark.  ``forward``: unit id -> its forward entries where they change (``forward.carry``).  The file is written first: when that fails nothing has changed in memory.  -> number of units changed."""
         ix = self.index
         edits = json.loads(json.dumps(self.edits))
         for uid, text in changes.items():
-            unit_edits.set_edit(edits, ix.units[uid], text)
+            unit_edits.set_edit(edits, ix.units[uid], text, (forward or {}).get(uid))
         unit_edits.save_edits(self.project.edits_file, edits)
         self.edits = edits
         for uid in changes:
@@ -521,9 +523,9 @@ class MainWindow(tk.Tk):
         for r in sorted(rows, key=lambda r: (r[key] if not isinstance(r[key], str) else r[key].lower()), reverse=rev):
             tag = ('attention',) if r['uncertain'] else (('watch',) if r['watch'] else ())
             self.tree.insert('', 'end', iid=str(r['page']), tags=tag, values=[r[c[4]] for c in COLUMNS])
-        tot = {k: sum(r[k] for r in rows) for k in ('auto', 'uncertain', 'watch', 'human', 'unaligned')}
-        self.totals.configure(text=('%d pages · corrected automatically %d · uncertain %d · watch %d · decided by a human %d' %
-                                    (len(rows), tot['auto'], tot['uncertain'], tot['watch'], tot['human'])) if rows else '')
+        tot = {k: sum(r[k] for r in rows) for k in ('auto', 'uncertain', 'watch', 'human', 'forward', 'unaligned')}
+        self.totals.configure(text=('%d pages · corrected automatically %d · uncertain %d · watch %d · decided by a human %d · forward %d' %
+                                    (len(rows), tot['auto'], tot['uncertain'], tot['watch'], tot['human'], tot['forward'])) if rows else '')
         if tot['unaligned']:
             self.totals.configure(text=self.totals.cget('text') + '\n%d units could not be traced to their lines (shown on their first page without positions).' % tot['unaligned'])
         want = str(keep) if keep and self.tree.exists(str(keep)) else (self.tree.get_children() or [None])[0]

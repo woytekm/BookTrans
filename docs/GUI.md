@@ -37,10 +37,10 @@ up translated. The line texts in `document.json` are raw OCR evidence (ADR-002) 
 is a *review view* of a page (section 5): its units with `text_raw` (read-only) and `text` (editable). A unit that
 continues on the next page appears, whole, on both pages; one stored text per unit means two windows can never disagree.
 
-**D3. Errors are marked by word, on the page image; the mark classes are four colours.**
+**D3. Errors are marked by word, on the page image; the mark classes are five colours.**
 `auto` (blue: corrected by `ocrfix.py`), `uncertain` (red: flag with severity high or medium: no or weak candidate),
-`watch` (amber: flag with severity low: probably a name or a rare word, or a suspect known word) and `human` (green: decided
-by a human). Three "error" colours plus the human state; the owner asked for two or three.
+`watch` (amber: flag with severity low: probably a name or a rare word, or a suspect known word), `human` (green: decided
+by a human) and, since 0.69, `forward` (light green: corrected like the same word before it, not checked yet; section 6).
 
 **D4. Human work lives outside the pipeline's output folder.**
 `booktrans.py` deletes its result folder before a full (non `--resume`) run. Therefore a project is a folder with
@@ -175,6 +175,13 @@ All three are shown read-only in the main window (stage A); the second is what s
   0.51 every flag of an edited paragraph turned green, also the ones below the corrected word that nobody had looked at).
   Flag offsets are in `text_raw`; they are shifted through `ocr_corrections` into the corrected text and compared with
   `difflib` against the human text.
+* **Forward autocorrect** (since 0.69, `forward.py`): *Write* on a flagged word gives the later flags with exactly the same OCR
+  word the same correction, if they are open or were themselves corrected forward. Earlier words, and flags a human decided, stay.
+  The edit of such a unit lists them: `"forward": [{"offset": 12, "token": "vesten", "word": "besten"}]` (offset and OCR word of the
+  flag in `text_raw`); in the document this is the unit's `ocr_forward`. An entry is dropped when a human confirms the word or when
+  the text no longer has it: the mark is then `human`. Only *Write* does this, not typing in the JSON, nor
+  *Replace with* in the right-click menu (a decision for the next run).
+* **Renumbered units** (`rekey`): on loading, edits get the present numbers of their units; a stale edit is kept under `<number>~stale`.
 
 ## 7. From a character offset in a unit to a place on a page
 
@@ -302,7 +309,7 @@ Stage A already has the window as a separate, per-page, reused toplevel with the
 
 **Word window** (since 0.61; `gui_word.WordWindow`): a click on a mark opens it, one per correction window, over the text pane so
 that the page stays visible. Status in the class colour, the word as it is in the text now, candidates (or what the OCR read).
-*Write* replaces the word and saves the page like *Save* (`review/unit_edits.json`), and the window stays; *Previous* / *Next* go
+*Write* replaces the word, saves the page like *Save* (`review/unit_edits.json`) and corrects the later same words (section 6), and the window stays; *Previous* / *Next* go
 through the visible marks in reading order; *Close* writes nothing. Since 0.63 *Mark as correct* accepts a flagged word as it is
 (`review/ocr_decisions.json`) and goes on like *Next* (since 0.64), and *Next* after the last mark goes on to the first open flag of the next page that has one.
 Enter = Write, Cmd/Ctrl+Enter = Mark as correct, Up / Down = Previous / Next, Esc = Close.
@@ -359,6 +366,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui_dialogs.py` | no | new project, environment window, command dialog |
 | `gui_word.py` | no | the word window: correct the marked words of a page one after another |
 | `gui_correction.py` | no | the OCR correction window: page image with marks (editor in stage C); `compose_marks` needs only PIL |
+| `forward.py` | yes | forward autocorrect: the later flags with the same OCR word get a human's correction |
 | `unit_edits.py` | no | the edit store: hash-tied edits, `apply_edits`, `validate_review` (also used by `ocrfix.py run --edits`) |
 | `gui_run.py` | no | `ProcessWindow` (Start/Stop, live log); `RunWindow`: Run pipeline, mode `ocrfix`: Re-run OCR correction (stage 5 only); `TranslateWindow`: Run translation; `RenderRunWindow`: Render book |
 | `render_session.py` | yes | the render preview: load, lay out, draw a page at any scale, block under a point, adjustments, book settings |
