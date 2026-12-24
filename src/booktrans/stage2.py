@@ -79,17 +79,24 @@ def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0, psm=6)
     d['text']=[typeface.clean(t,lang) for t in d['text']]
     if scale!=1:
         for k in ('left','top','width','height'): d[k]=[int(round(v/scale)) for v in d[k]]
-    groups={}
+    groups={}; doubtful={}
     for i,t in enumerate(d['text']):
         t=t.strip()
         try: conf=float(d['conf'][i])
         except: conf=-1
-        if not t or conf<5: continue
+        if not t: continue
+        if len(t)<=2 and t.isalnum() and d['height'][i]<3: continue     # the edge of a picture read as a letter
+        if conf<5:
+            # a word with a raised note number (``Urkunden.\u2076``) gets almost no confidence though it is read well
+            if len(re.findall(r'[^\W\d_]',t))>=4: doubtful.setdefault((d['block_num'][i],d['par_num'][i],d['line_num'][i]),[]).append(i)
+            continue
         # Stray dashes/bars/dots that Tesseract invents in blank gaps (typically
         # between side-by-side captions) bridge the gaps and merge the captions.
         if not re.search(r'[A-Za-zÄÖÜäöüß0-9]',t) and conf<50: continue
         key=(d['block_num'][i],d['par_num'][i],d['line_num'][i])
         groups.setdefault(key,[]).append(i)
+    for key,ids in doubtful.items():
+        if key in groups: groups[key]=with_doubtful_words(groups[key],ids,d)
     out=[]; ox,oy=offset
     segments=[]
     for ids in groups.values():
@@ -111,6 +118,18 @@ def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0, psm=6)
                                       int(round(d['left'][i]+d['width'][i]+ox)),int(round(d['top'][i]+d['height'][i]+oy))],
                               'conf':round(float(d['conf'][i]),1)} for i in ids]})
     return sorted(out,key=lambda x:(x['bbox'][1],x['bbox'][0]))
+
+
+def with_doubtful_words(good, doubtful, d):
+    """The words of a line plus those Tesseract gave (almost) no confidence, when the rest of the line is well read and
+    the word is as tall as the others.  Dropped, such a word - mostly the last of a sentence, with its note number -
+    left a hole in the text and cut the paragraph in two there."""
+    if len(good)<3 or np.median([float(d['conf'][i]) for i in good])<70: return good
+    h=float(np.median([d['height'][i] for i in good]))
+    boxes=[(d['left'][i],d['left'][i]+d['width'][i]) for i in good]
+    keep=[i for i in doubtful if .6*h<=d['height'][i]<=1.6*h and
+          all(min(d['left'][i]+d['width'][i],b)-max(d['left'][i],a)<=.2*d['width'][i] for a,b in boxes)]
+    return good+keep
 
 
 # Caption lines are smaller than body text, but an accent (Ä, Ü) in a small-caps
@@ -153,7 +172,9 @@ def absorb_caption_continuations(lines, body):
                 if cp['type']!='caption_line': continue
                 a,b,c,d=cp['bbox']
                 ov=max(0,min(x2,c)-max(x1,a))/max(1,min(x2-x1,c-a))
-                if 0<=y1-d<=max(6,0.9*(d-b)) and ov>=.5:
+                same_row=ln['uppercase_ratio']>.6 and cp['uppercase_ratio']>.6 and abs(y1+y2-b-d)<=.6*(d-b) and \
+                    .75<=ln['glyph_height']/max(1,cp['glyph_height'])<=1.33      # ``101 CARLSRUHE ...      GRUNDRISS``
+                if same_row or 0<=y1-d<=max(6,0.9*(d-b)) and ov>=.5:
                     ln['type']='caption_line'; ln['classification_reason']='continuation of the caption line above'; ln['classification_confidence']=.7
                     changed=True; break
     return lines
@@ -209,6 +230,85 @@ def body_above_notes(lines, body, page=None):
     return body
 
 
+def check_heights(lines, images):
+    """Lines beside a picture whose letters were measured too tall, or whose box reaches into the picture or over the
+    next line, get their true height and box (``captions.credible_height``, ``captions.tighten``)."""
+    out=[]
+    for ln in lines:
+        if any(is_near(ln['bbox'],im['bbox'],26) for im in images):
+            h=captions.credible_height(ln)
+            new=captions.tighten(ln,h if h!=ln['glyph_height'] else None) if ln.get('uppercase_ratio',0)>.6 else ln
+            if new is not ln and new['glyph_height']!=ln['glyph_height']: new['glyph_height_measured']=ln['glyph_height']
+            ln=new
+        out.append(ln)
+    return out
+
+
+def join_split_rows(lines, page):
+    """Pieces of one printed text line that OCR read as two lines -> one line, when the gap between them holds ink: a word
+    it could not read.  Blank paper between them is the space between two columns.  (Captions: ``join_caption_rows``.)"""
+    kinds=('body_line','footnote_or_footer'); out=[l for l in lines if l['type'] not in kinds]
+    for kind in kinds:
+        done=[]
+        for ln in sorted((l for l in lines if l['type']==kind),key=lambda z:z['bbox'][0]):
+            for k,a in enumerate(done):
+                h=max(a['glyph_height'],ln['glyph_height'])
+                dy=abs((a['bbox'][1]+a['bbox'][3])-(ln['bbox'][1]+ln['bbox'][3]))/2
+                if ln['bbox'][0]<a['bbox'][2]-2 or dy>.4*h or min(a['glyph_height'],ln['glyph_height'])<.7*h: continue
+                if captions.gap_has_ink(page,a,ln): done[k]=join_lines(a,ln); break
+            else: done.append(ln)
+        out+=done
+    return sorted(out,key=lambda z:(z['bbox'][1],z['bbox'][0]))
+
+
+def join_lines(a, b):
+    m=dict(a); n,k=a['word_count'],b['word_count']
+    m['bbox']=[min(a['bbox'][0],b['bbox'][0]),min(a['bbox'][1],b['bbox'][1]),max(a['bbox'][2],b['bbox'][2]),max(a['bbox'][3],b['bbox'][3])]
+    m['text']=a['text']+' '+b['text']; m['words']=(a.get('words') or [])+(b.get('words') or [])
+    m['word_count']=n+k; m['confidence']=round((a['confidence']*n+b['confidence']*k)/max(1,n+k),1)
+    m['glyph_height']=max((a,b),key=lambda l:l['word_count'])['glyph_height']
+    m['joined_from']=[a['text'],b['text']]
+    return m
+
+
+def fill_holes(lines, read, page):
+    """Words OCR lost inside a text line, or at its end, are read again on their own (``read``: bbox -> words) and put
+    in their place.  A hole is a gap wider than 2.2 glyph heights - justified spaces stay below 1.5 - with ink in it; the
+    words keep the confidence of that reading, so a doubtful one is marked in the correction window."""
+    body=[l for l in lines if l['type']=='body_line' and l['word_count']>=3]
+    for ln in body:
+        h=ln['glyph_height']; x1,y1,x2,y2=ln['bbox']; ws=ln.get('words') or []
+        if not h or not ws: continue
+        holes=[(a['bbox'][2],b['bbox'][0]) for a,b in zip(ws,ws[1:])]
+        col=[l['bbox'][2] for l in body if abs(l['bbox'][0]-x1)<=1.5*h]
+        edge=int(np.median([r for r in col if r>=np.percentile(col,60)]))
+        beside=any(l is not ln and l['bbox'][0]>=x2-2 and min(y2,l['bbox'][3])>max(y1,l['bbox'][1]) for l in lines)
+        if not beside: holes.append((x2,edge+1))
+        new=[]
+        for a,b in holes:
+            side=lambda x: {'bbox':[x,y1,x,y2],'glyph_height':h}
+            if b-a>2.2*h and captions.gap_has_ink(page,side(a),side(b),.08): new+=read([a+2,y1,b-2,y2])
+        if not new: continue
+        words=sorted(ws+new,key=lambda w:w['bbox'][0])
+        log.info('stage2','  lost word(s) read again: %r in %r' % (' '.join(w['text'] for w in new),ln['text'][:60]))
+        ln.update(text=' '.join(w['text'] for w in words),words=words,word_count=len(words),
+                  bbox=[x1,y1,max(x2,words[-1]['bbox'][2]),y2],recovered=[w['text'] for w in new])
+    return lines
+
+
+def text_lines_among_captions(lines, body):
+    """A "caption" line with text lines right above and below it, starting at the same left edge, is a line of that text
+    (beside a picture, measured a little small): it goes back to the paragraph around it."""
+    text=[l for l in lines if l['type']=='body_line']
+    for ln in lines:
+        if ln['type']!='caption_line' or ln.get('uppercase_ratio',0)>.6 or ln['glyph_height']<.75*body: continue
+        x1,y1,_,y2=ln['bbox']
+        col=[l for l in text if abs(l['bbox'][0]-x1)<=body]
+        if any(0<=y1-l['bbox'][3]<1.2*body for l in col) and any(0<=l['bbox'][1]-y2<1.2*body for l in col):
+            ln.update({'type':'body_line','classification_reason':'inside a paragraph beside an illustration','classification_confidence':.7})
+    return lines
+
+
 def classify_lines(lines, images, page_h, page=None):
     if not lines:return [],0
     # Body size from running text only: captions are small and, on a drawing
@@ -230,6 +330,7 @@ def classify_lines(lines, images, page_h, page=None):
         ln.update({'type':typ,'classification_reason':reason,'classification_confidence':conf,
                    'relative_size':round(h/max(body,1),2),'style':'unknown'})
     absorb_caption_continuations(lines,body)
+    text_lines_among_captions(lines,body)
     mark_foot_notes(lines,body,page_h)
     return lines,body
 
@@ -427,7 +528,7 @@ def build_regions(lines, body):
     """
     regs=[]
     caps=[l for l in lines if l['type']=='caption_line']
-    for g in group_stacked_lines(caps): regs.append(make_region(g,0,'caption_line'))
+    for g in captions.merge_overlapping(group_stacked_lines(caps)): regs.append(make_region(g,0,'caption_line'))
     bodyl=[l for l in lines if l['type']=='body_line']
     for col in body_columns(bodyl):
         cur=[]
@@ -498,7 +599,11 @@ def main():
             all_lines=dedupe_lines(all_lines)
             if n_raw!=len(all_lines): log.info('stage2','  removed %d duplicate lines' % (n_raw-len(all_lines)))
             all_lines.sort(key=lambda z:(z['bbox'][1],z['bbox'][0]))
+            all_lines=check_heights(all_lines,image_boxes)
             lines,body=classify_lines(all_lines,image_boxes,page.shape[0],page)
+            n0=len(lines); lines=join_split_rows(lines,page)
+            if n0!=len(lines): log.info('stage2','  joined %d text line(s) read in two pieces' % (n0-len(lines)))
+            fill_holes(lines,lambda b: captions.read_gap(ocr_page,b,a.lang,hires=ocr_full,f=f),ocr_page)
             figs=[im['bbox'] for im in image_boxes]
             n0=len(lines); lines=captions.drop_junk_in_figures(lines,figs)
             if n0!=len(lines): log.info('stage2','  dropped %d low-confidence line(s) inside figures' % (n0-len(lines)))

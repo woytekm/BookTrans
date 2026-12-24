@@ -1,4 +1,4 @@
-from stage4 import join_pair, dehyphenate, continues, link_pages, build_units
+from stage4 import join_pair, dehyphenate, continues, ends_sentence, link_pages, build_units
 
 
 def test_join_rules():
@@ -78,11 +78,68 @@ def test_a_paragraph_split_on_a_page_is_joined_by_its_full_last_line():
     assert units[0]['text'].startswith('wechseln') and units[0]['text'].endswith('fehlen.') and len(units) == 3
 
 
-def test_across_pages_a_capital_letter_still_stops_the_link():
-    p1 = {'page': 1, 'input_index': 1, 'regions': [_reg('a', ['an den inneren Gewändesäulen'])]}
-    p2 = {'page': 2, 'input_index': 1, 'regions': [_reg('b', ['Eine eigenartige Portalanlage besitzt die Kirche.'])]}
-    link_pages([p1, p2])
-    assert not p1['regions'][0].get('continues_to')                      # pages may be missing between them
+def _spread(a, b, scans=(None, None)):
+    pages = [{'page': k + 1, 'input_index': k + 1, 'scan': sc, 'regions': r} for k, (r, sc) in enumerate(zip((a, b), scans))]
+    link_pages(pages)
+    return a[0].get('continues_to')
+
+
+def test_across_pages_a_full_last_line_goes_on_before_a_capital():
+    a = lambda **k: [_reg('a', ['Gefeiert wurde das Fest der beiden', 'Lieblingsheiligen auf den'], **k)]
+    b = lambda t='Flügeln in Lazisk, Kreis Rybnik, und in Ober-', **k: [_reg('b', [t, 'schlesien an vielen Orten.'], **k)]
+    assert _spread(a(), b()) == 'b'
+    assert _spread([_reg('a', ['Gefeiert wurde das Fest der beiden', ('Lieblingsheiligen auf den', 200, 500)])], b()) is None
+    assert _spread(a(), b(gh=11)) is None                                   # another type size
+    assert _spread(a(), b('BEUTHEN. Wiederholte Beratungen über den')) is None  # an entry of a list
+    head = _reg('h', [('VORWORT', 400, 600)], typ='heading')
+    body = b()
+    for ln in body[0]['lines']:
+        ln['bbox'][1] += 60; ln['bbox'][3] += 60
+    body[0]['bbox'][1] += 60; body[0]['bbox'][3] += 60
+    assert _spread(a(), [head] + body) is None                              # a new chapter
+    assert _spread([_reg('a', ['Damit ist die Reihe der Bilder', 'nun ganz zu Ende geführt.*'])], b()) is None
+
+
+def test_a_note_right_under_the_last_line_stops_the_link():
+    a = _reg('a', ['Textband zum großen Bilderwerk,'])
+    note = _reg('n', [('Spalte 355.', 200, 270)], typ='footnote_or_footer', gh=12)
+    for r in (note, note['lines'][0]):
+        r['bbox'] = [200, 119, 270, 131]
+    assert _spread([a, note], [_reg('b', ['Eine Reihe von Rittergrabsteinen zeigt'])]) is None
+
+
+def test_missing_scans_keep_the_strict_rule():
+    a = lambda: [_reg('a', ['wechseln an den inneren Gewändesäulen'])]
+    b = lambda t: [_reg('b', [t])]
+    cap, low = 'Eine eigenartige Portalanlage besitzt die Kirche.', 'mit reichem Schmuck, der die Kirche auszeichnet.'
+    assert _spread(a(), b(cap), ('0011', '0012')) == 'b'
+    assert _spread(a(), b(cap), ('0011', '0015')) is None                   # pages are missing between them
+    assert _spread(a(), b(low), ('0011', '0015')) == 'b'
+
+
+def test_a_note_mark_after_the_full_stop_ends_the_sentence():
+    for t in ('und Urkunden.*', 'Land führte.‘', 'Abb. 26.”', 'Meister.⁶', 'nirgends an!12', 'zu Ende.'):
+        assert ends_sentence(t), t
+    for t in ('Heiligen auf den', 'Kreis Beuthen,', 'im Jahre 1526', "die Meister'"[:-1]):
+        assert not ends_sentence(t), t
+
+
+def test_a_paragraph_goes_on_beside_a_picture():
+    a = _reg('a', ['zentrierten Innenraum dem Eindruck eines', 'im Presbyterium, welche die'])
+    b = _reg('b', ['Verbindung mit der neuen', 'Kirche herstellt.'], x1=520)
+    b['bbox'][1] += 60
+    link_pages([{'page': 1, 'input_index': 1, 'regions': [a, b]}])
+    assert a.get('continues_to') == 'b'
+
+
+def test_a_long_caption_on_a_page_of_pictures_is_a_caption():
+    text = _reg('t', ['Der Text des Buches ist größer', 'gesetzt als die Bildunterschriften.'])
+    cap = _reg('c', ['114 ALT-WETTE, SCHEMA DER DARSTELLUNG: Es ist', 'von links nach rechts zu lesen.'], gh=9)
+    small = _reg('s', ['114 Bilder zeigt das Buch in dieser Größe.'], gh=9)
+    pages = [{'page': 1, 'input_index': 1, 'regions': [text, dict(text, object_id='t2'), dict(text, object_id='t3')]},
+             {'page': 2, 'input_index': 1, 'regions': [{'type': 'illustration', 'bbox': [200, 0, 800, 90]}, cap, small]}]
+    link_pages(pages)
+    assert cap['type'] == 'caption' and small['type'] == 'paragraph'
 
 
 def test_a_body_size_caption_is_a_body_paragraph_for_linking():

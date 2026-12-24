@@ -24,10 +24,11 @@ foot of a page (orphan), nor its last line alone at the head of the next (widow)
 Headings, captions, bylines and footnotes are set in their original block ("fixed frames").
 """
 import math
+import re
 
 import numpy as np
 
-from typeset import typeset, line_words, text_of, upper_keep_tags
+from typeset import typeset, line_words, note_digits, text_of, upper_keep_tags
 
 SCHEMA = 'booktrans.layout/1'
 M = 8                            # text is measured at M x the working size (sub-pixel precision)
@@ -58,6 +59,10 @@ COST_CARRY = 12                  # a line carried to the next page beyond what t
 COST_BREAK = 40                  # an orphan or widow that had to be avoided (leaves a slot empty)
 COST_OVERFLOW = 500              # a line beyond the last page
 ENTRY_JUMP = 1.15                # contents entries: a size this much above the next smaller one is another kind of line
+COST_HEAD_MOVE = 4               # a heading moved by a line because the text above it is longer or shorter
+COST_ABOVE_HEAD = 40             # a line of the section before set above a heading that opens its page or column
+HEAD_MOVE_MAX = 10               # the most lines a heading gives way to the text above it
+FOOT_MAX = 12                    # the most lines added under the last text of a section, down to the usual foot
 COST_CHANGE = (300, 400)         # per unit of size factor / em of letter-spacing that differs from the page before
 
 
@@ -314,6 +319,8 @@ class _Flow:
             if slots:
                 self.slots[pi] = slots
         self.order = sorted(self.slots)
+        self._sections(body_ids)
+        self._room_at_section_ends(body_ids)
         self.units = sorted(body_units, key=lambda u: rank.get(chains[u][0][1]['block_id'], (chains[u][0][0], 1e9)))
         self.start = {u: chains[u][0][0] for u in body_units}
         # lines of the paragraph that crosses out of a page in the original (0 when the page ends a paragraph)
@@ -344,6 +351,128 @@ class _Flow:
             self.cands = PAGE_FIT
         self._cache = {}
 
+    # -- sections: the text between two headings
+    def _head_blocks(self, page, bl, cols, ci):
+        """The headings of a page that part its body text: [(column, top, block)].  Not one: a picture number under a
+        picture taken for a heading, a run-in heading beside its text, a line inside a paragraph, a heading across
+        several columns with text above it."""
+        out = []
+        for h in page['blocks']:
+            if h['kind'] != 'text' or h['role'] != 'heading' or h.get('unit_id') not in self.chains:
+                continue
+            x1, y1, x2, y2 = h['bbox']
+            if re.match(r'\s*\d', h.get('text') or '') and _caption_figure(page, h):
+                continue
+            if any(_overlap(y1, y2, b['bbox'][1], b['bbox'][3]) > 0.3 * (y2 - y1) and
+                   (b['bbox'][1] < y1 and b['bbox'][3] > y2 or _overlap(x1, x2, b['bbox'][0], b['bbox'][2]) <= 0) for b in bl):
+                continue
+            over = [c for c, (L, R) in enumerate(cols) if _overlap(x1, x2, L, R) > 0]
+            if cols and not over or len(over) > 1 and any(b['bbox'][1] < y1 for b in bl):
+                continue
+            out.append((over[0] if over else 0, y1, h))
+        return out
+
+    def _sections(self, body_ids):
+        """Number the sections of the text (``slot['sec']``, ``self.sec[unit]``): text never runs past a heading into the
+        next section, nor starts above its own.  ``self.gates[(page index, section)]``: the headings before the first
+        line of a section on a page, and whether they can move."""
+        seq, bounds = {}, []                                # block -> section; a paragraph that crosses a heading
+        n, self.gates, heads = 0, {}, {}
+        for pi, page in enumerate(self.doc['pages']):
+            bl = [b for b in page['blocks'] if b['block_id'] in body_ids]
+            cols, ci = columns_of(bl, page['layout'].get('columns') or []) if bl else ([], {})
+            hs = self._head_blocks(page, bl, cols, ci)
+            marks = [(ci[b['block_id']], b['bbox'][1], 1, b) for b in bl] + [(c, y, 0, h) for c, y, h in hs]
+            for _, _, body, b in sorted(marks, key=lambda m: m[:3]):
+                if body:
+                    seq[b['block_id']] = n
+                else:
+                    n += 1
+                    heads[n] = (pi, b)
+        for u, fr in self.chains.items():
+            ss = [seq[b['block_id']] for _, b in fr if b['block_id'] in seq]
+            if ss and max(ss) > min(ss):
+                bounds.append((min(ss), max(ss)))
+        real = [0] * (n + 1)                                # a heading inside a paragraph's run is no barrier
+        for k in range(1, n + 1):
+            real[k] = real[k - 1] + (not any(a < k <= b for a, b in bounds))
+        self.sec = {u: real[seq[fr[0][1]['block_id']]] for u, fr in self.chains.items() if fr[0][1]['block_id'] in seq}
+        for pi, slots in self.slots.items():
+            for k, s_ in enumerate(slots):
+                s_['sec'] = real[seq[s_['block']]]
+            for k, s_ in enumerate(slots):
+                if k and slots[k - 1]['sec'] == s_['sec']:
+                    continue
+                before = slots[k - 1]['sec'] if k else -1     # one or more headings, one under the other
+                hs = [h for j, (q, h) in heads.items() if q == pi and before < real[j] <= s_['sec'] and real[j] > real[j - 1]]
+                if not hs:
+                    continue
+                same = k > 0 and slots[k - 1]['col'] == s_['col']
+                top = slots[k - 1]['top'] + slots[k - 1]['pitch'] if same else min(h['bbox'][1] for h in hs)
+                ids = {h['block_id'] for h in hs}
+                between = [o for o in self.doc['pages'][pi]['blocks'] if o['block_id'] not in ids
+                           and o['block_id'] not in body_ids and _overlap(o['bbox'][0], o['bbox'][2], s_['x1'], s_['x2']) > 0
+                           and _overlap(o['bbox'][1], o['bbox'][3], top - 2, s_['top']) > 0]
+                self.gates[(pi, s_['sec'])] = {'ids': sorted(ids), 'top': top, 'same_col': same,
+                                               'free': not between and all(h['unit_id'] in self.tr for h in hs)}
+
+    def _room_at_section_ends(self, body_ids):
+        """Where a heading opens the next page of text, the section before it must end on its own page: when that page
+        ends short, the free lines down to the usual foot of the book's pages are offered to it (``extra`` slots, not
+        counted as blank)."""
+        ends = [self.slots[pi][-1]['top'] for pi in self.order]
+        if len(ends) < 3:
+            return
+        foot = float(np.percentile(ends, 80))
+        for pi, nxt in zip(self.order, self.order[1:]):
+            slots, page = self.slots[pi], self.doc['pages'][pi]
+            last = slots[-1]
+            if (nxt, self.slots[nxt][0]['sec']) not in self.gates or last['sec'] == self.slots[nxt][0]['sec']:
+                continue
+            below = [o['bbox'][1] for o in page['blocks'] if o['block_id'] not in body_ids and o['bbox'][3] > last['top'] + last['pitch']
+                     and _overlap(o['bbox'][0], o['bbox'][2], last['x1'], last['x2']) > 0]
+            limit = min([foot + 1] + [y - 1.5 * last['pitch'] for y in below])
+            for k in range(1, FOOT_MAX + 1):
+                top = last['top'] + k * last['pitch']
+                if top > limit:
+                    break
+                slots.append(dict(last, top=top, extra=True))
+
+    def _pull_up(self, pi, work, i, h):
+        """The text above a heading ended ``h - i`` lines early: the heading and what follows move up by as much.
+        -> (new slots, {heading: dy}) or None when something stands in the way."""
+        gate = self.gates.get((pi, work[h]['sec']))
+        if not gate or not gate['free'] or not gate['same_col']:
+            return None
+        run = work[i:h + 1]
+        first, p = work[h], work[h]['pitch']
+        if any(s_['col'] != first['col'] or abs(s_['x1'] - first['x1']) > 2 or abs(s_['x2'] - first['x2']) > 2 for s_ in run) \
+                or any(abs(b['top'] - a['top'] - p) > 0.2 * p for a, b in zip(run[:-1], run[1:-1])):
+            return None
+        k = h - i
+        new = [dict(first, top=first['top'] - (k - j) * p) for j in range(k)]
+        return work[:i] + new + work[h:], {b: -k * p for b in gate['ids']}
+
+    def _push_down(self, pi, work, h, k):
+        """The text above a heading needs ``k`` lines more: the heading and what follows give way.  -> (new slots,
+        {heading: dy}) or None.  At least two lines of text stay under the heading."""
+        gate = self.gates.get((pi, work[h]['sec']))
+        if not gate or not gate['free'] or k > HEAD_MOVE_MAX:
+            return None
+        first, p = work[h], work[h]['pitch']
+        d = k if gate['same_col'] else k + 1                # above a heading at the top: an empty line before it
+        run = [s_ for s_ in work[h:] if s_['sec'] == first['sec']]
+        if len(run) - d < 2:
+            return None
+        run = run[:d + 1]
+        if any(s_['col'] != first['col'] or abs(s_['x1'] - first['x1']) > 2 or abs(s_['x2'] - first['x2']) > 2 for s_ in run) \
+                or any(abs(b['top'] - a['top'] - p) > 0.2 * p for a, b in zip(run, run[1:])):
+            return None
+        top = work[h - 1]['top'] + p if gate['same_col'] else gate['top']
+        sec = work[h - 1]['sec'] if h else first['sec'] - 1
+        new = [dict(first, top=top + j * p, sec=sec) for j in range(k)]
+        return work[:h] + new + work[h + d:], {b: run[d]['top'] - first['top'] for b in gate['ids']}
+
     @property
     def fit_up(self):
         return FIT_UP if self.settings['tracking'] is None else 1.15
@@ -367,19 +496,45 @@ class _Flow:
         size = self.size0 * f
         track = max(0.0, self.track_em + dtrack) * size
         slots = self.slots[pi]; n = len(slots)
+        moves, extra_cost, gap = {}, 0.0, 0                 # headings moved on this page; lines left empty above one
         k_next = self.order.index(pi) + 1
         after = self.slots[self.order[k_next]] if k_next < len(self.order) else slots[-1:]
-        widths_all = tuple(round(s['x2'] - s['x1'], 2) for s in slots + after)
         items = ([carry] if carry else []) + [{'unit': u, 'text': self.tr[u]['pl'].strip(), 'fresh': True}
                                              for u in pending if self.start[u] <= pi]
         i, placed, new_carry, started, breaks, relaxed, orphan = 0, [], None, [], 0, False, None
         pitch = slots[0]['pitch'] if slots else 0.0
         for it in items:
             ind = self.indent if it['fresh'] else 0.0
-            lines, rel = self._typeset(it['text'], size, track, widths_all[i:], ind)
+            sec = self.sec[it['unit']]
+            h = next((k for k in range(i, n) if slots[k]['sec'] >= sec), None)
+            if h is not None and h > i:                     # the section before ended early
+                moved = self._pull_up(pi, slots, i, h)
+                if moved:
+                    slots, dy = moved
+                    extra_cost += COST_HEAD_MOVE * (h - i)
+                    for b, v in dy.items():
+                        moves[b] = moves.get(b, 0.0) + v
+                else:
+                    gap += h - i
+                    i = h
+            widths = tuple(round(s['x2'] - s['x1'], 2) for s in slots[i:] + after)
+            lines, rel = self._typeset(it['text'], size, track, widths, ind)
             relaxed |= rel
-            room = n - i
             need = [line_need(l, size, pitch) for l in lines]
+            end = next((k for k in range(i, n) if slots[k]['sec'] > sec), None)
+            if end is not None and sum(need) > end - i:     # it would run past the next heading
+                k = sum(need) - (end - i)
+                same_col = self.gates.get((pi, slots[end]['sec']), {}).get('same_col')
+                moved = self._push_down(pi, slots, end, k)
+                if moved:
+                    slots, dy = moved
+                    n = len(slots)
+                    extra_cost += (COST_HEAD_MOVE if same_col else COST_ABOVE_HEAD) * k
+                    for b, v in dy.items():
+                        moves[b] = moves.get(b, 0.0) + v
+                else:
+                    extra_cost += COST_OVERFLOW * k
+            room = n - i
             if sum(need) <= room:
                 placed.append((it, lines, i)); i += sum(need)
                 if it['fresh']:
@@ -400,7 +555,7 @@ class _Flow:
                              'lines': len(lines) - cut}
             break
         delayed = sum(1 for it in items if it['fresh'] and it['unit'] not in started and it['unit'] != orphan)
-        blank = (n - i) if new_carry is None else 0
+        blank = (max(0, sum(not s_.get('extra') for s_ in slots) - i) if new_carry is None else 0) + gap
         carried = new_carry['lines'] if new_carry else 0
         last_page = k_next >= len(self.order)
         # a page marked as the end of a section: nothing may be carried to the next text page (the Winterführer's table
@@ -408,11 +563,11 @@ class _Flow:
         if not last_page and self.closes_section(pi):
             last_page = True
         change = (COST_CHANGE[0] * abs(f - prev[0]) + COST_CHANGE[1] * abs(dtrack - prev[1])) if prev else 0.0
-        cost = (vis + change + COST_DELAY * delayed + COST_BLANK * blank + COST_BREAK * breaks
+        cost = (vis + change + extra_cost + COST_DELAY * delayed + COST_BLANK * blank + COST_BREAK * breaks
                 + COST_CARRY * max(0, carried - self.orig_carry.get(pi, 0))
                 + (COST_OVERFLOW * carried if last_page else 0))
         stats = {'size': size, 'track': track, 'size_factor': f, 'track_delta_em': dtrack, 'used': i, 'slots': n,
-                 'blank': blank, 'delayed': delayed, 'breaks': breaks, 'relaxed': relaxed, 'cost': cost}
+                 'blank': blank, 'delayed': delayed, 'breaks': breaks, 'relaxed': relaxed, 'cost': cost, 'grid': slots, 'moves': moves}
         return cost, placed, new_carry, started, stats
 
     def page_adjustment(self, pi):
@@ -479,7 +634,10 @@ class _Flow:
             best = self.choose(pi, carry, pending, lookahead=True, prev=prev)[1]
             cost, placed, carry, started, st = best
             prev = (st['size_factor'], st['track_delta_em'])
-            slots = self.slots[pi]
+            slots = st['grid']
+            for ln in plan_pages[pi]['lines']:              # headings that gave way to the text above them
+                if ln['block'] in st['moves']:
+                    ln['baseline'] = round(ln['baseline'] + st['moves'][ln['block']], 2)
             for it, lines, i0 in placed:
                 u = it['unit']
                 j = i0
@@ -1107,6 +1265,8 @@ def make_plan(doc, trans, fonts, settings=None):
     """The layout plan of the whole book (see the module docstring)."""
     st = dict(DEFAULTS); st.update({k: v for k, v in (settings or {}).items() if k in DEFAULTS})
     tr = _forced_breaks_only_by_hand(trans['units'])
+    tr = {u: dict(v, pl=note_digits(v['pl'], fonts)) if isinstance(v, dict) and isinstance(v.get('pl'), str) else v
+          for u, v in tr.items()}
     ratios = {s: fonts.ratios(s) for s in ('regular', 'bold', 'italic')}
     report = {'units': [], 'pages': [], 'warnings': []}
     plan = {'schema': SCHEMA, 'settings': st, 'fonts': dict(fonts.paths), 'ratios': ratios,

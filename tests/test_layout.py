@@ -680,3 +680,98 @@ def test_a_heading_line_in_body_text_takes_the_slots_it_needs(tmp_path):
     used = plan['pages'][0]['body']['used']
     assert used == len(lines) + (round((h['baseline'] - prev['baseline']) / PITCH) - 1)
     assert not [c for c in plan['report']['checks'] if c['kind'] == 'collision']
+
+
+# ---------------------------------------------------------------- headings part the text
+def _head(bid, unit, text, top, x1=200, x2=400):
+    return {'block_id': bid, 'kind': 'text', 'role': 'heading', 'unit_id': unit, 'line_count': 1, 'text': text,
+            'bbox': [x1, top, x2, top + GH], 'lines': [{'bbox': [x1, top, x2, top + GH], 'text': text, 'glyph_height_px': GH}],
+            'typography': {'glyph_height_px': GH, 'line_pitch_px': None, 'alignment': 'center', 'uppercase_ratio': 1.0}}
+
+
+def _sides(plan, pi, head, above, below):
+    """The lines of ``above`` end over the heading's, those of ``below`` start under it; -> the heading's baseline."""
+    ln = plan['pages'][pi]['lines']
+    h = [l['baseline'] for l in ln if l['unit'] == head]
+    a = [l['baseline'] for l in ln if l['unit'] == above]
+    b = [l['baseline'] for l in ln if l['unit'] == below]
+    assert h and b and (not a or max(a) <= min(h) - 0.8 * PITCH) and min(b) >= max(h) + 0.8 * PITCH, (a, h, b)
+    return h[0]
+
+
+def _section_page(tmp_path, chars1, chars2, between=()):
+    p1 = _para('p1', 'u1', 8, 40, 560, 100)
+    p2 = _para('p2', 'u2', 12, 40, 560, 100 + 11 * PITCH)
+    head = _head('h', 'uh', 'KREIS BEUTHEN', 100 + 9 * PITCH)
+    doc = _doc(tmp_path, [[p1, head, *between, p2]])
+    trans = {'units': {'u1': {'pl': _pl(chars1)}, 'uh': {'pl': 'POWIAT BYTOM'}, 'u2': {'pl': _pl(chars2)}}}
+    return L.make_plan(doc, trans, _fonts(), {'page_fit': False})
+
+
+def test_a_heading_gives_way_to_a_longer_or_shorter_text_above_it(tmp_path):
+    same = _sides(_section_page(tmp_path, 600, 500), 0, 'uh', 'u1', 'u2')
+    longer = _section_page(tmp_path, 850, 350)
+    down = _sides(longer, 0, 'uh', 'u1', 'u2')
+    shorter = _section_page(tmp_path, 250, 500)
+    up = _sides(shorter, 0, 'uh', 'u1', 'u2')
+    assert up < same < down and abs((down - up) / PITCH - round((down - up) / PITCH)) < 0.05        # by whole lines
+    for plan, n in ((longer, 850), (shorter, 250)):
+        assert ''.join(_words_of(plan, 'u1')).replace('-', '') == _pl(n).replace(' ', '').replace('-', '')
+        assert not [c for c in plan['report']['checks'] if c['kind'] in ('collision', 'overflow')]
+
+
+def test_a_heading_beside_a_picture_stays_and_text_does_not_start_above_it(tmp_path):
+    fig = _fig('f', (420, 290, 560, 330), tmp_path)
+    plan = _section_page(tmp_path, 250, 500, between=(fig,))
+    assert abs(_sides(plan, 0, 'uh', 'u1', 'u2') - 100 - 9 * PITCH) < PITCH
+
+
+def test_a_chapter_ends_on_its_own_page(tmp_path):
+    # the chapter ends half way down page 2 and its translation is longer; the next begins with a heading on page 3
+    full = [_para('p%d' % k, 'u%d' % k, 25, 40, 560, 100) for k in (1, 3)]
+    end = _para('p2', 'u2', 8, 40, 560, 100)
+    head = _head('h', 'uh', 'VORWORT', 60)
+    doc = _doc(tmp_path, [[full[0]], [end], [head, full[1]]])
+    trans = {'units': {'u1': {'pl': _pl(1500)}, 'u2': {'pl': _pl(1000)}, 'uh': {'pl': 'PRZEDMOWA'}, 'u3': {'pl': _pl(1500)}}}
+    plan = L.make_plan(doc, trans, _fonts(), {'page_fit': False})
+    assert {l['unit'] for l in plan['pages'][2]['lines']} == {'uh', 'u3'}
+    tops = [l['baseline'] for l in plan['pages'][1]['lines'] if l['unit'] == 'u2']
+    assert len(tops) > 8 and not any(l.get('overflow') for l in plan['pages'][1]['lines'])
+    assert np.allclose(np.diff(tops), PITCH, atol=0.1)
+
+
+def test_text_over_a_full_page_goes_above_the_next_heading_not_below_it(tmp_path):
+    p1 = _para('p1', 'u1', 25, 40, 560, 100)
+    p2 = _para('p2', 'u2', 22, 40, 560, 140)
+    doc = _doc(tmp_path, [[p1], [_head('h', 'uh', 'VORWORT', 100), p2]])
+    trans = {'units': {'u1': {'pl': _pl(2100)}, 'uh': {'pl': 'PRZEDMOWA'}, 'u2': {'pl': _pl(900)}}}
+    plan = L.make_plan(doc, trans, _fonts(), {'page_fit': False})
+    assert 'u1' in {l['unit'] for l in plan['pages'][1]['lines']}
+    _sides(plan, 1, 'uh', 'u1', 'u2')
+
+
+def test_what_is_not_a_heading_between_two_sections(tmp_path):
+    # a picture number taken for a heading, and a "heading" in the middle of one paragraph, do not part the text
+    a, b = _para('a', 'u1', 6, 40, 560, 320, last_short=False), _para('b', 'u1', 6, 40, 560, 320 + 8 * PITCH)
+    fig = _fig('f', (40, 60, 560, 280), tmp_path)
+    doc = _doc(tmp_path, [[fig, _head('n', 'un', '10 ROSENBERG', 285), a, _head('h', 'uh', 'ABC', 320 + 6.5 * PITCH), b]])
+    trans = {'units': {u: {'pl': _pl(700) if u == 'u1' else 'ABC'} for u in ('u1', 'un', 'uh')}}
+    fonts = _fonts()
+    ratios = {s: fonts.ratios(s) for s in ('regular', 'bold', 'italic')}
+    chains = {'u1': [(0, a), (0, b)], 'un': [(0, doc['pages'][0]['blocks'][1])], 'uh': [(0, doc['pages'][0]['blocks'][3])]}
+    flow = L._Flow(doc, trans['units'], fonts, dict(L.DEFAULTS), chains, ['u1'], ratios, {'warnings': []})
+    assert not flow.gates and {s['sec'] for s in flow.slots[0]} == {flow.sec['u1']}
+
+
+def test_note_numbers_the_font_lacks_are_set_as_small_digits(tmp_path):
+    from typeset import SUP_DIGITS, note_digits
+    fonts = _fonts()                                     # Crimson Text has ¹ to ⁴, not ⁵ to ⁹
+    assert set(fonts.lacks(SUP_DIGITS)) == set('⁵⁶⁷⁸⁹') and not fonts.lacks('abc¹')
+    assert note_digits('nagrobek.¹⁶ Dalej <sup>7</sup>, <sup>⁸</sup>', fonts) == \
+        'nagrobek.<sup>16</sup> Dalej <sup>7</sup>, <sup>8</sup>'
+    p1 = _para('p1', 'u1', 6, 40, 560, 100)
+    plan = L.make_plan(_doc(tmp_path, [[p1]]), {'units': {'u1': {'pl': 'Grób Dluhomila.⁵ ' + _pl(200)}}}, fonts)
+    words = [w[0] for ln in plan["pages"][0]["lines"] for w in ln["words"]]
+    assert "5" in words[1] + words[2] and not any(c in SUP_DIGITS for w in words for c in w)
+    grenze = Fonts(face='fraktur')                       # has them all: left as they are
+    assert note_digits('nagrobek.¹⁶', grenze) == 'nagrobek.¹⁶'

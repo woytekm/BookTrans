@@ -160,6 +160,7 @@ class Fonts:
                       'f2': str(f2) if f2 else reg}           # "font B" (<f2>): another typeface, e.g. for quotations
         self._cache = {}
         self._ratios = {}
+        self._lacks = {}
         self.heading_scale = dict(HEADING_SCALE)
 
     @property
@@ -189,6 +190,15 @@ class Fonts:
         if new != self.heading_scale:
             self.heading_scale = {k: float(v) for k, v in new.items()}
             self._cache.clear()
+
+    def lacks(self, chars, style='regular'):
+        """The characters of ``chars`` the font of ``style`` has no glyph for (it draws them all as the same box)."""
+        key = (style, chars)
+        if key not in self._lacks:
+            f = self.get(style, 40)
+            box = bytes(f.getmask('\uffff'))
+            self._lacks[key] = ''.join(c for c in chars if bytes(f.getmask(c)) == box)
+        return self._lacks[key]
 
     def ratios(self, style='regular'):
         if style in self._ratios:
@@ -293,6 +303,28 @@ SUP_RAISE = 0.36                 # how far <sup> sits above the baseline, in the
 
 def has_tags(text):
     return TAG.search(text) is not None
+
+
+SUP_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹'
+_SUP_RUN = re.compile('[%s]+' % SUP_DIGITS)
+_SUP_PLAIN = str.maketrans(SUP_DIGITS, '0123456789')
+
+
+def note_digits(text, fonts):
+    """Raised digits (``⁵``) as ``<sup>5</sup>`` when a font of the book lacks one of them - Crimson Text has ¹²³⁴ but not
+    ⁵ to ⁹, which came out as empty boxes.  All of them are then set alike, from the ordinary digits."""
+    if not _SUP_RUN.search(text) or not any(fonts.lacks(SUP_DIGITS, st) for st in ('regular', 'bold', 'italic')):
+        return text
+    out, inside = '', False
+    for seg in re.split(r'(</?sup>)', text):
+        if seg in ('<sup>', '</sup>'):
+            inside = seg == '<sup>'
+            out += seg
+        elif inside:
+            out += seg.translate(_SUP_PLAIN)
+        else:
+            out += _SUP_RUN.sub(lambda m: '<sup>%s</sup>' % m.group(0).translate(_SUP_PLAIN), seg)
+    return out
 
 
 def strip_tags(text):
