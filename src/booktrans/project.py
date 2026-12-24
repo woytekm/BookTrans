@@ -30,10 +30,11 @@ SCHEMA = '1.2'           # 1.1: "translation" settings; 1.2: "render" settings (
 KIND = 'booktrans-project'
 FILE = 'project.json'
 LAYOUTS = ('spread', 'page', 'crop')
+OCR_LANGS = ('auto', 'deu', 'deu_latf')      # offered by the GUI; any Tesseract language can be typed
 OCRFIX_MODES = ('strict', 'aggressive', 'off')
 TIFF_SUFFIXES = ('.tif', '.tiff')
 DEFAULT_PARAMS = {
-    'lang': 'deu',          # Tesseract language(s), e.g. deu or deu+eng
+    'lang': 'auto',         # auto: deu, or deu_latf for a book in Fraktur (typeface.py) | Tesseract language(s), e.g. deu+eng
     'layout': 'spread',     # spread | page | crop  (booktrans.py --layout)
     'scale': 'auto',        # auto | positive number (booktrans.py --scale)
     'ocr_scale': 2.0,       # booktrans.py --ocr-scale
@@ -56,12 +57,14 @@ DEFAULT_TRANSLATION = {
 
 BACKGROUNDS = ('paper', 'scan')
 RESOLUTIONS = ('auto', 'work')
+FONT_SETS = ('auto', 'antiqua', 'fraktur')
 PAGE_POSITIONS = ('original', 'centered')
 DEFAULT_RENDER = {
     'background': 'paper',      # paper: clean canvas | scan: the scan with the text wiped (render.py --background)
     'resolution': 'auto',       # auto: pages at output_dpi | work: analysis scale (fast previews)
     'output_dpi': 300,          # resolution of the final pages and the PDF (text is drawn at this size)
     'page_position': 'original',   # original: as scanned (print) | centered: one page size, content centred (PDF)
+    'font_set': 'auto',         # default font: auto (by the typeface of the original) | antiqua | fraktur (config/fonts.json)
     'font': '',                 # regular TTF or path@weight ('' = the default font, config/fonts.json); relative to the project
     'bold_font': '',
     'italic_font': '',
@@ -113,7 +116,9 @@ def check_params(p):
     if p.get('ocrfix') not in OCRFIX_MODES:
         raise ProjectError('OCR correction must be one of %s' % ', '.join(OCRFIX_MODES))
     if not re.fullmatch(r'[A-Za-z_]+(\+[A-Za-z_]+)*', str(p.get('lang', ''))):
-        raise ProjectError('language must look like deu or deu+eng')
+        raise ProjectError('language must be auto or look like deu or deu+eng')
+    if p['lang'] != 'auto' and 'auto' in p['lang'].split('+'):
+        raise ProjectError('language: auto cannot be combined with others')
     s = str(p.get('scale', ''))
     if s != 'auto':
         try:
@@ -186,6 +191,8 @@ def check_render(r, base=None):
         raise ProjectError('page position must be one of %s' % ', '.join(PAGE_POSITIONS))
     if r.get('resolution') not in RESOLUTIONS:
         raise ProjectError('resolution must be one of %s' % ', '.join(RESOLUTIONS))
+    if r.get('font_set', 'auto') not in FONT_SETS:
+        raise ProjectError('default font must be one of %s' % ', '.join(FONT_SETS))
     for k in ('font', 'bold_font', 'italic_font', 'f2_font'):
         v = str(r.get(k) or '').strip()
         if v and not _font_file(v, base).is_file():
@@ -286,7 +293,7 @@ class Project:
             raise ProjectError('%s is not a BookTrans project file' % f)
         if str(data.get('schema', '')).split('.')[0] != SCHEMA.split('.')[0]:
             raise ProjectError('%s has project schema %s; this version reads %s' % (f, data.get('schema'), SCHEMA))
-        params = dict(DEFAULT_PARAMS)
+        params = dict(DEFAULT_PARAMS, lang='deu')     # a file without a language is older than "auto"
         params.update(data.get('params') or {})
         data['params'] = params
         tr = dict(DEFAULT_TRANSLATION)
@@ -408,6 +415,17 @@ class Project:
             return cand
         found = sorted(self.pipeline_root.glob('*/document.json'))
         return found[0].parent if len(found) == 1 else cand
+
+    def typeface(self):
+        """The typeface of the original as the last run found it ('antiqua', 'fraktur') or None before the first run."""
+        import typeface
+        return typeface.load(self.book_dir()).get('typeface')
+
+    def ocr_lang(self):
+        """The Tesseract language for reading a part of a page again: the setting, or for ``auto`` the one of the last run."""
+        import typeface
+        lang = self.params.get('lang') or 'deu'
+        return lang if lang != typeface.AUTO else typeface.load(self.book_dir()).get('lang', 'deu')
 
     def files(self):
         b = self.book_dir()
@@ -635,7 +653,7 @@ class Project:
                '--tracking', str(r['tracking']).strip() or 'auto', '--size-scale', str(r['size_scale']),
                '--word-space', str(r['word_space']), '--ink', str(r['ink']).replace(' ', ''),
                '--heading-sizes', ','.join('%g' % x for x in heading_sizes(r)),
-               '--dpi', str(r.get('output_dpi') or 300), '--page-position', r.get('page_position') or 'original']
+               '--font-set', r.get('font_set') or 'auto', '--dpi', str(r.get('output_dpi') or 300), '--page-position', r.get('page_position') or 'original']
         for k, flag in (('font', '--font'), ('bold_font', '--bold-font'), ('italic_font', '--italic-font'),
                         ('f2_font', '--f2-font')):
             if str(r.get(k) or '').strip():

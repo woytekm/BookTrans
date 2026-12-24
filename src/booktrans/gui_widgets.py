@@ -20,9 +20,11 @@ MOD = 'Command' if MAC else 'Control'          # key modifier of the shortcuts
 MOD_LABEL = 'Cmd' if MAC else 'Ctrl'
 
 # Mark classes (pageindex.CLASSES): one colour each, used by the legend, the page list and, later, the page image.
-CLASS_COLORS = {'auto': '#1f6fd1', 'uncertain': '#d62f2f', 'watch': '#e69f00', 'human': '#2a9d4b'}
+CLASS_COLORS = {'auto': '#1f6fd1', 'uncertain': '#d62f2f', 'watch': '#e69f00', 'human': '#1f8f43',
+                'forward': '#8ee07f'}
 CLASS_LABELS = {'auto': 'corrected automatically', 'uncertain': 'uncertain: please check',
-                'watch': 'watch: probably fine', 'human': 'decided by a human'}
+                'watch': 'watch: probably fine', 'human': 'decided by a human',
+                'forward': 'forward autocorrect: please check'}
 # The whole GUI is dark.  One palette; nothing else in the GUI hard-codes a colour (a test checks that).
 BG, PANEL, FIELD, BORDER = '#1e1f22', '#2b2d30', '#26282b', '#43464b'     # window, buttons/headings, entries/lists/text, lines
 FG, MUTED, SEL_BG, SEL_FG = '#e4e6e8', '#9ea3a8', '#2f5d9a', '#ffffff'    # text, secondary text, selection
@@ -202,11 +204,11 @@ class JsonView(ttk.Frame):
 
 
 class Legend(ttk.Frame):
-    """The four mark colours with their meaning (``short``: one word each, for narrow windows)."""
+    """The mark colours with their meaning (``short``: one word each, for narrow windows)."""
 
-    SHORT = {'auto': 'auto', 'uncertain': 'uncertain', 'watch': 'watch', 'human': 'human'}
+    SHORT = {'auto': 'auto', 'uncertain': 'uncertain', 'watch': 'watch', 'human': 'human', 'forward': 'forward'}
 
-    def __init__(self, master, classes=('auto', 'uncertain', 'watch', 'human'), short=False):
+    def __init__(self, master, classes=('auto', 'uncertain', 'watch', 'human', 'forward'), short=False):
         super().__init__(master)
         for c in classes:
             tk.Label(self, text='\u25a0', fg=CLASS_COLORS[c], font=('TkDefaultFont', 14)).pack(side='left')

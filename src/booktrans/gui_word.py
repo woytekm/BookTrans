@@ -2,7 +2,7 @@
 
 Opened by a click on a mark in the OCR correction window.  From top to bottom: the word's status in its colour, the word
 in a text box, a line with the candidates (or what the OCR read), and the buttons.  *Write* puts the word into its text
-block and saves it, and the window stays; *Mark as correct* accepts a flagged word as it is and goes on like *Next*; *Previous* / *Next* go to the
+block, saves it, corrects the later same words of the book (``forward.py``), and the window stays; *Mark as correct* accepts a flagged word as it is and goes on like *Next*; *Previous* / *Next* go to the
 neighbouring marks of the page in reading order (classes switched off in the correction window are skipped), and after the
 last one *Next* goes on to the next page with a flagged word; *Close* leaves without writing.
 """
@@ -14,6 +14,8 @@ from gui_widgets import CLASS_COLORS, CLASS_LABELS, MOD, MUTED, NOTE_FG, STATUS_
 
 def candidates_text(m):
     """The message at the bottom of the window for a mark (``''`` when there is nothing to say)."""
+    if m.get('cls') == 'forward':
+        return 'The OCR read: %s\nCorrected like the same word before it.  Mark as correct confirms it.' % m['token']
     if m['kind'] == 'flag':
         cands = [str(c) for c in m.get('candidates') or [] if c and c != m['token']]
         s = 'Candidates: %s' % ', '.join(cands[:6]) if cands else ''

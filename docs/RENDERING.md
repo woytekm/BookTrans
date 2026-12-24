@@ -36,6 +36,7 @@ The layout always covers the whole book, because body text flows across pages; c
           lines: [{unit, block, role, style, size, track, x, baseline, width, gap, hyphen,
                    words: [[text, width], ...], upper?, overflow?}],
           keep: [block_id],        # original pixels kept (untranslated text)
+          dots: [{unit, block, r, at: [[x, y], ...]}],   # leaders of a table of contents, only when there are any
           wipe: [block_id],        # translated text blocks (wiped on a scan background)
           body: {slots, used, blank, size_px, tracking_em, size_factor, track_delta_em, delayed, breaks} | null}]}
 ```
@@ -165,7 +166,7 @@ book settings and page / block adjustments, each saved at once and the book laid
 ## Settings and human adjustments
 
 **Book settings** are the CLI options; in a GUI project they live in `project.json` → `render` (schema 1.2, `project.DEFAULT_RENDER`:
-`background`, `resolution`, `font`/`bold_font`/`italic_font` (relative to the project), `tracking` (`auto` or em), `size_scale`,
+`background`, `resolution`, `font_set`, `font`/`bold_font`/`italic_font` (relative to the project), `tracking` (`auto` or em), `size_scale`,
 `word_space`, `paragraph_indent`, `page_fit`, `ink`), validated by `project.check_render`; `Project.render_command(pages, resolution)`
 builds the `render.py` call → `<project>/render/` (outside `pipeline/`).
 
@@ -233,6 +234,16 @@ Candidate widths up to 1.3x the frame width are allowed, but never into a neighb
 and never beyond the column; reduce tracking then size (down to 0.82) until every line fits. Headings and captions
 are never hyphenated (`typeset(..., hyphenate=False)`).
 
+### Tables of contents (since 0.69)
+
+- An entry may grow to the right up to the page numbers (never into the author or title beside it). With fewer lines than
+  printed, the last line stays on the row of its number.
+- `entry_bases`: the entries of a page are grouped by fitted size (a new group where it jumps by 15 %); each group shares its
+  median size and tracking. An entry that does not fit is still made smaller on its own.
+- `_leader`: dots from the end of the text to the number, on a grid shared by the page, at the original distance. An entry printed
+  without dots gets them when there is room for four and the page's other entries have them. In the plan: `pages[].dots`
+  (`unit`, `block`, `r`, `at: [[x, y], ...]`). On a scan background the lines and the old dots are wiped one by one.
+
 ### Captions (since 2026-11-18)
 
 - **One size.** `caption_bases`: all captions whose glyph height is within 0.7-1.6x the book's median caption form one
@@ -292,6 +303,10 @@ font). `BOOKTRANS_FONTS=/path/to/other.json` points to another file (paths relat
 font is given: `render.py` / `booktrans.py` without `--font`, a project whose `render.font` is empty, `fontcheck.py`'s
 reference. `python envcheck.py` checks that its files exist. Precedence: `--font` / project `render.font` >
 `$BOOKTRANS_FONTS` > `config/fonts.json` > built-in Crimson Text.
+
+Since 0.69 the file has a second set, `fraktur` (Grenze Gotisch, weights 350 / 550, 450 in place of an italic, which it lacks).
+`typeset.font_set` chooses the set: `--font-set` / project `render.font_set` `antiqua` or `fraktur`, or `auto` (default): by
+`typeface` in `document.json`. A file without a `fraktur` set gives its ordinary font for both.
 
 **Fonts.** `--font` takes a TTF/OTF or `path@weight` for a variable font (`CrimsonPro[wght].ttf@300`). Without
 `--bold-font` / `--italic-font` the siblings of the regular file are used (`X-Light.ttf` -> `X-LightItalic.ttf`,

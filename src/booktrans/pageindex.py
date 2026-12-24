@@ -39,6 +39,7 @@ REVIEW_SCHEMA = '1.0'
 CLASSES = {
     'auto': 'corrected automatically by ocrfix.py',
     'human': 'decided by a human (review resolution)',
+    'forward': 'corrected like the same OCR word a human corrected before it (forward.py), not checked yet',
     'uncertain': 'flagged: no or weak candidate, a strong candidate for checking (severity high or medium)',
     'watch': 'flagged, low severity: probably a name or a rare word, or a known word that looks like a slip',
 }
@@ -226,7 +227,7 @@ class DocIndex:
         self._marks = None
 
     # ---- marks
-    def _all_marks(self):
+    def all_marks(self):
         """Every automatic correction and open flag as a dict with its line fragments (``where``)."""
         if self._marks is not None:
             return self._marks
@@ -253,6 +254,9 @@ class DocIndex:
                 decision = ocr_decisions.status(self.decisions, f.get('key'), f.get('token'))
                 touched = bool(edited) and unit_edits.edit_touches(u, lo, hi, f.get('token'), edited)
                 cls = {'cls': 'human'} if (touched or decision) else {}      # decided: shown green until the next run
+                fwd = next((e for e in u.get('ocr_forward', []) if e['offset'] == lo and e['token'] == f.get('token')), None)
+                if fwd and touched:
+                    cls = {'cls': 'forward', 'after': fwd['word']}
                 marks.append(_mark('flag', uid, um, pages, lo, hi, token=f.get('token'), key=f.get('key'), decision=decision, **cls,
                                    reason=f.get('reason'), severity=f.get('severity'), llm=f.get('llm'),
                                    candidates=[c.get('text') for c in f.get('candidates', [])]))
@@ -263,7 +267,7 @@ class DocIndex:
         """The marks that touch page ``n`` (a copy per page; fragments restricted to that page).  A mark of a unit
         that could not be aligned is listed on the unit's first page, without positions."""
         out = []
-        for m in self._all_marks():
+        for m in self.all_marks():
             if m['aligned']:
                 where = []
                 for f in m['_frags']:
@@ -289,7 +293,7 @@ class DocIndex:
         for p in self.pages:
             n = p['page']
             blocks = p.get('blocks', [])
-            cnt = {'auto': 0, 'human': 0, 'uncertain': 0, 'watch': 0}
+            cnt = {'auto': 0, 'human': 0, 'forward': 0, 'uncertain': 0, 'watch': 0}
             for m in self.page_marks(n):
                 cnt[m['cls']] += 1
             units = {b['unit_id'] for b in blocks if b.get('unit_id')}

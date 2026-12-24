@@ -41,7 +41,8 @@ TAG = 'ocrrev'
 CONF = {'low': 0, 'medium': 1, 'high': 2}
 SEV = {'low': 0, 'medium': 1, 'high': 2}
 KIND_HINT = {'heading': 'a chapter heading', 'caption': 'a figure caption', 'footnote_or_footer': 'a footnote',
-             'author_byline_candidate': "an author's name line", 'paragraph': 'a paragraph of running text'}
+             'author_byline_candidate': "an author's name line", 'contents_entry': 'an entry of the table of contents',
+             'paragraph': 'a paragraph of running text'}
 REASON_HINT = {
     'ambiguous': 'several corrections are about equally likely',
     'weak_candidate': 'the best correction found needs several changes',

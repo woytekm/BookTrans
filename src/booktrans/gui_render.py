@@ -20,7 +20,7 @@ from PIL import Image, ImageColor
 from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHECK_COLORS, MOD, MOD_LABEL, MUTED, NOTE_FG, SELECT_OUTLINE,
                          ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto,
                          release_pending_images, reveal_in_file_manager, run_async)
-from project import BACKGROUNDS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
+from project import BACKGROUNDS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
 from typeset import TAG as TAG_RE, default_fonts, default_fonts_file, font_spec
@@ -245,11 +245,13 @@ class RenderWindow(tk.Toplevel):
         self.nb.add(f, text='Book')
         r = self.project.render_settings
         self.bv = {k: tk.StringVar(value=str(r.get(k, ''))) for k in
-                   ('font', 'bold_font', 'italic_font', 'f2_font', 'tracking', 'size_scale', 'word_space', 'paragraph_indent',
+                   ('font_set', 'font', 'bold_font', 'italic_font', 'f2_font', 'tracking', 'size_scale', 'word_space', 'paragraph_indent',
                     'heading_sizes', 'background', 'ink', 'resolution', 'output_dpi', 'page_position')}
         self.bv_fit = tk.BooleanVar(value=bool(r.get('page_fit', True)))
         f.columnconfigure(1, weight=1)
         row = 0
+        self._row(f, row, 'Default font', ttk.Combobox(f, textvariable=self.bv['font_set'], values=FONT_SETS,
+                                                       state='readonly', width=8), 'auto: as the original'); row += 1
         for key, label in (('font', 'Font'), ('bold_font', 'Bold'), ('italic_font', 'Italic'), ('f2_font', 'Font B')):
             box = ttk.Frame(f)
             ttk.Entry(box, textvariable=self.bv[key], width=22).pack(side='left', fill='x', expand=True)
@@ -257,12 +259,11 @@ class RenderWindow(tk.Toplevel):
             self._row(f, row, label, box, span=2)
             row += 1
         try:
-            d = default_fonts()
-            dname = font_spec(d['regular'])[0].rsplit('/', 1)[-1]
+            names = tuple(font_spec(default_fonts(k)['regular'])[0].rsplit('/', 1)[-1] for k in FONT_SETS[1:])
         except ValueError as e:
-            dname = 'unreadable: %s' % e
-        ttk.Label(f, text='blank = the default font (%s, set in %s); bold / italic blank = the same family'
-                          % (dname, default_fonts_file().name), foreground=MUTED, wraplength=330, justify='left'
+            names = ('unreadable: %s' % e, '?')
+        ttk.Label(f, text='Font blank = the default font (antiqua: %s, fraktur: %s, set in %s); bold / italic blank = the same family'
+                          % (names + (default_fonts_file().name,)), foreground=MUTED, wraplength=330, justify='left'
                   ).grid(row=row, column=0, columnspan=3, sticky='w', pady=(0, 6))
         row += 1
         self._row(f, row, 'Letter-spacing', ttk.Entry(f, textvariable=self.bv['tracking'], width=10), 'auto or em'); row += 1

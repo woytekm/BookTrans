@@ -111,6 +111,8 @@ JSON), and `render/` when translations were given (`page_NN_X.png`, `compare.png
 | `src/booktrans/stage3.py` | illustration objects, caption association, translation status |
 | `src/booktrans/stage4.py` | cross-page paragraph links, dehyphenation, translation units (`units.json`) |
 | `src/booktrans/docmodel.py` | builds `document.json` (layout, typography, blocks, figures, units), crops figures |
+| `src/booktrans/contents.py` | tables of contents: finds the column of page numbers, builds entries, reads their lines |
+| `src/booktrans/typeface.py`, `tessdata/` | Fraktur or Antiqua (`--lang auto`), Tesseract data for Fraktur (`fetch`; the folder is git-ignored), cleaned Fraktur text |
 | `src/booktrans/marks.py` | page numbers, printer's marks, rules (kept as image crops) |
 | `src/booktrans/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model) |
 | `src/booktrans/layout.py` | the layout plan of the book: line slots, page-synchronised body flow, per-page fit, fixed frames (`RENDERING.md`) |
@@ -130,10 +132,11 @@ JSON), and `render/` when translations were given (`page_NN_X.png`, `compare.png
 | `src/booktrans/gui_run.py` | Tk: run windows: `RunWindow` (Run pipeline; mode `ocrfix`: Re-run OCR correction), `TranslateWindow` (Run translation) |
 | `src/booktrans/project.py` | toolkit-free: project folder, `project.json` (pipeline parameters, translation settings), the `booktrans.py`, `ocrfix.py` and `translate.py` commands |
 | `src/booktrans/unit_edits.py`, `ocr_decisions.py` | the GUI's human work in `review/`: edited unit texts (hash-tied) and decisions on OCR flags; applied by `ocrfix.py run --edits/--decisions` |
+| `src/booktrans/forward.py` | toolkit-free: a word corrected by hand is corrected the same way in the later flags with the same OCR word (`GUI.md` section 6) |
 | `src/booktrans/envcheck.py` | toolkit-free: the environment check (also `python envcheck.py` in a terminal) |
 | `src/booktrans/pageindex.py` | toolkit-free: traces `ocrfix` offsets back to pages/lines (`replay` of stage 4), page rows, the page JSON views, marks |
 | `src/booktrans/gui_demo.py` | a synthetic demo project built with the real stage 4 and `ocrfix.run` |
-| `fonts/` | bundled Crimson Text and Crimson Pro (SIL OFL) |
+| `fonts/` | bundled Crimson Text, Crimson Pro and Grenze Gotisch (default for Fraktur books) (SIL OFL) |
 | `prompts/translate_pl.txt` | the translation prompt |
 | `examples/` | `0001.pl.json`, `0002.pl.json` (hand translations), render comparisons, older stage JSONs |
 | `tests/` | pytest, synthetic data only (the sample scans are not in the repository) |
@@ -292,7 +295,7 @@ pipeline result in the GUI: create a project with the same input folder and the 
 **Assumptions to confirm with the owner** (each can still change at small cost; the toolkit-free modules do not depend on them):
 1. Tkinter instead of Dear PyGui (needs `py3NN-tkinter` from MacPorts). 2. The editable text is the *unit* (paragraph, possibly across
 pages), not the OCR line; line texts stay raw. 3. Stage 2 should keep word boxes (stage B; books processed earlier need a re-run of
-stages 1-2 to get exact boxes). 4. Flags of an edited unit count as reviewed. 5. Colours: blue auto, red uncertain, amber watch, green human.
+stages 1-2 to get exact boxes). 4. Flags of an edited unit count as reviewed. 5. Colours: blue auto, red uncertain, amber watch, green human, light green forward autocorrect (0.69).
 
 **Added 2026-11-17** (after the owner tried stage A on a Mac and merged it): the page list is readable again (explicit colours; macOS
 dark mode gave white on white); **Run pipeline** (Project menu or the button: parameters, `--resume`, live log, Stop; `gui_run.py`,

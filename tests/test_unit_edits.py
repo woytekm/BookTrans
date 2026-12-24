@@ -21,7 +21,7 @@ def test_edit_is_tied_to_the_hash_of_the_ocr_text_and_applied():
     assert e['base'] == ue.text_hash(doc['units'][1]) and e['text'] == 'Der Spitzbogen fin.'
     r = ue.apply_edits(doc, edits)
     u = doc['units'][1]
-    assert r == {'applied': ['u0002'], 'stale': []}
+    assert r == {'applied': ['u0002'], 'stale': [], 'moved': {}}
     assert u['text'] == 'Der Spitzbogen fin.' and u['ocr_edited'] and u['text_ocrfix'] == 'Der Spitzbogen find'
     assert u['text_raw'] == 'Der Spitzbogen fin'                # what the OCR read is never touched
     ue.apply_edits(doc, edits)                                   # idempotent
@@ -42,10 +42,10 @@ def test_renumbered_units_keep_their_edit_and_changed_ocr_makes_it_stale():
     doc, edits = _doc(), ue.empty()
     ue.set_edit(edits, doc['units'][1], 'Der Spitzbogen fin.')
     renum = {'units': [_unit('u0001', 'Der Spitzbogen fin', 'Der Spitzbogen find'), _unit('u0002', 'Etwas Neues')]}
-    assert ue.apply_edits(renum, edits) == {'applied': ['u0001'], 'stale': []}      # same hash, new number
+    assert ue.apply_edits(renum, edits) == {'applied': ['u0001'], 'stale': [], 'moved': {'u0002': 'u0001'}}      # same hash, new number
     assert renum['units'][0]['text'] == 'Der Spitzbogen fin.' and renum['units'][1]['text'] == 'Etwas Neues'
     changed = {'units': [_unit('u0001', 'Das Portal'), _unit('u0002', 'Der Spitzbogen fim')]}   # the OCR read it differently
-    assert ue.apply_edits(changed, edits) == {'applied': [], 'stale': ['u0002']}
+    assert ue.apply_edits(changed, edits) == {'applied': [], 'stale': ['u0002'], 'moved': {}}
     assert changed['units'][1]['text'] == 'Der Spitzbogen fim'
     twin = {'units': [_unit('u0007', 'same'), _unit('u0008', 'same')]}                # ambiguous hash: not guessed
     e2 = {'units': {'u0001': {'base': ue.text_hash(twin['units'][0]), 'text': 'x'}}}

@@ -2,7 +2,8 @@
 
 The page image (the deskewed page the pipeline made from the TIFF; the TIFF itself is never touched) is shown fitted
 to the window with every mark of the page drawn on it in the colour of its class: blue = corrected automatically,
-red = uncertain, amber = watch, green = decided by a human.  Hovering over a mark shows what it is.  Positions are
+red = uncertain, amber = watch, green = decided by a human, light green = corrected like an
+earlier word (``forward.py``).  Hovering over a mark shows what it is.  Positions are
 exact (Tesseract word boxes) for documents of schema 1.1, and estimated for older ones; estimated marks are
 drawn as outlines only.
 
@@ -21,6 +22,7 @@ from PIL import Image, ImageDraw
 
 import caption_tools
 import claude_page
+import forward
 import ocr_decisions
 import unit_edits
 from gui_word import WordWindow
@@ -49,7 +51,7 @@ def compose_marks(img, size, marks, show=None):
     over = Image.new('RGBA', size, (0, 0, 0, 0))
     d = ImageDraw.Draw(over)
     hits = []
-    order = {'auto': 0, 'human': 1, 'watch': 2, 'uncertain': 3}          # the ones to check end up on top
+    order = {'auto': 0, 'human': 1, 'forward': 2, 'watch': 3, 'uncertain': 4}          # the ones to check end up on top
     for m in sorted(marks, key=lambda m: order.get(m['cls'], 0)):
         if show is not None and m['cls'] not in show:
             continue
@@ -74,6 +76,8 @@ def describe_mark(m):
             s += '   then changed by hand'
     else:
         s = '%s:  %s' % (what, m['token'])
+        if m['cls'] == 'forward':
+            return s + '  \u2192  %s   (like the word you corrected before)' % m['after']
         if m.get('reason'):
             s += '   (%s)' % m['reason']
         if m.get('candidates'):
@@ -89,7 +93,7 @@ class CorrectionWindow(tk.Toplevel):
     def __init__(self, app, page_no):
         super().__init__(app)
         self.app, self.page_no = app, page_no
-        self.geometry('860x1020')
+        self.geometry('920x1020')
         self.minsize(460, 520)
         self._photo = None
         self._img = None
@@ -114,7 +118,7 @@ class CorrectionWindow(tk.Toplevel):
         self.counts.pack(side='right')
         bar = ttk.Frame(self)
         bar.pack(fill='x', padx=10)
-        for c in ('auto', 'uncertain', 'watch', 'human'):          # the legend doubles as the show/hide switches
+        for c in ('auto', 'uncertain', 'watch', 'human', 'forward'):          # the legend doubles as the show/hide switches
             tk.Label(bar, text='■', fg=CLASS_COLORS[c], font=('TkDefaultFont', 14)).pack(side='left')
             ttk.Checkbutton(bar, text=c, variable=self.show[c], command=self._show_changed).pack(side='left', padx=(0, 10))
         self.note = ttk.Label(bar, text='', foreground=NOTE_FG)
@@ -131,6 +135,7 @@ class CorrectionWindow(tk.Toplevel):
         self.claude_btn.pack(side='right', padx=(0, 10))
         self._asking = False                                 # Claude is reading this page
         self._claude_note = None                             # what Claude did, shown while its change is unsaved
+        self._carried = ''                                   # what the last save corrected further on in the book
         self._confirmed = {}                                 # flag key -> word that Claude confirmed; accepted by Save
         zb = ttk.Frame(self)
         zb.pack(fill='x', padx=10, pady=(6, 0))
@@ -260,7 +265,8 @@ class CorrectionWindow(tk.Toplevel):
         self.title('OCR correction – page %d – %s' % (n, self.app.project.name))
         self.head.configure(text='Page %d of %d (%s)  ·  %s' % (n, len(ix.page_by_no), page.get('side', ''), page.get('source_tiff') or ''))
         row = next(r for r in self.app.rows if r['page'] == n)
-        self.counts.configure(text='auto %d   uncertain %d   watch %d   human %d' % (row['auto'], row['uncertain'], row['watch'], row['human']))
+        self.counts.configure(text='auto %d   uncertain %d   watch %d   human %d   forward %d' % (
+            row['auto'], row['uncertain'], row['watch'], row['human'], row['forward']))
         self._marks = ix.page_marks(n)
         drawn = [m for m in self._marks if m['where']]
         estimated = sum(1 for m in drawn if not all(w['exact'] for w in m['where']))
@@ -413,8 +419,9 @@ class CorrectionWindow(tk.Toplevel):
             return {}, ['no page loaded']
         return unit_edits.validate_review(self._orig, self.editor.get('1.0', 'end-1c'))
 
-    def save(self):
-        """Store the changed texts; -> True when the editor is in a saved state afterwards."""
+    def save(self, corrected=None):
+        """Store the changed texts; -> True when the editor is in a saved state afterwards.  ``corrected``: ``(mark, new
+        word)`` of a word just written by hand; the later same words are corrected with it (``forward.py``)."""
         changes, errors = self.check()
         if errors:
             self.status.configure(text='Not saved: ' + '   '.join(errors[:3]), foreground=STATUS_COLORS['fail'])
@@ -428,12 +435,19 @@ class CorrectionWindow(tk.Toplevel):
             return True
         try:
             self.editor.edit_modified(False)                     # so that load(keep_editor=True) refreshes this editor
-            n = self.app.commit_edits(changes)
+            carried, note = {'texts': {}, 'forward': {}}, ''
+            if corrected:
+                m, new = corrected
+                busy = [w.page_no for w in self.app.windows.values() if w is not self and w.dirty]
+                carried = forward.carry(self.app.index, m, new, changes, busy)
+                note = forward.summary(carried, new, back=new == m['token'])
+            n = self.app.commit_edits({**changes, **carried['texts']}, carried['forward'])
         except (OSError, ValueError, KeyError) as e:
             self.editor.edit_modified(True)
             self.status.configure(text='Not saved: %s' % e, foreground=STATUS_COLORS['fail'])
             return False
-        saved = 'Saved %d unit%s to review/unit_edits.json.' % (n, '' if n == 1 else 's')
+        saved = 'Saved %d unit%s to review/unit_edits.json.' % (n, '' if n == 1 else 's') + ('  ' + note if note else '')
+        self._carried = note
         self.status.configure(text=saved, foreground=STATUS_COLORS['ok'])
         return self._accept_confirmed(confirmed, saved + '  ') if confirmed else True
 
@@ -595,6 +609,9 @@ class CorrectionWindow(tk.Toplevel):
         if m['kind'] != 'flag':
             return items
         items.append(None)
+        if m['cls'] == 'forward':
+            return items + [('Confirm \u201e%s\u201d' % m['after'], lambda: self.mark_correct(m)),
+                            ('Put \u201e%s\u201d back here' % m['token'], lambda: self.put_back(m))]
         if m.get('decision'):
             items.append(('Undo my decision', lambda: self.decide(m, None)))
             if m['decision'] == 'word accepted':
@@ -746,7 +763,19 @@ class CorrectionWindow(tk.Toplevel):
         return True
 
     def mark_correct(self, m):
-        """The flagged word is right as it is (like *Accept as it is* in the right-click menu).  -> ``(ok, message)``."""
+        """The flagged word is right as it is (like *Accept as it is* in the right-click menu); a word corrected forward is
+        confirmed and counts as corrected by hand.  -> ``(ok, message)``."""
+        if m['cls'] == 'forward':
+            unit = self.app.index.units[m['unit']]
+            try:
+                self.app.commit_edits({m['unit']: unit['text']},
+                                      {m['unit']: [e for e in unit.get('ocr_forward', []) if e['offset'] != m['offset']]})
+            except (OSError, ValueError, KeyError) as e:
+                self.status.configure(text='Not saved: %s' % e, foreground=STATUS_COLORS['fail'])
+                return False, 'Not saved: %s' % e
+            text = '\u201e%s\u201d is confirmed.' % m['after']
+            self.status.configure(text=text, foreground=STATUS_COLORS['ok'])
+            return True, text
         if not self.decide(m, ocr_decisions.ACCEPT):
             return False, self.status.cget('text') or 'Not saved.'
         return True, '\u201e%s\u201d is marked as correct.' % m['token']
@@ -773,8 +802,15 @@ class CorrectionWindow(tk.Toplevel):
             s += 1
         return m['unit'], text, s, e
 
-    def write_word(self, m, shown, new):
-        """Replace the word of a mark, which read ``shown`` when it was offered, and save.  -> ``(ok, message)``."""
+    def put_back(self, m):
+        """Undo one forward correction: the OCR word again, and its flag is open.  The later ones stay."""
+        ok, text = self.write_word(m, m['after'], m['token'], carry=False)
+        self.status.configure(text=text, foreground=STATUS_COLORS['ok' if ok else 'fail'])
+        return ok
+
+    def write_word(self, m, shown, new, carry=True):
+        """Replace the word of a mark, which read ``shown`` when it was offered, and save; for a flagged word also the later
+        same words of the book (``carry``, see ``forward.py``).  -> ``(ok, message)``."""
         if not new:
             return False, 'Not written: the box is empty.  To take a word out, delete it in the text below.'
         cur = self.word_at(m)
@@ -786,9 +822,9 @@ class CorrectionWindow(tk.Toplevel):
             return False, 'Not written: the text has changed, \u201e%s\u201d is not in it any more.' % shown
         self._replace_editor(caption_tools.apply_to_review(self.editor.get('1.0', 'end-1c'),
                                                            {uid: text[:k] + new + text[k + len(shown):]}))
-        if not self.save():
+        if not self.save((m, new) if carry and m['kind'] == 'flag' else None):
             return False, self.status.cget('text')
-        return True, 'Written: \u201e%s\u201d \u2192 \u201e%s\u201d' % (shown, new)
+        return True, 'Written: \u201e%s\u201d \u2192 \u201e%s\u201d' % (shown, new) + ('\n' + self._carried if self._carried else '')
 
     def show_mark(self, m):
         """Outline the mark on the page (scrolled into view) and put the cursor on its word in the text."""
@@ -843,7 +879,7 @@ class CorrectionWindow(tk.Toplevel):
         words = claude_page.flagged_words(parts, [f[:4] for f in self._open_flags()])
         t = project.translation
         model = str(t.get('model') or '').strip() if t.get('provider') == 'claude-code' else ''
-        lang, timeout = project.params.get('lang', 'deu'), t.get('timeout') or 600
+        lang, timeout = project.ocr_lang(), t.get('timeout') or 600
         self._asking = True
         self.claude_btn.configure(state='disabled', text='Claude reads…')
         self.status.configure(text='Page %d was sent to Claude; the answer usually takes less than a minute.' % n, foreground=MUTED)
@@ -1046,7 +1082,7 @@ class CaptionDialog(tk.Toplevel):
         c = self.caps[self.i]
         self.configure(cursor='watch'); self.update_idletasks()
         try:
-            text, conf = caption_tools.read_again(self.win._img, c['bbox'], self.win.app.project.params.get('lang', 'deu'))
+            text, conf = caption_tools.read_again(self.win._img, c['bbox'], self.win.app.project.ocr_lang())
         except Exception as e:                       # tesseract missing or failing: say so, keep the text
             self.status.configure(text='Read again failed: %s' % e, foreground=NOTE_FG)
             return

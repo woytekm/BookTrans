@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 import captions
+import typeface
 
 ZOOM_PAD = 14                     # page px around a caption in the enlarged view
 
@@ -58,6 +59,8 @@ def zoomed(img, box, width=760, max_zoom=5.0):
 def read_again(img, bbox, lang, ocr=None):
     """The caption strip ``bbox`` of ``img`` (PIL or array) read alone: (text, confidence)."""
     arr = np.asarray(img.convert('RGB') if hasattr(img, 'convert') else img)
+    if ocr is None:
+        typeface.use(lang)
     text, conf, _ = captions.read_strip(arr, bbox, lang, ocr=ocr)
     return text, conf
 

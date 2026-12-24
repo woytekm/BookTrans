@@ -17,6 +17,8 @@ import re
 
 import numpy as np
 
+import typeface
+
 LETTER = re.compile(r'[A-Za-zÄÖÜäöüß0-9]')
 
 
@@ -166,7 +168,7 @@ def read_strip(page, bbox, lang, hires=None, f=1.0, ocr=None):
     d = ocr(img)
     words = []
     for i, t in enumerate(d['text']):
-        t = (t or '').strip()
+        t = typeface.clean((t or '').strip(), lang)
         try:
             c = float(d['conf'][i])
         except (TypeError, ValueError):

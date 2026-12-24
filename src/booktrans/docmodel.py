@@ -115,6 +115,11 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
     regions = page['regions']
     paras = [r for r in regions if r['type'] == 'paragraph']
     edges = _col_edges(paras)
+    contents = page.get('page_type') == 'contents'
+    if contents:                                   # the text column of a table of contents ends before the page numbers
+        ents = [r for r in regions if r['type'] == 'contents_entry'] or [r for r in regions if r.get('lines')]
+        if ents and page.get('page_numbers'):
+            edges = (float(min(r['bbox'][0] for r in ents)), float(min(n[0] for n in page['page_numbers']) - 6))
     L, R = edges if edges else (None, None)
     def union(items):
         if not items:
@@ -123,7 +128,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
                 max(r['bbox'][2] for r in items), max(r['bbox'][3] for r in items)]
     text_like = [r for r in regions if r['type'] not in ('illustration', 'caption')]
     area = union(text_like) or union([r for r in regions if r['type'] != 'illustration'])
-    content_area = union(regions + page.get('illustrations', []))
+    content_area = union(regions + page.get('illustrations', []) + [{'bbox': n} for n in page.get('page_numbers') or []])
     # page default alignment: majority of the measured paragraphs
     meas = [_alignment(r, L, R) for r in paras] if edges else []
     meas = [m for m in meas if m]
@@ -159,6 +164,11 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
              **({'exclude_reason': r['exclude_reason']} if r.get('exclude_reason') else {}),
              'content_context': r.get('content_context'),
              'typography': _typography(r, L, R, page_align)}
+        for key in ('anchor', 'page_ref', 'leader'):            # an entry of a table of contents
+            if r.get(key):
+                b[key] = r[key]
+        if r.get('anchor') == 'center':
+            b['typography'].update(alignment='center', alignment_measured=True)
         if r['object_id'] in unit_of:
             b['unit_id'] = unit_of[r['object_id']]
         for key in ('continues_from', 'continues_to'):
@@ -177,7 +187,13 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         blocks.append(b)
     blocks += list(fig_of.values())
     layout_cols = [{'left': round(L, 1), 'right': round(R, 1)}] if edges else []
-    boxes = [b['bbox'] for b in blocks]
+    for k, n in enumerate(page.get('page_numbers') or [], 1):      # the numbers of a table of contents: kept as printed
+        box = [max(0, n[0] - 2), max(0, n[1] - 2), min(w, n[2] + 2), min(h, n[3] + 2)]
+        fn = '%s_number_%02d.png' % (stem, k)
+        _save_crop(page_img, full_img, f, box, fig_dir / fn)
+        blocks.append({'block_id': ipre + 'p%d-number-%d' % (page['page'], k), 'kind': 'graphic', 'role': 'page_ref',
+                       'bbox': box, 'crop_bbox': box, 'file': 'figures/' + fn})
+    boxes = [b['bbox'] for b in blocks] + [b['leader']['bbox'] for b in blocks if b.get('leader')]
     marks = [m for m in find_marks(page_img, boxes, content_area, layout_cols)
              if not (margins and page['side'] in ('L', 'R') and _off_page(m['bbox'], margins, w, h))]
     for k, m in enumerate(marks, 1):
@@ -218,6 +234,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
             'default_alignment': page_align,
         },
         'blocks': blocks,
+        **({'type': 'contents'} if contents else {}),
         **({'no_readable_text': True} if page.get('no_readable_text') else {}),
     }
 

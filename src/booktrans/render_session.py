@@ -19,7 +19,7 @@ import render as R
 import render_overrides as RO
 import text_edits as TE
 from project import ProjectError, _font_path, check_render, heading_sizes
-from typeset import Fonts
+from typeset import Fonts, font_set
 
 CHECK_KINDS = ('collision', 'overflow', 'drift', 'blank', 'loose', 'tight')
 FIXED_KEYS = ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width')
@@ -96,9 +96,10 @@ class RenderSession:
         r = self.settings
         specs = tuple(str(_font_path(str(r.get(k) or '').strip(), self.project.root)) if str(r.get(k) or '').strip() else None
                       for k in ('font', 'bold_font', 'italic_font', 'f2_font'))
-        if specs != self._fonts_key or self._fonts is None:
-            self._fonts = Fonts(*specs)
-            self._fonts_key = specs
+        key = specs + (font_set(r.get('font_set'), self.doc_pipeline),)
+        if key != self._fonts_key or self._fonts is None:
+            self._fonts = Fonts(*key)
+            self._fonts_key = key
         try:
             self._fonts.set_heading_scale(heading_sizes(r))
         except ProjectError:
@@ -395,7 +396,7 @@ class RenderSession:
         """One-off OCR of an illustration's area -> [{'text', 'bbox'}] (lines, working pixels)."""
         page = self.doc_pipeline['pages'][pi]
         return FE.ocr_region(self.doc_pipeline, page, self.pipeline_figure(pi, bid),
-                             lang=self.project.params.get('lang', 'deu'), upscale=float(self.project.params.get('ocr_scale') or 2.0))
+                             lang=self.project.ocr_lang(), upscale=float(self.project.params.get('ocr_scale') or 2.0))
 
     # ------------------------------------------------------------ book settings
     def save_settings(self, new):

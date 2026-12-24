@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 import envcheck
 import version
 from gui_widgets import MUTED, STATUS_COLORS, copy_to_clipboard, human_bytes, mono_font, run_async
-from project import DEFAULT_PARAMS, LAYOUTS, OCRFIX_MODES, Project, ProjectError, tiffs_in, valid_name
+from project import DEFAULT_PARAMS, LAYOUTS, OCR_LANGS, OCRFIX_MODES, Project, ProjectError, tiffs_in, valid_name
 
 
 class NewProjectDialog(tk.Toplevel):
@@ -59,7 +59,8 @@ class NewProjectDialog(tk.Toplevel):
         r += 1
         grid = ttk.Frame(f)
         grid.grid(row=r, column=0, columnspan=3, sticky='ew', pady=(4, 0))
-        rows = [('OCR language', ttk.Entry(grid, textvariable=v['lang'], width=12), 'Tesseract language, e.g. deu or deu+eng'),
+        rows = [('OCR language', ttk.Combobox(grid, textvariable=v['lang'], values=OCR_LANGS, width=10),
+                 'auto: German, Antiqua or Fraktur as found in the scans; or deu, deu_latf (Fraktur), deu+eng'),
                 ('Page layout', ttk.Combobox(grid, textvariable=self.layout, values=LAYOUTS, state='readonly', width=10),
                  'spread: open book split at the gutter; page: one page per scan; crop: part of a page'),
                 ('Scale', ttk.Entry(grid, textvariable=v['scale'], width=12), 'auto = measured from the line pitch; or full px per working px'),

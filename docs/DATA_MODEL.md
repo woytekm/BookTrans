@@ -206,9 +206,13 @@ Written by `booktrans.py`. Top level: `schema_version`, `source_file`, `coordina
 `blocks[]` (in `reading_order`): `block_id`, `kind` (`text` | `figure`), `role`, `bbox`.
 - text: `text`, `lines[]` (`bbox`, `text`, `confidence`, `glyph_height_px`, `paragraph_start`, and since schema 1.1 `words[]`: `text`, `bbox` (page pixels, same system as the line box), `conf`; `' '.join` of the word texts is the line `text`; documents made before 1.1 have no `words`), `unit_id`, `continues_from`/`continues_to`, `figure_ids`, `translation_status`, `content_context`, `typography` (`glyph_height_px`, `relative_size`, `line_pitch_px`, `style`, `uppercase_ratio`, `alignment` [`justified`/`left`/`center`], `alignment_measured`, `first_line_indent_px`, `last_line_shortfall_px`, `gap_above_px`).
 - figure: `file` (relative path), `crop_bbox`, `detector`, `captions[]` (block ids).
-- graphic (`kind: graphic`, `role`: `page_mark` | `rule`): `file`, `crop_bbox`; page numbers, printer's marks and horizontal rules (e.g. above a footnote), kept as image crops.
+- top level (since 0.69): `typeface` (`antiqua` | `fraktur`, the original's type) and `ocr_lang` (the Tesseract language used);
+- table of contents (since 0.69): the page has `type: contents`; text blocks with `role: contents_entry` (or `heading`) may carry
+  `page_ref` (`bbox`, `text`, `value` of the printed page number), `leader` (`bbox` of the row of dots, `pitch`) and `anchor`
+  (`left` | `center` | `right`); `layout.columns` ends before the numbers; every number is a graphic with `role: page_ref`.
+- graphic (`kind: graphic`, `role`: `page_mark` | `rule` | `page_ref`): `file`, `crop_bbox`; page numbers, printer's marks and horizontal rules (e.g. above a footnote), kept as image crops.
 
-`units[]`: `unit_id`, `type`, `text` (dehyphenated), `source_block_ids`, `dehyphenated`, `joins`. In `document.corrected.json` also `text_raw` (what the OCR read), `ocr_corrections`, `ocr_flags`; a unit a human edited (`review/unit_edits.json`, applied by `ocrfix.py run --edits`) has `ocr_edited: true` and `text_ocrfix` (the automatic text) and `text` is the human text.
+`units[]`: `unit_id`, `type`, `text` (dehyphenated), `source_block_ids`, `dehyphenated`, `joins`. In `document.corrected.json` also `text_raw` (what the OCR read), `ocr_corrections`, `ocr_flags`; a unit a human edited (`review/unit_edits.json`, applied by `ocrfix.py run --edits`) has `ocr_edited: true` and `text_ocrfix` (the automatic text) and `text` is the human text; `ocr_forward` lists the words among them that the program corrected like an earlier human correction (`offset` and `token` in `text_raw`, `word`).
 
 Per page also: `scale` (full px per working px, 1.0 at the sample resolution), `image_full` (full-resolution deskewed page, or null), `full_width`, `full_height`. Figure and graphic crops are cut from `image_full` when present. All coordinates in the model are working pixels.
 

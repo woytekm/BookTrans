@@ -4,6 +4,12 @@ This document distinguishes the intended pipeline from the currently implemented
 
 ## Current prototype flow
 
+0. **Fraktur or Antiqua** (`typeface.py`, `--lang auto`, since 0.69), once per book. Up to 9 scans spread over the book are read in
+   batches of 3 until 800 letters are read well: the two densest areas of 560 x 230 working px per scan, with `deu` and `deu_latf`.
+   A letter counts when its word has at least 4 letters and confidence 80 or more. Fraktur: `deu_latf` reads over 1.2 times as many
+   (measured on single text scans: Fraktur 1.4-2.9, Antiqua at most 1.0). Under 100 letters: Antiqua. Without the Fraktur data the
+   mean confidence of `deu` decides (under 74: the run stops and names the download). The answer is in `stages/typeface.json`; a
+   named language skips all this. `typeface.use` points Tesseract at `tessdata/` when the installed one lacks a language.
 1. Load an RGB representation of the TIFF using Pillow.
 2. Find the fold (a dark line or a brightness step that runs the whole height of the book; `detect_gutter`) and split the open spread into left and right page images.
 3. On each page, use OpenCV thresholding and morphology to propose coarse text regions.
@@ -35,6 +41,14 @@ This document distinguishes the intended pipeline from the currently implemented
    it only in the lower half of the page. Each note is
    its own block (`split_notes`: a new note starts at a line beginning with `1`, `1)`, `(1)`, `*` or a superscript
    digit after a line that ends a sentence).
+6a. **Tables of contents** (`contents.py`, since 0.69). Stage 1 looks for a column of page numbers on every page (`find`:
+    geometry only, about 0.2 s): at least 4 short items of one height whose right ends lie on a line, in at least 30 % of the
+    rows, clear of the text before them or led to by dots, on blank paper, and not the edge of justified text. Only when
+    there is one are the items read (`read_numbers`): 60 % must be numbers and 60 % of those rise down the page. Then the
+    page has `page_type: contents` and `contents` (`entries`, `numbers`, `dot_pitch`) and no text regions. `entries` joins
+    the lines of a title (same left edge or hanging indent, same size, normal line distance), separates a second column
+    (authors | titles; `_tab_stop`) and follows the dots from each number to its line. Stage 2 reads each line on its own
+    (psm 7) and makes regions `contents_entry` / `heading`; its line classification and paragraph rules are not used.
 7a. **Captions** (`captions.py`, since 2026-11-18). The paper mask painted over each figure before OCR stops at a
     caption set right against the picture (`clip_mask`; it used to cover the caption's tops - page 55 read as
     `Br U, MAR AL DER MKCHE`). Low-confidence lines inside a figure are dropped. Caption pieces on one row under one

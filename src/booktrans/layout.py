@@ -57,6 +57,7 @@ COST_BLANK = 25                  # an empty line slot at the foot of a page
 COST_CARRY = 12                  # a line carried to the next page beyond what the original carried
 COST_BREAK = 40                  # an orphan or widow that had to be avoided (leaves a slot empty)
 COST_OVERFLOW = 500              # a line beyond the last page
+ENTRY_JUMP = 1.15                # contents entries: a size this much above the next smaller one is another kind of line
 COST_CHANGE = (300, 400)         # per unit of size factor / em of letter-spacing that differs from the page before
 
 
@@ -70,6 +71,8 @@ def block_style(block):
 
 def anchor_of(block, col):
     """left / right / center, from where the original block sits in its column."""
+    if block.get('anchor'):                          # measured by stage 1 (a table of contents)
+        return block['anchor']
     x1, _, x2, _ = block['bbox']
     if block['typography'].get('alignment') == 'justified' or not col:
         return 'left'
@@ -569,6 +572,28 @@ def _plan_line(line, unit, block, role, style, size, track, x, baseline, upper=F
     return d
 
 
+def _leader(page, block, page_plan, uid, size):
+    """The row of dots from the end of a contents entry to its page number.  The dots stand on a grid shared by the page
+    (one below the other, as printers set them) and run from the text's baseline to the number's.  An entry whose
+    original line left no room for dots gets them when the translation does and the page's other entries have them."""
+    leader = block.get('leader') or (block['role'] == 'contents_entry' and next(
+        (b['leader'] for b in page['blocks'] if b.get('leader') and b['role'] == 'contents_entry'), None))
+    if not leader:
+        return
+    mine = [ln for ln in page_plan['lines'] if ln['unit'] == uid]
+    if not mine:
+        return
+    last = max(mine, key=lambda ln: ln['baseline'])
+    num, pitch = block['page_ref']['bbox'], leader.get('pitch') or 0.6 * size
+    a, b = last['x'] + last['width'] + 0.35 * size, num[0] - 0.35 * size
+    foot = float(np.clip(num[3], last['baseline'] - 0.6 * size, last['baseline'] + 0.6 * size))
+    xs = [k * pitch for k in range(int(np.ceil(a / pitch)), int(b // pitch) + 1)]
+    if len(xs) >= (2 if block.get('leader') else 4):
+        page_plan.setdefault('dots', []).append({
+            'unit': uid, 'block': block['block_id'], 'r': round(0.05 * size, 2),
+            'at': [[round(x, 1), round(last['baseline'] + (foot - last['baseline']) * (x - a) / max(1.0, num[0] - a), 1)] for x in xs]})
+
+
 # ---------------------------------------------------------------- fixed frames
 def _caption_figure(page, b):
     """The figure a caption belongs to: its associated figure, else the nearest figure above or beside it."""
@@ -706,6 +731,36 @@ def caption_bases(doc, chains, tr, fonts, ratios, settings):
 CAPTION_GAP_EM = 0.5      # the least space between a picture and its caption, in caption sizes
 
 
+def entry_bases(doc, chains, tr, fonts, ratios):
+    """Shared type of the entries of a table of contents: ``{unit: (size, tracking in em)}``.  Fitted one by one, short lines
+    come out unevenly; a printer used one size for the titles and perhaps another for the lines between them.  So the
+    entries of a page are sorted by fitted size, cut where the size jumps, and each group takes its median."""
+    out = {}
+    per_page = {}
+    for uid, fr in chains.items():
+        pi, b = fr[0]
+        if b['role'] != 'contents_entry' or uid not in tr:
+            continue
+        style, upper = block_style(b)
+        size, s_h, s_w = calibrated_size(b, fonts, style, upper, ratios.get(style, ratios['regular']), FIT_UP)
+        if upper:
+            size = float(min(max(s_w, 0.7 * s_h), 1.15 * s_h))
+        per_page.setdefault(pi, []).append((size, uid, b, style))
+    for items in per_page.values():
+        items.sort(key=lambda t: t[:2])
+        groups = [[items[0]]]
+        for it in items[1:]:
+            if it[0] > ENTRY_JUMP * groups[-1][-1][0]:
+                groups.append([])
+            groups[-1].append(it)
+        for g in groups:
+            size = float(np.median([t[0] for t in g]))
+            style = g[0][3]
+            track = fit_track([t[2] for t in g], fonts.get(style, size * M), M, size)
+            out.update({t[1]: (size, track / size) for t in g})
+    return out
+
+
 def _keep_clear_of_figure(page, b, lines, asc, desc, size, noise=()):
     """Move a caption's lines (in place) so that at least ``CAPTION_GAP_EM`` x its size of paper separates them from
     the picture above or below them - the printed caption is often only a few pixels from it, and the set caption
@@ -760,6 +815,7 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
     up = FIT_UP if tracking is None else 1.15
     style, upper = block_style(first)
     caption = first['role'] == 'caption'
+    in_contents = page.get('type') == 'contents'
     if first['role'] == 'author_byline_candidate':
         style = 'italic'
     if upper:
@@ -770,7 +826,7 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         size0 = float(min(max(s_w, 0.7 * s_h), 1.15 * s_h))
     size_orig = size0                                 # the size matching the original glyphs (for the leading)
     base_track_em = None
-    if caption and base:
+    if base:
         size0, base_track_em = base
     size0 *= size_scale
     if size_cap:
@@ -812,10 +868,13 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                     elif anchor == 'right' and ox2 <= fx1:
                         avail = min(avail, fx2 - ox2 - 6)
             Ws = [W0 * k for k in (1.0, 1.06, 1.12, 1.2, 1.3) if W0 * k <= avail + 0.5] or [W0]
+            if in_contents:                           # up to the page numbers; a centred line to both sides
+                full = 2 * min((fx1 + fx2) / 2 - col['left'], col['right'] - (fx1 + fx2) / 2) if anchor == 'center' else avail
+                Ws += [full] if full > Ws[-1] else []
     if 'max_width' in adj:                            # a human set the widest the text may be
         mw = float(adj['max_width'])
         Ws = sorted({W0 * min(k, mw) for k in (1.0, 1.06, 1.12, 1.2, 1.3)} | {W0 * mw})
-    hyph = first['role'] not in ('caption', 'heading')
+    hyph = first['role'] not in ('caption', 'heading', 'contents_entry')
     caps = [capacity] + ([capacity + extra] if extra else [])
     tops0 = line_tops(first)
     roomy = caption and len(frames) == 1           # its lines may take the free space, at a leading fitting the size
@@ -922,6 +981,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                     tops = [tops[-1] - (n_here - 1 - k) * pitch_s for k in range(n_here)]
                 else:
                     tops = [tops[0] + k * pitch_s for k in range(n_here)]
+            if first.get('page_ref') and n_here < len(tops):
+                tops = tops[-n_here:]                 # fewer lines than printed: the last stays on the row of its number
             shift = 0
             if grow == 'up' and fi == len(frames) - 1 and n_here > len(tops):
                 shift = n_here - len(tops)            # beside its figure, foot aligned: extra lines go above
@@ -940,6 +1001,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                                                           top + asc, upper=upper,
                                                           overflow=len(lines) > room and k >= room))
                 li += 1
+        if first.get('page_ref'):
+            _leader(page, first, plan_pages[frames[0][0]], uid, size)
         if caption and len(frames) == 1:
             mine = [ln for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid]
             _keep_clear_of_figure(page, first, mine, asc, r['desc'] * size, size, noise)
@@ -1120,6 +1183,7 @@ def make_plan(doc, trans, fonts, settings=None):
     # captions first: one that has to grow into the paragraph under it leaves a floor the body flow starts below
     floors = {}
     bases = caption_bases(doc, chains, tr, fonts, ratios, st)
+    entry_type = entry_bases(doc, chains, tr, fonts, ratios)
     # captions of one page share one size: a dry run gives each its fitted size, the page uses the smallest
     page_cap = {}
     for uid in fixed_units:
@@ -1134,7 +1198,7 @@ def make_plan(doc, trans, fonts, settings=None):
             continue
         cap = page_cap.get((chains[uid][0][0], bases[uid][0])) if uid in bases else None
         report['units'].append(_fixed_unit(doc, uid, chains[uid], tr[uid]['pl'].strip(), fonts, ratios, st, report,
-                                           plan['pages'], base=bases.get(uid), size_cap=cap, noise=noise,
+                                           plan['pages'], base=bases.get(uid) or entry_type.get(uid), size_cap=cap, noise=noise,
                                            floors=floors))
     unit_info = {}
     if body_units:
