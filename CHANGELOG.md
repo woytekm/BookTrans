@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.70 — long footnotes under a few lines of text
+
+- A footnote with more lines than the text above it was read as part of the paragraph, and its number was joined to the last word of
+  the text (page 165 of *Deutsche Kulturdenkmäler*: `Süd-` + `1%`). The program took the size of the note for the normal text size.
+  It now uses the size of the text above when the smaller lines run down to the foot of the page, stand off by a gap, and start with a
+  note number or under a printed rule (`stage2.body_above_notes`).
+- A page processed before must be processed again: *Run pipeline*, redo the scan.
+
 ## 0.69 — tables of contents, Fraktur, forward autocorrect
 
 ### Forward autocorrect

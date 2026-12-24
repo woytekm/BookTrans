@@ -63,3 +63,51 @@ def test_a_note_under_the_last_paragraph_counts_anywhere_on_the_page():
             line(998, 'und französische Kunst im Mittelalter von Richard Hamann 1923.')]
     stage2.mark_foot_notes(body + note, 14.0, 2400)      # 980 / 2400 = 41 %
     assert all(l['type'] == 'footnote_or_footer' for l in note)
+
+
+def _page_of(n_body, n_notes, first_note, gap=40, notes=13.0):
+    """``n_body`` lines of 16 px, a gap, ``n_notes`` smaller lines to the foot of the page."""
+    def line(y, h, text):
+        return {'bbox': [100, y, 760, y + int(h)], 'glyph_height': h, 'text': text, 'confidence': 95.0, 'uppercase_ratio': .05,
+                'word_count': 9}
+    out, y = [], 600
+    for i in range(n_body):
+        out.append(line(y, 16.0, 'beobachten wir in den beiden oberen Bildern der Süd-'))
+        y += 27
+    y += gap - 11
+    for i in range(n_notes):
+        out.append(line(y, notes, first_note if i == 0 else 'mäßig betriebener Kunst lassen sich bis ins Altertum'))
+        y += 23
+    return out
+
+
+def _types(lines, page=None):
+    ls, body = stage2.classify_lines(lines, [], 1529, page)
+    return body, [l['type'] for l in sorted(ls, key=lambda l: l['bbox'][1])]
+
+
+def test_a_note_longer_than_the_text_above_it_is_still_a_note():
+    body, types = _types(_page_of(7, 18, '1% Vorlagen und Handweisungen als Voraussetzungen'))
+    assert body == 16.0 and types == ['body_line'] * 7 + ['footnote_or_footer'] * 18
+    regs = stage2.build_regions(_page_of_classified(7, 18), body)
+    assert [r['type'] for r in regs] == ['paragraph', 'footnote_or_footer']
+
+
+def _page_of_classified(a, b):
+    return stage2.classify_lines(_page_of(a, b, '11 Vorlagen und Handweisungen'), [], 1529)[0]
+
+
+def test_a_note_without_a_number_needs_the_printed_rule():
+    import numpy as np
+    page = np.full((1529, 1065, 3), 225, np.uint8)
+    assert _types(_page_of(7, 18, 'Vorlagen und Handweisungen'), page)[0] == 13.0       # may be a lead over ordinary text
+    y = 600 + 6 * 27 + 16 + 20
+    page[y:y + 1, 100:400] = 60
+    page[y + 1:y + 2, 400:500] = 60                                                     # not quite level
+    assert _types(_page_of(7, 18, 'Vorlagen und Handweisungen'), page)[0] == 16.0
+
+
+def test_the_body_size_of_other_pages_does_not_change():
+    assert _types(_page_of(20, 5, '1) Vgl. Lutsch'))[0] == 16.0                         # the usual page
+    assert _types(_page_of(7, 18, '1 Vorlagen', gap=11))[0] == 13.0                     # no gap
+    assert _types(_page_of(7, 18, '1 Vorlagen', notes=15.0))[0] == 15.0                 # hardly smaller

@@ -177,13 +177,46 @@ def dedupe_lines(lines, iou=0.5):
     return sorted(kept,key=lambda z:(z['bbox'][1],z['bbox'][0]))
 
 
-def classify_lines(lines, images, page_h):
+def rule_between(page, x1, x2, top, bottom, min_len):
+    """True when a printed horizontal rule at least ``min_len`` px long lies in ``page`` between the rows ``top`` and
+    ``bottom`` (a footnote rule).  ``page``: the deskewed RGB page image."""
+    band=page[max(0,int(top)):max(0,int(bottom)),max(0,int(x1)):int(x2)]
+    if band.shape[0]<3 or band.shape[1]<min_len: return False
+    gray=cv2.cvtColor(band,cv2.COLOR_RGB2GRAY)
+    ink=(gray<np.median(gray)-25).astype(np.uint8)
+    ink=cv2.dilate(ink,np.ones((3,1),np.uint8))               # a rule that is not quite level steps by a row
+    return bool(cv2.erode(ink,np.ones((1,int(min_len)),np.uint8),borderType=cv2.BORDER_CONSTANT,borderValue=0).any())
+
+
+def body_above_notes(lines, body, page=None):
+    """The body size of a page on which long notes outnumber the text lines, so that the median line is a note.
+
+    ``lines``: the running text lines; ``body``: their median size.  The page is cut where all lines below are smaller
+    (< 0.9) than the text above and stand off from it by a gap wider than the leading; the cut counts only with a
+    sign of a note: the first small line starts with a note marker, or a rule is printed in the gap.  Without one it may
+    be a large heading or lead over ordinary text.  -> the size above the cut, else ``body``."""
+    ls=sorted(lines,key=lambda l:l['bbox'][1])
+    for i in range(2,len(ls)):
+        above,below=ls[:i],ls[i:]
+        size=float(np.median([l['glyph_height'] for l in above]))
+        if size*.9<=body: continue                              # the median is body text already
+        if max(l['glyph_height'] for l in below)>=size*.9: continue
+        first=below[0]; top=max(l['bbox'][3] for l in above)
+        if first['bbox'][1]-top<size: continue
+        if NOTE_START.match(first['text']) or (page is not None and rule_between(
+                page,min(l['bbox'][0] for l in above),max(l['bbox'][2] for l in above),top+2,first['bbox'][1]-2,4*size)):
+            return size
+    return body
+
+
+def classify_lines(lines, images, page_h, page=None):
     if not lines:return [],0
     # Body size from running text only: captions are small and, on a drawing
     # page, can outnumber body lines, which would drag a plain median down.
     longer=[x['glyph_height'] for x in lines if x['glyph_height']>0 and x['word_count']>=6]
     hs=longer or [x['glyph_height'] for x in lines if x['glyph_height']>0]
     body=float(np.median(hs)) if hs else 12
+    body=body_above_notes([l for l in lines if l['glyph_height']>0 and l['word_count']>=6],body,page)
     for ln in lines:
         x1,y1,x2,y2=ln['bbox']; h=ln['glyph_height']; txt=ln['text']
         typ='body_line'; reason='default text line'; conf=.65
@@ -465,7 +498,7 @@ def main():
             all_lines=dedupe_lines(all_lines)
             if n_raw!=len(all_lines): log.info('stage2','  removed %d duplicate lines' % (n_raw-len(all_lines)))
             all_lines.sort(key=lambda z:(z['bbox'][1],z['bbox'][0]))
-            lines,body=classify_lines(all_lines,image_boxes,page.shape[0])
+            lines,body=classify_lines(all_lines,image_boxes,page.shape[0],page)
             figs=[im['bbox'] for im in image_boxes]
             n0=len(lines); lines=captions.drop_junk_in_figures(lines,figs)
             if n0!=len(lines): log.info('stage2','  dropped %d low-confidence line(s) inside figures' % (n0-len(lines)))
