@@ -38,7 +38,9 @@ This document distinguishes the intended pipeline from the currently implemented
    (< 0.9x body, the first at least 4 body heights wide) at the foot of a column - nothing body-sized below it in the
    column - set off from the text above by more than one body height. Under body text it counts anywhere on the page
    (a "Literatur:" note after the last paragraph of a chapter that ends half way down, page 70); without body text above
-   it only in the lower half of the page. Each note is
+   it only in the lower half of the page. "Smaller" is measured against the median line of the page; where a long note
+   has more lines than the text above it, the size of the text above is used instead (`body_above_notes`: smaller lines
+   down to the foot, set off by a gap, and starting with a note marker or under a printed rule). Each note is
    its own block (`split_notes`: a new note starts at a line beginning with `1`, `1)`, `(1)`, `*` or a superscript
    digit after a line that ends a sentence).
 6a. **Tables of contents** (`contents.py`, since 0.69). Stage 1 looks for a column of page numbers on every page (`find`:
