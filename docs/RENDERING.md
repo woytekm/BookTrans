@@ -148,6 +148,23 @@ Now a paragraph **never starts before the page it started on in the original**, 
   rather than pulling the next page's paragraph back. Text left after the last page is set below the last slot
   (warning "overflow").
 
+### Sections: the text between two headings (since 0.71)
+
+The flow used to ignore headings: a longer translation ran on below the next heading, a shorter one let the next section
+start above its own. Now `_sections` numbers the text between headings, and every slot and paragraph belongs to a section.
+
+- **The text above a heading is longer or shorter:** the heading and what follows move by whole lines (`_push_down`, at most
+  `HEAD_MOVE_MAX` lines, two lines of text must stay under it; `_pull_up`). Cost 4 per line, so a fit without moving wins.
+  They stay when a picture, a caption or kept pixels stand beside the heading or the line widths change there.
+- **A heading opens the next page:** the section should end on its own page. If that page ends short (the end of a chapter),
+  its empty lines down to the usual foot of the book are offered as well (`_room_at_section_ends`; not counted as blank).
+  Lines that still do not fit are set above the heading (cost 40 per line).
+- When the heading cannot give way far enough, the text runs past it as before (cost 500 per line).
+- Not a barrier (`_head_blocks`): a figure number under a picture, a run-in heading beside its text, a heading inside a paragraph
+  that goes on after it, a heading across several columns with text above it.
+
+`section_end` (set by hand) is still there for a chapter end without a heading on the next page.
+
 `--no-page-fit` (setting `page_fit: False`) keeps one size for the book and only shrinks a page that cannot
 hold its text (1.0 ... 0.9). With a fixed `--tracking` only the size varies.
 
@@ -349,6 +366,9 @@ may nest (`<i><sup>3</sup></i>`); font B wins over bold over italic. The line br
 a word that changes style inside is not hyphenated. In the plan a word in another style is `[text, width, {style,
 track, join}]` (`join`: no word space after it; a superscript's style is `sup_<style>`). The rest of a paragraph carried
 to the next page keeps its tags. Headings in capitals keep the tags (`upper_keep_tags`). Without tags nothing changes.
+
+Raised digits typed as characters (`¹⁶`) are set as `<sup>16</sup>` when the book's font lacks any of ⁰ to ⁹
+(`typeset.note_digits`, since 0.71; Crimson Text has ¹ to ⁴ only, the others were empty boxes).
 
 Font B is a fourth font next to regular, bold and italic: `render.py --f2-font`, project `render.f2_font`, *Font B* in
 the render window's Book tab; empty = the regular font.

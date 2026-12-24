@@ -81,7 +81,7 @@ def test_illustration_turned_into_a_heading_is_a_unit_in_reading_order(tmp_path)
     b = doc['pages'][0]['blocks'][1]
     assert b['kind'] == 'text' and b['role'] == 'heading' and b['unit_id'] == 'h-f' and len(b['lines']) == 2
     assert [x[:3] for x in translate.collect(doc)][1] == ('h-f', '— 3 — A. Allgemeines.', 'heading')
-    plan = L.make_plan(doc, {'units': {'u0': {'pl': 'Przedtem.'}, 'h-f': {'pl': '— 3 — A. Uwagi ogólne.'},
+    plan = L.make_plan(doc, {'units': {'u0': {'pl': 'Przedtem było tak samo. ' * 6}, 'h-f': {'pl': '— 3 — A. Uwagi ogólne.'},
                                        'u1': {'pl': 'Potem.'}}}, _fonts())
     lines = [ln for ln in plan['pages'][0]['lines'] if ln['unit'] == 'h-f']
     assert lines and all(55 <= ln['baseline'] <= 115 for ln in lines)

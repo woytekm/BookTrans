@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.71 — render fixes: captions, headings, broken sentences, note numbers
+
+Found in the first complete render of *Deutsche Kulturdenkmäler in Oberschlesien* (214 pages).
+
+- **Captions set far too large, over the picture and the text.** The box Tesseract gives a word right under a picture can include a
+  strip of the picture: 24 px for letters of 8. The height is now checked against the width of the letters
+  (`captions.credible_height`), so such a caption is no longer taken for a heading either. Caption pieces that lay over each other are
+  one caption; a text line beside a picture stays in its paragraph; a long caption on a page without body text is a caption.
+- **Body text on the wrong side of a heading.** The text between two headings is now a section of its own (`layout.py`,
+  `_Flow._sections`): it never runs past the next heading. A heading moves up or down by whole lines when the Polish text
+  above it is shorter or longer, and the last page of a chapter may use its empty lines.
+- **Sentences cut in two.** Across pages a paragraph now also goes on before a capital letter, when its last line is full, the
+  sentence is open, the size is the same and no heading stands between (`stage4.runs_on`). Where scans are missing (a jump in the
+  file numbers) the strict rule stays.
+- **Lost words.** Words with a raised note number (`Urkunden.⁶`) and dates (`1250–1350`) were dropped by the OCR without a trace, and
+  often cut the paragraph there. They are kept, or their place in the line is read again (`stage2.with_doubtful_words`,
+  `fill_holes`). They keep their low confidence, so the correction window marks them.
+- **Empty boxes instead of ⁵ to ⁹.** Crimson Text has no such characters; raised digits the font lacks are set as small ordinary ones
+  (`typeset.note_digits`).
+- The headings and the note numbers are right as soon as the book is rendered again. The other three need the pages to be
+  processed again (*Run pipeline*, all scans), and then the changed paragraphs translated.
+
 ## 0.70 — long footnotes under a few lines of text
 
 - A footnote with more lines than the text above it was read as part of the paragraph, and its number was joined to the last word of

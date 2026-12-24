@@ -51,6 +51,13 @@ This document distinguishes the intended pipeline from the currently implemented
     the lines of a title (same left edge or hanging indent, same size, normal line distance), separates a second column
     (authors | titles; `_tab_stop`) and follows the dots from each number to its line. Stage 2 reads each line on its own
     (psm 7) and makes regions `contents_entry` / `heading`; its line classification and paragraph rules are not used.
+6b. **Lost words** (since 0.71). Tesseract gives a word with a raised note number (`Urkunden.⁶`) almost no confidence, and drops
+    some dates altogether. A word below confidence 5 is kept when the rest of its line is well read, it has 4 letters or more and
+    is as tall as the others (`with_doubtful_words`). Two pieces of one text line are joined when the gap between them holds
+    ink (`join_split_rows`; blank paper is the space between two columns). What is still missing - a gap wider than 2.2
+    glyph heights with ink in it, inside a line or before the edge of the column - is cut out close, read alone and put in
+    its place (`fill_holes`, `captions.read_gap`; the line gets `recovered`). These words keep their confidence, so the
+    doubtful ones are marked in the correction window.
 7a. **Captions** (`captions.py`, since 2026-11-18). The paper mask painted over each figure before OCR stops at a
     caption set right against the picture (`clip_mask`; it used to cover the caption's tops - page 55 read as
     `Br U, MAR AL DER MKCHE`). Low-confidence lines inside a figure are dropped. Caption pieces on one row under one
@@ -61,6 +68,12 @@ This document distinguishes the intended pipeline from the currently implemented
     Short pieces that still make no sense are dropped. On the test book this repaired page 55 (`45 RAUDEN OS,
     WESTPORTAL DER KIRCHE`; the printed number is 43 - a 3/5 confusion left to the correction window), page 62
     (`49 ZIEGENHALS OS, HAUPTPORTAL ...`, whose first word had been taken for a rule) and several letters elsewhere.
+7b. **Caption height and pieces** (since 0.71). The box of a word right under a picture can include a strip of the picture. Capitals
+    are about as wide as tall, so a height more than 1 / 0.65 of the letters' width (or a collapsed one) is replaced by
+    width / 0.9, and the line's box is cut to its letters (`credible_height`, `tighten`; only lines at a picture, before the
+    lines are classified: a caption "24 px tall" was a heading). Caption groups whose boxes overlap become one
+    (`merge_overlapping`). A mixed-case "caption" line between two text lines with the same left edge is text
+    (`text_lines_among_captions`).
 8. Infer paragraph boundaries per text column of the page (short last line, indent, spacing; never after a hyphen).
    Stray marks read as lines (narrower than 12 % of the widest line, at most 2 letters or digits: `)`, `5`, `Ef` from a
    mark in the margin) decide nothing: among the text lines they stay in the paragraph around them (`stray_mark`), apart
@@ -78,8 +91,13 @@ This document distinguishes the intended pipeline from the currently implemented
     lines, so word marks stay exact); *paragraphs split on a page* are joined: consecutive body paragraphs of one
     column are linked when the first does not end a sentence and either the second starts with a small letter or the
     first's last line reaches the column's right edge (in this book a paragraph ends with a short line; German nouns
-    start with a capital, so the small-letter test alone misses `mit tiefen | Hohlkehlen`). Across a page break the
-    small-letter test alone still applies (scans may skip pages). A caption of 4+ lines at body glyph height counts as
+    start with a capital, so the small-letter test alone misses `mit tiefen | Hohlkehlen`). Across a page break a
+    capital is accepted since 0.71 when the text plainly runs on (`runs_on`: open sentence, full last line, same glyph height
+    within 12 %, no heading above it, no indent, no first word in capitals), but not where scans are missing
+    (`missing_scans`: the number in the file name jumps) nor when an unnumbered note stands right under the last line
+    (`note_under`). A note mark after the full stop (`.*`, `.‘`, `.⁶`) still ends a sentence. On a page of pictures without body text
+    a paragraph much smaller than the book's text that opens with a figure number and capitals is a caption
+    (`captions_on_plates`). A caption of 4+ lines at body glyph height counts as
     a body paragraph for linking (stage 2 sometimes takes the text under a plate for its caption).
 9. Serialize page/region/line information to JSON and draw a diagnostic overlay.
 10. `docmodel.py` builds `document.json` (layout, typography, reading-ordered blocks, figure crops, page marks/rules, translation units).

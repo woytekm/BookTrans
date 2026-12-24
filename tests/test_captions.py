@@ -33,6 +33,11 @@ def test_pieces_under_one_figure_are_joined_side_by_side_captions_are_not():
     # two captions under one wide picture with blank paper between them stay apart
     two = [_line('38 FRIEDLAND OS', (233, 577, 459, 586)), _line('39 RITTERSWALDE', (575, 576, 802, 585))]
     assert len(C.join_caption_rows(two, [[220, 100, 820, 560]], np.full((700, 900, 3), 230, np.uint8))) == 2
+    inked = np.full((700, 900, 3), 230, np.uint8)
+    inked[577:586, 470:570] = 40                      # the ink between them is a label of its own, one half row lower
+    label = _line('OSTWAND', (468, 580, 572, 589))
+    assert len(C.join_caption_rows(two, [[220, 100, 820, 560]], inked)) == 1
+    assert C._between([*two, label], *two)
 
 
 def test_reocr_keeps_the_better_reading():
@@ -66,3 +71,68 @@ def test_a_photo_edge_read_as_letters_under_the_mask_line_is_dropped():
     cap = _line('36 GROTTKAU, KATHOLISCHE PFARRKIRCHE', (153, 963, 626, 978), 90)
     body = _line('Text unter dem Bild', (150, 1000, 620, 1012), 35, 9, 'body_line')
     assert [l['text'] for l in C.drop_junk_in_figures([edge, cap, body], fig)] == [cap['text'], body['text']]
+
+
+def _caps(text, box, gh, adv):
+    """A line of capitals whose letters are ``adv`` px wide."""
+    ln = _line(text, box, gh=gh); x = box[0]
+    ln['uppercase_ratio'] = 1.0
+    for w in ln['words']:
+        w['bbox'] = [x, box[1], x + adv * len(w['text']), box[3]]; x += adv * len(w['text']) + 6
+    return ln
+
+
+def test_a_caption_measured_into_its_picture_keeps_the_size_of_its_letters():
+    pic = [{'bbox': [250, 160, 840, 697]}]
+    tall = _caps('10 ROSENBERG, SIPPENALTAR', (252, 692, 454, 716), 24.0, 8)
+    out = stage2.check_heights([tall], pic)[0]
+    assert 8 <= out['glyph_height'] <= 10 and out['glyph_height_measured'] == 24.0
+    assert out['bbox'][3] == 716 and out['bbox'][1] > 697                    # clear of the picture
+    text = dict(_line('ein Satz aus dem Text des Buches hier', (250, 760, 840, 774), 90, 14), uppercase_ratio=.05)
+    assert stage2.classify_lines([out, text], pic, 1300)[0][0]['type'] == 'caption_line'     # was a heading
+    flat = _caps('120 COSEL, GARNISONKIRCHE', (252, 700, 454, 716), 1.0, 8)
+    assert 8 <= C.credible_height(flat) <= 10
+    good = _caps('KREIS BEUTHEN', (252, 720, 400, 734), 14.0, 11)
+    assert stage2.check_heights([good], pic)[0]['glyph_height'] == 14.0
+    far = _caps('SCHMALE SCHRIFT', (252, 1000, 400, 1024), 24.0, 8)
+    assert stage2.check_heights([far], pic)[0] is far                        # not at a picture: left alone
+
+
+def test_a_caption_box_over_two_rows_is_cut_to_its_own_row():
+    ln = _caps('KATHOLISCHE KIRCHE', (468, 624, 646, 655), 8.0, 8)
+    for w in ln['words']:
+        w['bbox'][1], w['bbox'][3] = 646, 655
+    assert C.tighten(ln)['bbox'] == [468, 645, 646, 655]
+
+
+def test_captions_lying_over_each_other_are_one():
+    a = [_line('29 GEORG HONDORF', (110, 540, 467, 550)), _line('NEISSE', (308, 557, 346, 565))]
+    b = [_line('+ 1580 - NEISSE', (111, 556, 192, 566))]
+    c = [_line('31 HANNS PUCKLER', (486, 540, 636, 550))]
+    for w, (x1, x2) in zip(b[0]['words'], ((111, 116), (120, 146), (149, 152), (154, 192))):
+        w['bbox'] = [x1, 556, x2, 566]
+    got = C.merge_overlapping([a, b, c])
+    assert [[l['text'] for l in g] for g in got] == [['29 GEORG HONDORF', '+ 1580 - NEISSE NEISSE'], ['31 HANNS PUCKLER']]
+    # a row of a legend read twice, once with a hole: each word once, from left to right
+    row = [_line('c BACKHAUS o BRUNNEN', (429, 797, 804, 806)), _line('g KLEINER STOCK', (606, 797, 713, 806))]
+    for ln, xs in zip(row, (((429, 433), (438, 502), (742, 746), (750, 804)), ((606, 611), (616, 665), (671, 713)))):
+        for w, (x1, x2) in zip(ln['words'], xs):
+            w['bbox'] = [x1, 797, x2, 806]
+    assert [l['text'] for l in C.merge_overlapping([row])[0]] == ['c BACKHAUS g KLEINER STOCK o BRUNNEN']
+
+
+def test_a_label_across_the_page_on_the_row_of_a_caption_is_a_caption():
+    cap = dict(_line('101 CARLSRUHE OS, SCHLOSS', (263, 657, 545, 666), gh=8.5), uppercase_ratio=1.0)
+    lab = dict(_line('GRUNDRISS', (779, 657, 847, 666), gh=9.0, typ='body_line'), uppercase_ratio=1.0)
+    text = dict(_line('häuser von 1780', (265, 694, 846, 709), gh=14.0, typ='body_line'), uppercase_ratio=.05)
+    stage2.absorb_caption_continuations([cap, lab, text], 14.0)
+    assert lab['type'] == 'caption_line' and text['type'] == 'body_line'
+
+
+def test_a_text_line_beside_a_picture_stays_in_its_paragraph():
+    ls = [dict(_line(t, (614, 900 + 24 * i, 853, 914 + 24 * i), 90, gh, typ), uppercase_ratio=.05) for i, (t, gh, typ) in enumerate(
+        [('Veranlassung des Provin-', 14.0, 'body_line'), ('genauen Untersuchung un-', 12.0, 'caption_line'),
+         ('terzogen, da mit Recht ein', 14.0, 'body_line')])]
+    ls.append(dict(_line('105 Teilansicht des Bildes', (614, 1010, 853, 1021), 90, 11.0), uppercase_ratio=.1))
+    stage2.text_lines_among_captions(ls, 14.0)
+    assert [l['type'] for l in ls] == ['body_line'] * 3 + ['caption_line']

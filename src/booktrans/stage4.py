@@ -10,7 +10,9 @@ For every page the last and the first *body paragraph* are the only candidates:
 * the earlier one must not end a sentence (no ``. ! ? : ;`` or closing quote
   after trimming), or must end in a hyphen;
 * the later one must start with a lower-case letter, or the earlier one must
-  end in a hyphen.
+  end in a hyphen, or the text plainly runs on: a last line as full as the
+  column, the same type size, and no heading between the two (``runs_on``;
+  German nouns start with a capital).
 
 Hyphen handling when joining (``dehyphenate``), applied inside units as well as
 across page breaks:
@@ -44,9 +46,13 @@ def ends_hyphen(t):
     return t.rstrip().endswith(('-', '‐', '¬'))
 
 
+# a note mark after the end of a sentence, as OCR reads it: ``Urkunden.*``, ``Reisse.”``, ``führte.‘``, ``Grab.12``
+NOTE_MARK = re.compile('(?<=[.!?:;»“"])[*\'’‘”°\u00b9\u00b2\u00b3\u2070-\u2079\\d)]{1,4}$')
+
+
 def ends_sentence(t):
     t = t.rstrip().rstrip(')]')
-    return t.endswith(SENTENCE_END)
+    return NOTE_MARK.sub('', t).endswith(SENTENCE_END)
 
 
 def join_pair(a, b):
@@ -183,7 +189,8 @@ def continues(prev, nxt, same_page=False, right=None):
     """``nxt`` continues the paragraph ``prev``: ``prev`` ends in a hyphen, or does not end a sentence and ``nxt``
     starts with a small letter.  On one page (``same_page``: a paragraph stage 2 split, e.g. at a margin mark) a full
     last line of ``prev`` is enough too: German nouns start with a capital, so the small-letter test alone misses
-    ``... mit tiefen`` / ``Hohlkehlen ab``.  Across pages the stricter test stays: pages may be missing from the scans."""
+    ``... mit tiefen`` / ``Hohlkehlen ab``.  Across pages the full last line counts only with the other signs of
+    ``runs_on``."""
     p = clean_text(prev).rstrip(); n = clean_text(nxt).lstrip()
     if not p or not n:
         return False
@@ -192,33 +199,102 @@ def continues(prev, nxt, same_page=False, right=None):
     return (not ends_sentence(p)) and (n[:1].islower() or (same_page and last_line_full(prev, right)))
 
 
+def runs_on(prev, nxt, page, right=None):
+    """The last paragraph of a page goes on with ``nxt``, the first of a later page (``page``), although ``nxt`` starts
+    with a capital: the sentence is not finished, the last line is full, both are set in the same size, and nothing on
+    the new page speaks for a new start - no heading above ``nxt``, no first-line indent, no entry that opens with a word
+    in capitals (``BEUTHEN. Wiederholte Beratungen``)."""
+    p = clean_text(prev).rstrip(); n = clean_text(nxt).lstrip()
+    if not p or not n or ends_sentence(p) or not last_line_full(prev, right):
+        return False
+    if sum(c.isalpha() for c in p) < 20:
+        return False
+    a, b = _glyph(prev), _glyph(nxt)
+    if a and b and not 0.88 <= a / b <= 1.14:
+        return False
+    first = re.match(r'[^\W\d_]+', n)
+    if first and len(first.group(0)) >= 3 and first.group(0).isupper():
+        return False
+    ls = unit_lines(nxt)
+    if len(ls) >= 3 and ls[0]['bbox'][0] - min(ln['bbox'][0] for ln in ls[1:]) > 0.8 * (b or 14):
+        return False
+    top = nxt['bbox'][1]
+    return not any(r['type'] == 'heading' and r.get('translation_status') == 'translate' and r['bbox'][1] < top
+                   for r in page['regions'])
+
+
+def note_under(r, page):
+    """A note without a mark of its own stands directly under ``r``, at the leading of its lines: the end of ``r`` is the
+    start of that note, not text that goes on over the page."""
+    return any(q['type'] == 'footnote_or_footer' and q.get('lines') and 0 <= q['bbox'][1] - r['bbox'][3] < 0.6 * (_glyph(r) or 14)
+               and re.match(r'\s*[^\W\d_]', clean_text(q)) for q in page['regions'])
+
+
+def missing_scans(pages):
+    """Pages (by ``id``) before which scans are missing: the number in the scan's file name (``page['scan']``) jumps by
+    more than it usually does.  Only a small first letter then shows that a sentence goes on."""
+    nums = []
+    for page in pages:
+        m = re.search(r'(\d+)\D*$', str(page.get('scan') or ''))
+        if m and (not nums or nums[-1][2] != page['scan']):
+            nums.append((int(m.group(1)), id(page), page['scan']))
+    steps = [b[0] - a[0] for a, b in zip(nums, nums[1:])]
+    usual = max(1, sorted(steps)[len(steps) // 2]) if len(steps) > 2 else 1
+    return {b[1] for a, b in zip(nums, nums[1:]) if b[0] - a[0] > usual or b[0] < a[0]}
+
+
+def _same_column(a, b):
+    """``b`` stands in the column of ``a``: they share most of the width of the narrower one (a paragraph goes on beside
+    a picture in a narrower column)."""
+    ax1, _, ax2, _ = a['bbox']; bx1, _, bx2, _ = b['bbox']
+    return min(ax2, bx2) - max(ax1, bx1) >= 0.5 * max(1, min(ax2 - ax1, bx2 - bx1))
+
+
+FIGURE_NUMBER = re.compile(r'^\d{1,3}\.?\s+[A-ZÄÖÜ][A-ZÄÖÜ\-]{2,}')
+
+
+def captions_on_plates(page, gh):
+    """On a page of pictures without body text stage 2 takes the captions' size for the size of the text, and a longer
+    caption becomes a paragraph.  With the size of the book's text (``gh``) it is recognised: much smaller, on a page
+    with a picture, and opening with a figure number and a word in capitals."""
+    if not gh or not any(r['type'] == 'illustration' for r in page['regions']):
+        return
+    for r in page['regions']:
+        g = _glyph(r)
+        if r['type'] == 'paragraph' and g and g < 0.75 * gh and FIGURE_NUMBER.match(clean_text(r).lstrip()):
+            r['type'] = 'caption'
+            r['classification_reason'] = 'figure number, much smaller than the text of the book'
+
+
 def link_pages(pages):
     """Mark noise regions, then set continues_from / continues_to (object ids): between the last body paragraph of a
     page and the first of the next, and between consecutive body paragraphs of one column on a page (a paragraph that
     stage 2 split, e.g. at a margin mark)."""
-    prev = None
+    prev, prev_right, under = None, None, False
     for page in pages:
         page['regions'] = same_line_order(page['regions'])   # a run-in heading before the text to its right
         mark_noise(page)
     gh = body_glyph(pages)
+    gaps, gap = missing_scans(pages), False
     for page in pages:
+        gap |= id(page) in gaps
+        captions_on_plates(page, gh)
         paras = body_paragraphs(page, gh)
         if not paras:
             continue
-        col_right = {}
-        for r in paras:
-            col_right[r['bbox'][0] // 200] = max(col_right.get(r['bbox'][0] // 200, 0), r['bbox'][2])
+        col_right = {id(r): max(q['bbox'][2] for q in paras if _same_column(r, q)) for r in paras}
         for a, b in zip(paras, paras[1:]):
-            same_col = a['bbox'][0] // 200 == b['bbox'][0] // 200
-            if same_col and not b.get('continues_from') and \
-                    continues(a, b, same_page=True, right=col_right[a['bbox'][0] // 200]):
+            if _same_column(a, b) and not b.get('continues_from') and \
+                    continues(a, b, same_page=True, right=col_right[id(a)]):
                 a['continues_to'] = b['object_id']
                 b['continues_from'] = a['object_id']
         first = paras[0]
-        if prev is not None and continues(prev, first):
+        if prev is not None and (
+                continues(prev, first) or (not gap and not under and runs_on(prev, first, page, prev_right))):
             prev['continues_to'] = first['object_id']
             first['continues_from'] = prev['object_id']
-        prev = paras[-1]
+        prev, prev_right, gap = paras[-1], col_right[id(paras[-1])], False
+        under = note_under(prev, page)
     return pages
 
 
@@ -257,6 +333,12 @@ def build_units(pages):
     return out
 
 
+def scan_name(path):
+    """The scan a Stage 3 file belongs to: ``.../stages/<scan>/s3/page_structure_stage3.json`` -> ``<scan>``."""
+    path = Path(path)
+    return path.parent.parent.name if path.parent.name == 's3' else path.stem
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('inputs', nargs='+', type=Path, help='stage3 JSON files, in book order')
@@ -270,6 +352,7 @@ def main():
                 if r.get('object_id'):
                     r['object_id'] = 's%d-%s' % (k, r['object_id'])
             pg['input_index'] = k
+            pg['scan'] = scan_name(f)
             pages.append(pg)
     log.info('stage4','linking paragraphs across %d pages' % len(pages))
     link_pages(pages)
