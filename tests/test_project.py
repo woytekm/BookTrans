@@ -387,3 +387,25 @@ def test_data_bytes_leaves_out_the_scans(tmp_path):
     except OSError:
         return                                          # no hard links on this disk
     assert p.data_bytes() == before + 300               # one file with two names
+
+
+def test_a_prompt_of_the_projects_own(tmp_path, scans):
+    p = PR.Project.create(tmp_path / 'p', 'mybook', scans)
+    p.book_dir().mkdir(parents=True)
+    (p.book_dir() / 'document.json').write_text('{}', encoding='utf-8')
+    default = p.default_prompt('prompt')
+    assert p.prompt_text('prompt') == default and p.prompt_mark() == '' and '--prompt' not in p.translate_command()
+    p.translations_file.parent.mkdir(parents=True, exist_ok=True)
+    p.translations_file.write_text(json.dumps({'units': {'u1': {'pl': 'a'}, 'u2': {'pl': ''}}}), encoding='utf-8')
+    assert p.translated_otherwise() == 0
+    p.save_prompt('prompt', 'Górny Śląsk. Translate:\n')
+    c = p.translate_command()
+    assert c[c.index('--prompt') + 1] == str(p.prompt_file('prompt')) and '--rules' not in c
+    assert PR.Project.load(p.root).prompt_text('prompt') == 'Górny Śląsk. Translate:'
+    assert p.prompt_mark() and p.translated_otherwise() == 1
+    p.translations_file.write_text(json.dumps({'units': {'u1': {'pl': 'a', 'own_prompt': p.prompt_mark()}}}), encoding='utf-8')
+    assert p.translated_otherwise() == 0
+    p.save_prompt('prompt', default + '\n')
+    assert not p.prompt_file('prompt').exists() and p.translated_otherwise() == 1
+    with pytest.raises(ValueError):
+        p.save_prompt('rules', '  ')

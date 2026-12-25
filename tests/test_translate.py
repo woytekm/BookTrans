@@ -384,3 +384,19 @@ def test_a_cache_miss_says_what_changed(tmp_path, capsys):
     log = out.out + out.err
     assert 'NOTE: the translation rules changed since the last run' in log
     assert '2 x changed: the translation rules' in log and '1 x new text' in log
+
+
+def test_units_made_with_an_own_prompt_are_marked_and_an_old_wording_is_reused(tmp_path):
+    n = []
+
+    def call(p):
+        n.append(p)
+        return 'Portal w Byczynie jest prosty. Ma 3 stopnie.'
+    a = _args(tmp_path, only=['u0002'])
+    assert 'own_prompt' not in T.run(_doc(), a, call=call)['units']['u0002']
+    own = tmp_path / 'own.txt'
+    own.write_text('Another prompt:', encoding='utf-8')
+    b = _args(tmp_path, only=['u0002'], prompt=own)
+    unit = T.run(_doc(), b, call=call)['units']['u0002']
+    assert unit['own_prompt'] == T.own_mark('Another prompt:', T.read(a.rules)) and n[1].startswith('Another prompt:')
+    assert 'own_prompt' not in T.run(_doc(), a, call=call)['units']['u0002'] and len(n) == 2     # back: from the cache

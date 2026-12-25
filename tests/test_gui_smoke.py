@@ -1285,3 +1285,38 @@ def test_the_header_shows_the_size_of_the_project_data(app):
     text = app.info_lbl.cget('text')
     assert text.startswith('Scans: ') and '2 TIFF files' in text
     assert 'project data: ' + gui.human_bytes(app.project.data_bytes()) in text
+
+
+def test_the_translation_prompt_is_edited_for_the_project(app, monkeypatch):
+    import tkinter.messagebox as mb
+    p = app.project
+    answers = []
+    monkeypatch.setattr(mb, 'askyesnocancel', lambda *a, **k: answers.pop(0))
+    monkeypatch.setattr(p, 'translated_otherwise', lambda: 5 if p.prompt_mark() else 0)
+    app.run_translation()
+    run = app.run_window
+    assert 'default' in run.prompt_lbl.cget('text') and 'prompt changed' not in run.warn.cget('text')
+    run.prompt_btn.invoke()
+    w = app.prompt_window
+    w.withdraw()
+    try:
+        assert w.text('prompt') == p.default_prompt('prompt') and not w.dirty and str(w.save_btn.cget('state')) == 'disabled'
+        w.texts['prompt'].insert('1.0', 'Upper Silesia. ')
+        w._update()
+        assert w.dirty and 'Not saved' in w.note.cget('text')
+        answers.append(None)
+        assert not app._can_close_windows() and w.winfo_exists()              # Cancel: stay
+        w.save_btn.invoke()
+        assert p.prompt_text('prompt').startswith('Upper Silesia. ') and '5 texts' in w.note.cget('text')
+        assert 'own' in run.prompt_lbl.cget('text') and 'prompt changed' in run.warn.cget('text')
+        asked = []
+        monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: asked.append(a))
+        run.start()                                                            # the whole book: asks, here refused
+        assert run.run is None and 'prompt changed' in asked[-1][1]
+        w.to_default()
+        assert w.dirty
+        answers.append(True)
+        assert w.close() and not w.winfo_exists() and not p.prompt_file('prompt').exists()
+        assert 'default' in run.prompt_lbl.cget('text')
+    finally:
+        p.save_prompt('prompt', p.default_prompt('prompt'))

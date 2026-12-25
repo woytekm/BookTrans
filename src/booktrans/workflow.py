@@ -79,7 +79,12 @@ def _translate(p, doc):
     units = [(uid, text) for uid, text, _role, _upper, status in translate.collect(doc) if status == 'translate' and text.strip()]
     left = sum(1 for uid, text in units
                if not str(tr.get(uid, {}).get('pl', '')).strip() or tr[uid].get('source', text) != text)
-    return ('todo', '%s to do' % _n(left, 'text')) if left else ('done', _n(len(units), 'text'))
+    if left:
+        return 'todo', '%s to do' % _n(left, 'text')
+    mark = p.prompt_mark()
+    if any(tr[uid].get('own_prompt', '') != mark for uid, _text in units):
+        return 'todo', 'prompt changed'
+    return 'done', _n(len(units), 'text')
 
 
 def _settings(argv):
