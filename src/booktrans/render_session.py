@@ -314,11 +314,13 @@ class RenderSession:
 
     # ------------------------------------------------------------ adjustments
     def block_adjustment(self, bid):
-        return {k: v for k, v in self.overrides['blocks'].get(bid, {}).items() if k != 'base'}
+        if bid not in self.overrides['blocks']:
+            return {}
+        b = next((b for p in self.doc['pages'] for b in p['blocks'] if b['block_id'] == bid), None)
+        return RO.block_adjustment(self.overrides, b) if b else {}
 
     def page_adjustment(self, pi):
-        key = RO.page_key(self.doc['pages'][pi])
-        return {k: v for k, v in self.overrides['pages'].get(key, {}).items() if k != 'base'}
+        return RO.page_adjustment(self.overrides, self.doc['pages'][pi])
 
     def set_block(self, pi, bid, **adj):
         """Set adjustments of a block (None removes a key) and save ``review/render_overrides.json``.  Raises ValueError

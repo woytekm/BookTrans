@@ -179,7 +179,7 @@ class RunWindow(ProcessWindow):
         self.mode = mode
         self._redo0 = redo              # suggested spreads (the selected page's scan); the choice stays "keep finished"
         self.WHAT = 'OCR correction' if mode == 'ocrfix' else 'pipeline'
-        super().__init__(master, project, ('Re-run OCR correction: %s' if mode == 'ocrfix' else 'Run pipeline: %s') % project.name,
+        super().__init__(master, project, ('Apply corrections to the text: %s' if mode == 'ocrfix' else 'Run pipeline: %s') % project.name,
                          on_done=on_done, unsaved=unsaved)
         self.question = OutdatedDialog(self, len(self.outdated), self.choose_outdated) if mode == 'pipeline' and self.outdated else None
 

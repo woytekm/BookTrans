@@ -77,3 +77,14 @@ def test_page_adjustment_fixes_the_body_fit(tmp_path):
     b0, b1 = plan['pages'][0]['body'], plan['pages'][1]['body']
     assert b1['size_factor'] == 0.9 and b1['track_delta_em'] == 0.03
     assert abs(b1['size_px'] - 0.9 * b0['size_px'] / b0['size_factor']) < 0.05
+
+
+def test_a_stale_adjustment_is_replaced_not_revived():
+    import render_overrides as RO
+    old = {'block_id': 'b', 'text': 'alt'}
+    new = {'block_id': 'b', 'text': 'ganz anders'}
+    data = {'blocks': {}, 'pages': {}}
+    RO.set_block(data, old, max_width=1.7, anchor='left')
+    assert RO.block_adjustment(data, old) and RO.block_adjustment(data, new) == {}
+    RO.set_block(data, new, size_scale=0.9)
+    assert RO.block_adjustment(data, new) == {'size_scale': 0.9}

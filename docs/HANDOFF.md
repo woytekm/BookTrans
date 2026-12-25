@@ -7,7 +7,7 @@ this one is the map.
 Last updated: 2026-11-18. **Newest: the render window in the GUI** (section 11, `GUI.md` section 8, ADR-022) and the
 **rendering rework** (section 12: layout plan + per-page drawing, body text through
 line slots, flow kept in step with the pages; ADR-021). New since 2026-11-11: **a GUI** (projects, Run pipeline, word boxes and marks on the page image, the
-correction editor, Re-run OCR correction, Run translation; section 11, `GUI.md`) and **translation through Claude Code**
+correction editor, Apply to text, Run translation; section 11, `GUI.md`) and **translation through Claude Code**
 (`translate.py --provider claude-code`, the owner's Claude subscription; section 7b). Neither has been tried on a real book yet.
 
 ## 1. What the project is
@@ -135,8 +135,9 @@ write into it.
 | `src/booktrans/glossary.py`, `glossary/` | German -> Polish names and terms: lookup before translation, check after (`TRANSLATION.md`) |
 | `src/booktrans/illustrations.py`, `deskew.py`, `imgutil.py`, `log.py` | helpers |
 | `src/booktrans/gui.py` | **GUI main window**: projects, page list with OCR-correction counts, the page JSON in three views (`GUI.md`) |
+| `src/booktrans/workflow.py` | toolkit-free: which of the five steps of a book are done and which is next (`GUI.md`, section 8) |
 | `src/booktrans/gui_dialogs.py`, `gui_correction.py`, `gui_widgets.py` | new-project / environment / command dialogs; the OCR correction window (page image with marks, zoom, review-JSON editor, decisions); shared Tk widgets, colours, dark theme |
-| `src/booktrans/gui_run.py` | Tk: run windows: `RunWindow` (Run pipeline; mode `ocrfix`: Re-run OCR correction), `TranslateWindow` (Run translation) |
+| `src/booktrans/gui_run.py` | Tk: run windows: `RunWindow` (Run pipeline; mode `ocrfix`: Apply to text), `TranslateWindow` (Run translation) |
 | `src/booktrans/project.py` | toolkit-free: project folder, `project.json` (pipeline parameters, translation settings), the `booktrans.py`, `ocrfix.py` and `translate.py` commands |
 | `src/booktrans/carry.py` | moves edits and decisions to a new OCR text of the same passage (`review/ocr_texts.json`); used by the GUI on loading and by `ocrfix.py run` |
 | `src/booktrans/unit_edits.py`, `ocr_decisions.py` | the GUI's human work in `review/`: edited unit texts (hash-tied) and decisions on OCR flags; applied by `ocrfix.py run --edits/--decisions` |

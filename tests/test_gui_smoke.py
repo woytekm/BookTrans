@@ -293,7 +293,7 @@ def test_rerun_ocr_correction_runs_stage_5_alone(app, monkeypatch):
     import tkinter.messagebox as mb
     app.rerun_ocrfix()
     w = app.run_window
-    assert w.mode == 'ocrfix' and 'OCR correction' in w.title() and not hasattr(w, 'resume_btn')
+    assert w.mode == 'ocrfix' and 'Apply corrections' in w.title() and not hasattr(w, 'resume_btn')
     assert len(w.controls) == 2                                    # only the OCR-correction mode and "suggest"
     app.run_pipeline()                                             # the other mode replaces an idle window
     assert app.run_window is not w and app.run_window.mode == 'pipeline'
@@ -432,7 +432,7 @@ def test_translation_window_warns_about_a_stale_corrected_copy(app, monkeypatch)
     try:
         app.run_translation()
         w = app.run_window
-        assert 'Re-run OCR correction' in w.warn.cget('text')
+        assert 'Apply to text' in w.warn.cget('text')
         asked = []
         monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a), False)[1])
         w.start()
@@ -1249,3 +1249,32 @@ def test_the_icon_keeps_its_size_in_the_mac_app(app, monkeypatch):
     from PIL import ImageTk
     im = ImageTk.getimage(gui._icon_image(app, gui.ICON_BUSY))
     assert im.size == (512, 512) and im.getpixel((45, 256))[3] == 0 and im.getpixel((56, 256))[3] == 255     # 100 of 1024 px free
+
+
+def test_the_step_buttons_are_even_and_show_the_next_step(app):
+    tiles = list(app.steps.values())
+    assert [t.title.cget('text') for t in tiles] == [t for _k, t in gui.workflow.TITLES]
+    assert app.steps['translate'].note.cget('text') and [t._step for t in tiles].count('todo') == 1
+    app.geometry('960x540')
+    app.deiconify()
+    pump(app, lambda: app.winfo_width() == 960)
+    pump(app, lambda: tiles[0].winfo_width() > 100)
+    assert max(t.winfo_width() for t in tiles) - min(t.winfo_width() for t in tiles) <= 1
+    assert len({(t.winfo_height(), t.winfo_y()) for t in tiles}) == 1
+    assert len({(t.title.winfo_x(), t.title.winfo_y(), t.note.winfo_x(), t.note.winfo_y()) for t in tiles}) == 1
+    for t in tiles:                                                        # the names and the longest notes fit
+        t.show('todo', '107 scans to redo')
+        assert t.title.winfo_reqwidth() <= t.winfo_width() - t.title.winfo_x()
+        assert t.note.winfo_reqwidth() <= t.winfo_width() - t.note.winfo_x()
+    app.withdraw()
+
+
+def test_the_correct_words_step_opens_a_page_with_uncertain_words(app):
+    app.select_page(1)
+    pump(app)
+    app.steps['correct'].invoke()
+    want = 1 if next(r for r in app.rows if r['page'] == 1)['uncertain'] else next(r['page'] for r in app.rows if r['uncertain'])
+    assert list(app.windows) == [want]
+    app.windows[want].withdraw()
+    app.close_project()
+    assert all(t.state == 'disabled' and not t.note.cget('text') for t in app.steps.values())

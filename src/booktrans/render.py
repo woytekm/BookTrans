@@ -398,7 +398,7 @@ def remove_old_pages(out_dir, doc, whole=True):
 
 def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolution='auto', para_indent_em=None,
            tracking=None, size_scale=1.0, word_space=1.0, pages=None, settings=None, pdf=None, pdf_dpi=None,
-           output_dpi=None, position=None):
+           output_dpi=None, position=None, arguments=None):
     """Lay out the whole book, draw the pages ``pages`` (indexes; default all) into ``out_dir``.
 
     ``tracking``: None = fit the letter-spacing so the translation fills the original line widths; a number =
@@ -415,6 +415,8 @@ def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolutio
     st.update(settings or {})
     plan = make_plan(doc, trans, fonts, st)
     report = plan['report']
+    if arguments:
+        report['arguments'] = list(arguments)          # the command's options: workflow.py sees when the settings changed
     if ink is None or ink == 'auto':
         from typecolour import match_ink
         ink, report['ink_match'] = match_ink(doc, fonts)
@@ -533,7 +535,8 @@ def main():
     fonts.set_heading_scale(hs)
     names, rep = render(doc, trans, out, fonts, a.background, ink, a.resolution, a.paragraph_indent,
                         None if a.tracking == 'auto' else float(a.tracking), a.size_scale, a.word_space,
-                        pages=pages, settings=settings, pdf=a.pdf, pdf_dpi=a.pdf_dpi, output_dpi=a.dpi, position=a.page_position)
+                        pages=pages, settings=settings, pdf=a.pdf, pdf_dpi=a.pdf_dpi, output_dpi=a.dpi, position=a.page_position,
+                        arguments=sys.argv[1:])
     for s in stale:
         log.info('render', 'WARNING stale override (not applied): ' + s)
     for r in rep['units']:

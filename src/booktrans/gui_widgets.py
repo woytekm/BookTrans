@@ -40,6 +40,7 @@ FIND_BG, FIND_CUR_BG = '#6b5a12', '#a35d10'                                # sea
 CHECK_COLORS = {'collision': '#ff4d4d', 'overflow': '#ff8c1a', 'drift': '#c792ea', 'blank': '#6cb6ff',
                 'loose': '#e6c229', 'tight': '#e6c229'}
 AREA_COLORS = {'text': '#ffb02e', 'picture': '#c792ea'}                    # scan settings: areas marked by hand
+STEP_NEXT, STEP_HOVER = '#6ea8fe', '#383b40'                               # main window: frame of the next step, mouse over a step
 BLOCK_OUTLINE, SELECT_OUTLINE, ADJUSTED_OUTLINE = '#5a6f8a', '#33d17a', '#2fa8d6'
 
 JSON_TOKEN = re.compile(r'(?P<key>"(?:[^"\\]|\\.)*"(?=\s*:))|(?P<str>"(?:[^"\\]|\\.)*")'
@@ -296,6 +297,70 @@ def apply_dark_theme(root):
     st.configure('TLabelframe', background=BG, bordercolor=BORDER)
     st.configure('TLabelframe.Label', background=BG, foreground=FG)
     return st
+
+
+class StepButton(tk.Frame):
+    """One step of the workflow row: its number and name, below them a mark and a short note.  The size never depends on the
+    texts, so that a row of them (equal columns) looks even.  Works like a button: click, Tab with Return or space,
+    ``invoke``, ``state``."""
+    MARKS = {'done': '\u2713', 'todo': '\u25cf'}
+
+    def __init__(self, master, number, text, command):
+        super().__init__(master, background=PANEL, highlightthickness=2, highlightbackground=BORDER, highlightcolor=FG,
+                         takefocus=1, height=50, width=150)
+        self.command, self._state, self._step = command, 'normal', ''
+        self.pack_propagate(False)
+        self.grid_propagate(False)
+        small = tkfont.nametofont('TkDefaultFont').copy()
+        small.configure(size=11 if MAC else 9)
+        self._small = small
+        self.columnconfigure(1, weight=1)
+        for r in (0, 1):
+            self.rowconfigure(r, weight=1, uniform='line')
+        self.number = tk.Label(self, text=str(number), background=PANEL, foreground=MUTED, width=2, borderwidth=0)
+        self.title = tk.Label(self, text=text, background=PANEL, foreground=FG, anchor='w', borderwidth=0)
+        self.mark = tk.Label(self, background=PANEL, font=small, width=2, borderwidth=0)
+        self.note = tk.Label(self, background=PANEL, foreground=MUTED, font=small, anchor='w', borderwidth=0)
+        for w, r, c in ((self.number, 0, 0), (self.title, 0, 1), (self.mark, 1, 0), (self.note, 1, 1)):
+            w.grid(row=r, column=c, sticky='sw' if r == 0 else 'nw', padx=(5, 0) if c == 0 else (2, 4))
+        for w in (self, self.number, self.title, self.mark, self.note):
+            w.bind('<ButtonRelease-1>', self._released)
+        self.bind('<Enter>', lambda _e: self._paint(True))
+        self.bind('<Leave>', lambda _e: self._paint(False))
+        self.bind('<Return>', lambda _e: self.invoke())
+        self.bind('<space>', lambda _e: self.invoke())
+
+    def _released(self, e):
+        x, y = e.x_root - self.winfo_rootx(), e.y_root - self.winfo_rooty()
+        if 0 <= x < self.winfo_width() and 0 <= y < self.winfo_height():       # moved away before letting go: no click
+            self.invoke()
+
+    def invoke(self):
+        if self._state != 'disabled':
+            self.command()
+
+    def show(self, step='', note=''):
+        """``step``: 'done', 'todo' (the next one: framed), 'wait' or ''."""
+        self._step = step
+        self.mark.configure(text=self.MARKS.get(step, ''), foreground=STATUS_COLORS['ok'] if step == 'done' else STEP_NEXT)
+        self.note.configure(text=note)
+        super().configure(highlightbackground=STEP_NEXT if step == 'todo' else BORDER)
+
+    def _paint(self, over):
+        bg = BG if self._state == 'disabled' else STEP_HOVER if over else PANEL
+        super().configure(background=bg)
+        for w in (self.number, self.title, self.mark, self.note):
+            w.configure(background=bg)
+
+    def set_state(self, state):
+        self._state = state
+        super().configure(takefocus=0 if state == 'disabled' else 1)
+        self.title.configure(foreground=MUTED if state == 'disabled' else FG)
+        self._paint(False)
+
+    @property
+    def state(self):
+        return self._state
 
 
 # ---------------------------------------------------------------- images

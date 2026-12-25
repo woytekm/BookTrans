@@ -430,7 +430,7 @@ whole book.
 
 - `title_lines`: on a page without a text column, three or more lines around one centre keep that centre.
 - `split_rows` / `_split_row`: single-line blocks beside each other on such a page are set as one line, in one size (no less than
-  `ROW_SHRINK`), only when their translations do not fit in place and nobody adjusted them by hand.
+  `ROW_SHRINK`), only when one of the translations is wider than its printed piece. Of their adjustments by hand only the size counts then.
 - `make_plan.display_line`: one line in capitals on a page without running text is a title, not body text.
 - `_fixed_unit`, `entry_pitch`: an entry that needs more lines spreads them between its first and its last printed row, no closer
   than `ENTRY_LEADING`; smaller type only after that.
