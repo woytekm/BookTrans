@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.81 — the last words of a justified line are not a drawing
+
+- A word cut off from its line by a wide word space (*gehören,¹³  sowie*) was too short to count as text. Together with a footnote
+  rule below it, or with words of the next lines, it could pass as a small drawing, which covered the text and cut the paragraph.
+  Such words now count as text when a drawing is judged. This only removes false drawings, it never adds one.
+- *Run pipeline* says that finished scans were read by an older version. Only scans with such a false drawing change: redo those.
+
 ## 0.80 — progress of the OCR correction, a stopwatch on the icon
 
 - The OCR correction writes a line every 10 seconds: *unit 350 of 777 (44%), 1200 new words looked up*. It was silent until the end.

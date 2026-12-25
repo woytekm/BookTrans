@@ -188,6 +188,22 @@ def _glyph_stats(pieces, lab, n, inkpix):
     return cnt, glyph_ink
 
 
+LINE_END_GAP = 2.5     # x the height of the line: the widest word space of a justified line
+
+
+def _line_ends(st, lines, glyphs):
+    """Which blobs are a word or two cut off from their text line by a wide word space (a justified line, a note number):
+    too short for a line of their own, made of glyphs, within the rows of a line and close to it."""
+    out = np.zeros(len(st), bool)
+    rows = [st[i][:4] for i in np.nonzero(lines)[0]]
+    for i in np.nonzero(glyphs & ~lines)[0]:
+        x, y, ww, hh = st[i][:4]
+        out[i] = 4 <= hh and any(
+            y >= ly - 3 and y + hh <= ly + lh + 3 and max(x - lx - lw, lx - x - ww) <= LINE_END_GAP * lh
+            for lx, ly, lw, lh in rows)
+    return out
+
+
 def text_line_mask(ink):
     """Boolean mask of ink pixels that belong to text-line-shaped structures.
 
@@ -196,6 +212,12 @@ def text_line_mask(ink):
     ink is mostly made of such pieces.  Dimension lines, hatching, frames and
     halftone texture fail at least one of these tests.
     """
+    text, _, blobs = _text_lines(ink)
+    return text, blobs
+
+
+def _text_lines(ink):
+    """-> (ink of the text lines, the same with their cut-off ends (``_line_ends``), the closed blobs of the lines)."""
     closed = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (21, 1)))
     n, lab, st, _ = cv2.connectedComponentsWithStats(closed, 8)
     inkpix = ink > 0
@@ -211,16 +233,17 @@ def text_line_mask(ink):
     # Pale small print breaks letters into 2-3 px fragments (a 3x3 closing makes them letters again);
     # thin serif faces break into 1-px stems whose hairline joins vanish (a 5x3 closing rejoins them,
     # while letter spacing keeps neighbouring letters apart).  Normal text already passes on raw ink.
-    keep = np.zeros(n, bool)
+    keep, glyphs = np.zeros(n, bool), np.zeros(n, bool)
     for kernel in (None, (3, 3), (5, 3)):
         pieces = ink if kernel is None else cv2.morphologyEx(
             ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, kernel))
         cnt, glyph_ink = _glyph_stats(pieces, lab, n, inkpix)
         keep |= (shape_ok & (cnt >= np.maximum(3, 0.04 * widths))
                  & (glyph_ink >= 0.40 * np.maximum(1, total_ink)))
-    keep[0] = False
+        glyphs |= (cnt >= 1) & (glyph_ink >= 0.40 * np.maximum(1, total_ink))
+    keep[0] = glyphs[0] = False
     line_blobs = keep[lab]
-    return line_blobs & inkpix, line_blobs
+    return line_blobs & inkpix, (keep | _line_ends(st, keep, glyphs))[lab] & inkpix, line_blobs
 
 
 def _merge_boxes(boxes, gap):
@@ -270,7 +293,9 @@ def detect_line_art(gray, side, exclude=(), margins=None):
     for x1, y1, x2, y2 in exclude:
         ink[max(0, y1):y2, max(0, x1):x2] = 0
 
-    text_ink, line_blobs = text_line_mask(ink)
+    # The ends count when a candidate is judged, not when it is collected: with less loose ink the pieces of a badly printed
+    # text form smaller candidates, which then pass as drawings.
+    _, text_ink, line_blobs = _text_lines(ink)
     zone = cv2.dilate(line_blobs.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     nontext = (ink > 0) & ~zone
     closed = cv2.morphologyEx((nontext * 255).astype(np.uint8), cv2.MORPH_CLOSE,

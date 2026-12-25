@@ -26,7 +26,7 @@ This document distinguishes the intended pipeline from the currently implemented
    Line drawings are the ink that is not part of a text line (`illustrations.text_line_mask`). The glyph tests of a
    text line run on the raw ink and on a 3x3 and a 5x3 closing (pale small print breaks letters into fragments, a thin
    face into 1-px stems); passing any of them is enough. A line-drawing candidate whose box holds more than half
-   text-line ink is text (`LINE_ART_MAX_TEXT`, `_mostly_text`; drawings measure 0-15 %, a footnote block ~75 %) -
+   text-line ink is text (`LINE_ART_MAX_TEXT`, `_mostly_text`; words cut off from their line by a wide word space count, `_line_ends`; drawings measure 0-15 %, a footnote block ~75 %) -
    before, footnotes with a rule and a letter-spaced line became a "drawing" (scan 0010, p71).
 4. Propose large image/drawing regions using threshold contours and simple size/density/overlap heuristics.
 5. Run Tesseract on text crops.

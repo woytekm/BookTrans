@@ -115,3 +115,42 @@ def test_mostly_text_measures_ink_inside_the_box():
     text = np.zeros((100, 100), bool); text[10:70, 10:90:3] = True
     assert ill._mostly_text(ink, text, (0, 0, 100, 100))
     assert not ill._mostly_text(ink, np.zeros_like(text), (0, 0, 100, 100))
+
+
+def _justified_end(img, rng, gap):
+    """Scan 0019 p29: the last word of the text stands ``gap`` px after its line, a thin footnote rule in pieces below."""
+    glyph_line(img, 120, 780, 300, rng)
+    glyph_line(img, 120, 700, 324, rng)
+    img[325:335, 680:700:4] = 25; img[325:335, 681:700:4] = 25; img[334, 680:700] = 25      # it ends exactly at 700
+    glyph_line(img, 700 + gap, 700 + gap + 42, 324, rng)
+    img[314:316, 722] = 40                                    # a loose dot above it
+    img[366, 120:600] = 60
+    img[366, 690:780] = 60
+
+
+def test_the_last_word_of_a_justified_line_and_a_rule_are_not_a_drawing(monkeypatch):
+    img, rng = text_page(n_lines=0)
+    _justified_end(img, rng, 26)
+    assert ill.detect_line_art(img, 'L') == []
+    monkeypatch.setattr(ill, 'LINE_END_GAP', 0)
+    assert len(ill.detect_line_art(img, 'L')) == 1            # what the rule is for
+
+
+def test_line_ends_are_glyphs_in_the_row_and_near():
+    st = np.array([[0, 0, 0, 0, 0], [100, 100, 400, 16, 0], [525, 102, 40, 9, 0], [50, 104, 20, 9, 0], [560, 102, 40, 9, 0],
+                   [525, 112, 40, 9, 0], [525, 102, 40, 30, 0], [525, 102, 40, 9, 0], [525, 108, 40, 1, 0]])
+    line = np.arange(9) == 1
+    glyphs = np.arange(9) != 7
+    glyphs[0] = False
+    #   the word after the line and the one before it; not: too far, in the next row, too high, no glyphs, a rule
+    assert np.nonzero(ill._line_ends(st, line, glyphs))[0].tolist() == [2, 3]
+
+
+def test_a_labelled_drawing_beside_text_is_still_found():
+    img, rng = text_page(y0=700, n_lines=20)
+    draw_figure(img, (150, 200, 500, 500))
+    for y in (240, 330, 420):
+        glyph_line(img, 520, 640, y, rng)                     # labels, with a short piece of each at the drawing
+        glyph_line(img, 440, 470, y, rng)
+    found = ill.detect_line_art(img, 'R')
+    assert len(found) == 1 and found[0]['bbox'][0] <= 152 and found[0]['bbox'][3] >= 498
