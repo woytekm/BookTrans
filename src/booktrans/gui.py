@@ -603,10 +603,10 @@ class MainWindow(tk.Tk):
         return True
 
     def _can_close_windows(self):
-        """False when the user cancels because a correction window has unsaved changes."""
-        w = getattr(self, 'prompt_window', None)
-        if w is not None and w.winfo_exists() and not w.close():
-            return False
+        """False when the user cancels because a window has unsaved changes."""
+        for w in (getattr(self, 'prompt_window', None), getattr(self, 'scans_window', None)):
+            if w is not None and w.winfo_exists() and not w.close():
+                return False
         dirty = [w for w in self.windows.values() if w.dirty]
         if not dirty:
             return True

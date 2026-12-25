@@ -1181,6 +1181,58 @@ def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
         a.quit_app()
 
 
+def test_scan_settings_ask_before_changes_are_lost(tmp_path, demo_dir, monkeypatch):
+    import gui_scans
+    asked, answer = [], [None]
+    monkeypatch.setattr(gui_scans.messagebox, 'askyesnocancel', lambda title, msg, **k: (asked.append(title), answer[0])[1])
+    a = _fresh(tmp_path, demo_dir)
+    stored = lambda: Project.load(a.project.root).scans
+    area = {'kind': 'text', 'box': [.1, .1, .3, .2]}
+
+    def window():
+        a.open_scans()
+        a.scans_window.withdraw()
+        pump(a, lambda: a.scans_window._shown)
+        return a.scans_window
+    try:
+        w = window()
+        w._set_areas([area])
+        w._undo_area()                                             # back to what is stored: nothing to ask
+        assert w.close() and not asked
+        w = window()
+        w._set_areas([area])
+        assert w.close() is False and w.winfo_exists() and stored() == {}                 # Cancel: stay
+        assert not a._can_close_windows() and w.winfo_exists()                            # quitting asks, too
+        answer[0] = False
+        assert w.close() and not w.winfo_exists() and stored() == {}                      # No: discarded
+        answer[0] = True
+        w = window()
+        w.v_tilt['L'].set('steep')                                 # cannot be saved: the window stays
+        assert w.close() is False and 'number of degrees' in w.note.cget('text')
+        w._set_areas([area])
+        w.v_tilt['L'].set('1.5')                                   # typed, not confirmed
+        assert w.close() and stored() == {'demo_0001': {'straighten': {'L': 1.5}, 'areas': [area]}}
+        n = len(asked)
+        assert window().close() and len(asked) == n
+
+        a.run_pipeline()
+        r = a.run_window
+        r.withdraw()
+        w = window()
+        assert r._prepare() and len(asked) == n                    # open, but nothing to save
+        w._set_areas([])
+        answer[0] = None
+        assert r._prepare() is None and asked[n:] == ['Unsaved scan settings']
+        answer[0] = False
+        assert r._prepare() and 'areas' in stored()['demo_0001']
+        answer[0] = True
+        assert r._prepare() and stored() == {'demo_0001': {'straighten': {'L': 1.5}}}
+        assert w.winfo_exists() and not w.unsaved()
+    finally:
+        answer[0] = False
+        a.quit_app()
+
+
 def test_scan_settings_prev_and_next(tmp_path, demo_dir):
     a = _fresh(tmp_path, demo_dir)
     try:

@@ -279,7 +279,8 @@ window lists all scans, also those left out; what is set applies to all selected
 a picture* (whole scan, or one page of a spread) skips OCR and translation, and the render shows the scan as it is; *Straighten* takes
 degrees per page (positive: the lines run down to the right; empty: measured by the pipeline; 0: leave it; since 0.84 the
 pipeline measures what is left after your value and corrects it by up to 1.5°, if the page has six or more long lines) or a line dragged along the
-text in the preview; *Leave this scan out of the book* keeps its finished stages. OK stores `scans` in `project.json`. Each scan
+text in the preview; *Leave this scan out of the book* keeps its finished stages. OK stores `scans` in `project.json`; closing the window in any other way asks about
+changes that are not saved, and so does starting the pipeline while it is open with some (since 0.90, `ScanSettingsWindow.unsaved`). Each scan
 notes the settings it was read with in `stages/<scan>/reading.json`; a run with *Keep finished spreads* redoes those where they differ
 (`Project.scans_to_redo`), and the run window names them. A scan read before 0.75 has no note and counts as read without settings,
 except that a layout it already has is no change.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.90 — no scan settings lost by closing the window
+
+- *Scan settings* asks when it is closed with changes that are not saved (*Cancel*, Esc, the close button, opening another project, quitting):
+  save them, discard them, or go back. Before, marked areas and other settings were lost without a word unless *OK* was pressed.
+- *Run pipeline* asks when that window is open with changes that are not saved: save them and run, run without them, or do not start.
+
 ## 0.89 — text on a drawing
 
 - A text area marked in *Scan settings* may lie on a picture, found or marked. The text in it is read, translated and set like any other, and
