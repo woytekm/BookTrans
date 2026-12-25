@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.78 — paging through the scans, no old pages in the render folder
+
+- *Scan settings* has **◀ Prev** and **Next ▶** (also PageUp / PageDown) and shows *scan 3 of 108*. Zoom and marking tool stay, and the
+  next scan is loaded ahead.
+- **A render removes the page images that are no page of the book any more.** When a scan became a single page or was left out, the
+  later pages got other numbers and sides, and the old files stayed among the new ones. There is no need to empty the `render` folder
+  by hand. `book.pdf` and files with other names are never removed.
+
 ## 0.77 — text and picture areas marked by hand
 
 - **Mark text area** and **Mark picture area** in *Scan settings*: draw a rectangle where the program misses a subtitle, reads it only

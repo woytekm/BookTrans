@@ -274,6 +274,7 @@ it. A new area replaces all older ones it crosses. Automatic detection stays on 
 areas painted over; a picture it finds across a text area is cut back to its largest part beside the area, one that crosses a picture area is
 dropped. Text beside an area stays automatic. One text area is one block and is not joined to a neighbour on the page; a paragraph
 at the end of a page can still go on on the next page. Boxes are stored as fractions of the scan before it is divided and straightened.
+*◀ Prev* / *Next ▶* or PageUp / PageDown go through the scans.
 Zoom with +, − or Ctrl/Cmd and the wheel; dashed outlines show what the last run found.
 
 **What to process** (*Run pipeline*, since 2026-11-20): *Everything from scratch* (deletes the result folder first),
@@ -327,7 +328,8 @@ illustration is removed or text) brings it back. The decisions are applied by th
 `translate.py --figure-edits` (both passed by the project's commands); tied to the page and the drawing's box, stale
 when a re-run of stage 1 finds it elsewhere.
  *Render book…* (`gui_run.RenderRunWindow`): pages (as in the page list; blank = all),
-resolution, *book.pdf*, then `render.py` as a subprocess -> `<project>/render/`; *Output folder* opens it.
+resolution, *book.pdf*, then `render.py` as a subprocess -> `<project>/render/`; *Output folder* opens it. Page images
+of earlier renders that are no page of the book any more are removed (`render.remove_old_pages`).
 
 **OCR correction window** (`gui_correction.py`): target design for stage C, one window per page, top to bottom:
 1. *Header*: page, side, source TIFF, counts, legend, previous/next page, "next mark".
