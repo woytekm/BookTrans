@@ -67,7 +67,8 @@ the unit, keyed by a fingerprint of the **German it was translated from** (the t
 not by the unit number, which changes when the pipeline runs again. The unit number and save time are stored only for a human
 reading the file. A correction whose German no longer exists (OCR corrected, text changed) is *orphaned*: not applied, not
 deleted, listed in the Book tab (*Show…*). Saving the machine text again removes the correction; every save keeps one backup
-(`text_edits.json.bak`). Applied units carry `edited` and `pl_machine` in the plan's translation view.
+(`text_edits.json.bak`). When a new reading changes only a letter or two of the German, the edit goes along (`follow`, against
+the `german` kept with it; same numbers, 96 % of the letters). Applied units carry `edited` and `pl_machine` in the plan's translation view.
 
 **Pages kept as a picture** (scan settings, `type: picture`): `draw_page` returns the scan itself, with no ink cleaning, trimming or
 centring, and such pages do not count for the page size of the `centered` position (`render.shown_as_scanned`).
@@ -424,3 +425,12 @@ whole book.
 - Detecting emphasis in the scan and keeping it through the translation (the renderer is ready, see above).
 - A searchable vector PDF (see *TODO* under PDF).
 - Re-typesetting page numbers.
+
+## Title pages and long contents entries (0.84)
+
+- `title_lines`: on a page without a text column, three or more lines around one centre keep that centre.
+- `split_rows` / `_split_row`: single-line blocks beside each other on such a page are set as one line, in one size (no less than
+  `ROW_SHRINK`), only when their translations do not fit in place and nobody adjusted them by hand.
+- `make_plan.display_line`: one line in capitals on a page without running text is a title, not body text.
+- `_fixed_unit`, `entry_pitch`: an entry that needs more lines spreads them between its first and its last printed row, no closer
+  than `ENTRY_LEADING`; smaller type only after that.

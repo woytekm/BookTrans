@@ -89,3 +89,22 @@ def test_human_text_may_use_every_render_tag_but_balanced():
     assert TE.warnings('Ut <u>ipse</u>.') == ['tag <u>']
     import translate as T
     assert T.tag_problems('Ut <f2>ipse</f2>.') == 'tag <f2>'                  # the model's answers: titles only
+
+
+def test_an_edit_follows_a_german_read_a_little_differently():
+    old = 'DIE ST. JAKOBUS-PFARRKIRCHE IN NEISSE, DER OÖSTLICHSTE VERTRETER DER HALLENKIRCHEN 1532'
+    new = 'DIE ST. JAKOBUS-PFARRKIRCHE IN NEISSE, DER ÖSTLICHSTE VERTRETER DER HALLENKIRCHEN 1532'
+    def trans(german):
+        return {'units': {'u9': {'source': german, 'pl': 'maszyna'}}}
+    d = TE.empty()
+    TE.set_edit(d, old, 'u2', 'człowiek')
+    assert TE.follow(d, trans(new)) == 1
+    tr, applied, orphans = TE.apply(trans(new), d)
+    assert applied == ['u9'] and not orphans and tr['units']['u9']['pl'] == 'człowiek'
+    for other in (new.replace('1532', '1533'), 'DIE PFARRKIRCHE IN NEISSE', new.replace('JAKOBUS-PFARRKIRCHE', 'BARBARAKAPELLE')):
+        d = TE.empty()
+        TE.set_edit(d, old, 'u2', 'człowiek')
+        assert TE.follow(d, trans(other)) == 0 and TE.apply(trans(other), d)[2]     # another text: listed, not used
+    d = TE.empty()                                                          # an edit saved before 0.84 learns its German
+    d['edits'][TE.fingerprint(old)] = {'pl': 'człowiek', 'unit': 'u2'}
+    assert TE.follow(d, trans(old)) == 0 and TE.follow(d, trans(new)) == 1

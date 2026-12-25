@@ -503,7 +503,9 @@ def main():
     trans = json.loads(a.translations.read_text(encoding='utf-8'))
     if a.text_edits:
         import text_edits as TE
-        trans, applied, orphans = TE.apply(trans, TE.load(a.text_edits), doc)
+        edits = TE.load(a.text_edits)
+        TE.follow(edits, trans, doc)
+        trans, applied, orphans = TE.apply(trans, edits, doc)
         log.info('render', 'text edits: %d unit(s) with a human correction%s' % (
             len(applied), '; %d edit(s) match no unit (the German changed) and are not used' % len(orphans) if orphans else ''))
     out = a.output or a.document.parent / 'render'

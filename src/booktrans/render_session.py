@@ -254,6 +254,7 @@ class RenderSession:
 
     # ------------------------------------------------------------ human text corrections
     def _apply_text_edits(self):
+        TE.follow(self.text_edits, self.trans_machine, self.doc)
         self.trans, self.edited, self.orphans = TE.apply(self.trans_machine, self.text_edits, self.doc)
 
     def text_of(self, uid):

@@ -164,6 +164,13 @@ def is_noise(block):
     return n < 2 or (block['bbox'][2] - block['bbox'][0] < 2.5 * gh and n < 4)
 
 
+def _edge_strip(page, block):
+    """The dark edge of the scan read as a row of one character (``22222``) at the head or foot of the page."""
+    t = re.sub(r'\s+', '', block.get('text') or '')
+    return len(t) >= 4 and len(set(t)) == 1 and (block['bbox'][1] < 0.04 * page['height'] or
+                                                 block['bbox'][3] > 0.96 * page['height'])
+
+
 def _even_grid(slots, pitch):
     """Put each run of slots of a column on one even line grid: a run ends at a gap of more than 1.6 lines (a figure,
     a heading); within a run, top = a + b * line number, fitted by least squares to the measured tops.  Small gaps
@@ -963,13 +970,102 @@ def _keep_clear_of_figure(page, b, lines, asc, desc, size, noise=()):
     return shift
 
 
+def title_lines(page, noise=()):
+    """The lines of a title page (a page without a text column): ``{block_id: widest width}`` of the blocks printed around
+    one centre, three or more of different lengths.  Their translation stays on that centre, whatever its length."""
+    if page['layout'].get('columns') or page.get('type') == 'contents':
+        return {}
+    bl = [b for b in page['blocks'] if b['kind'] == 'text' and b.get('unit_id') and b['block_id'] not in noise
+          and b['role'] != 'caption']
+    mid = lambda b: (b['bbox'][0] + b['bbox'][2]) / 2
+    best = []
+    for b in bl:
+        near = [o for o in bl if abs(mid(o) - mid(b)) <= 8]
+        if len(near) > len(best):
+            best = near
+    ws = [b['bbox'][2] - b['bbox'][0] for b in best]
+    if len(best) < 3 or min(ws) > 0.9 * max(ws):
+        return {}
+    c = float(np.median([mid(b) for b in best]))
+    full = 2 * min(c - min(b['bbox'][0] for b in bl), max(b['bbox'][2] for b in bl) - c)
+    return {b['block_id']: full for b in best}
+
+
+ROW_SHRINK = 0.7                 # a line read in pieces is set at no less than this part of its size
+
+
+def _split_row(page, group, tr, fonts, ratios, settings, limit):
+    """One printed line that was read as several blocks beside each other: when their translations do not fit side by side,
+    they are set as one line, one after the other, in one size.  -> [(unit, block, style, upper, size, x, line)] or None
+    (they fit, or not even so)."""
+    parts = []
+    for uid, b in group:
+        style, upper = block_style(b)
+        r = ratios.get(style, ratios['regular'])
+        size, s_h, s_w = calibrated_size(b, fonts, style, upper, r, FIT_UP)
+        if upper:
+            size = float(min(max(s_w, 0.7 * s_h), 1.15 * s_h))
+        parts.append([uid, b, style, upper, size * settings['size_scale']])
+    size = min(p[4] for p in parts)
+
+    def line_of(p):
+        text = tr[p[0]]['pl'].strip()
+        lines, _ = typeset(upper_keep_tags(text) if p[3] else text, fonts.get(p[2], size * M), 1e9, 0.0, False,
+                           space_factor=settings['word_space'], fonts_for=lambda st: fonts.get(st, size * M),
+                           style=p[2], hyphenate=False)
+        return lines
+    set_ = [line_of(p) for p in parts]
+    if any(len(l) != 1 or l[0]['scale'] != 1.0 for l in set_):     # line breaks or heading sizes set by hand
+        return None
+    ws = [l[0]['width'] / M for l in set_]
+    boxes = [b['bbox'] for _, b in group]
+    gaps = [max(b[0] - a[2], 0.9 * size) for a, b in zip(boxes, boxes[1:])]
+    ends = [b[0] - 0.4 * size for b in boxes[1:]] + [limit + 1]
+    if all(box[0] + w <= end for box, w, end in zip(boxes, ws, ends)):
+        return None
+    k = min(1.0, (limit - boxes[0][0]) / (sum(ws) + sum(gaps)))
+    if k < ROW_SHRINK:
+        return None
+    size *= k
+    out, x = [], boxes[0][0]
+    for i, p in enumerate(parts):
+        line = line_of(p)[0]
+        x = max(x, boxes[i][0]) if x + sum(ws[i:]) * k + sum(gaps[i:]) * k <= limit - (boxes[i][0] - x) else x
+        out.append((p[0], p[1], p[2], p[3], size, x, line))
+        x += line['width'] / M + (gaps[i] * k if i < len(gaps) else 0)
+    return out
+
+
+def split_rows(page, units):
+    """Groups of single-line units standing on one line of a title page: [[(unit, block), ...]], left to right."""
+    if page['layout'].get('columns') or page.get('type') == 'contents':
+        return []
+    todo = sorted(units, key=lambda t: t[1]['bbox'][0])
+    out = []
+    while todo:
+        run = [todo.pop(0)]
+        for t in list(todo):
+            a, b = run[-1][1], t[1]
+            h = min(a['bbox'][3] - a['bbox'][1], b['bbox'][3] - b['bbox'][1])
+            if _overlap(a['bbox'][1], a['bbox'][3], b['bbox'][1], b['bbox'][3]) > 0.5 * h and block_style(a) == block_style(b) \
+                    and 0 <= b['bbox'][0] - a['bbox'][2] <= 4 * h:
+                run.append(t); todo.remove(t)
+        if len(run) > 1:
+            out.append(run)
+    return out
+
+
+ENTRY_LEADING = 1.25             # the closest lines of a contents entry that needs more of them, × the size
+
+
 def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pages, base=None, size_cap=None,
-                noise=(), emit=True, floors=None):
+                noise=(), emit=True, floors=None, centred=None):
     """Set a heading, caption, byline or footnote in its frame.  Captions (``base``: the shared size and spacing of
     their kind, ``size_cap``: the largest size allowed, to match the other captions of the page) take room from the
     free space around them, follow their figure's alignment and are never hyphenated.  A caption that does not fit
     over a body paragraph takes up to ``CAPTION_PUSH_LINES`` of its lines instead of overflowing; its ink bottom plus
-    the kept gap goes to ``floors`` ({page index: [(x1, x2, top, floor)]}) so the body flow starts below it."""
+    the kept gap goes to ``floors`` ({page index: [(x1, x2, top, floor)]}) so the body flow starts below it.
+    ``centred``: the widest width of a line of a title page, which stays on its centre (``title_lines``)."""
     first = frames[0][1]
     page = doc['pages'][frames[0][0]]
     adj = settings['blocks'].get(first['block_id'], {})
@@ -1018,9 +1114,11 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         if (lo2, hi2) != (lo, hi):
             Ws_wide = widths(lo2, hi2)
     else:
-        anchor = adj.get('anchor') or anchor_of(first, col)
+        anchor = adj.get('anchor') or ('center' if centred else anchor_of(first, col))
         Ws = [W0]
-        if col:
+        if centred:
+            Ws = sorted({W0} | {min(centred, W0 * k) for k in (1.06, 1.12, 1.2, 1.3) if centred > W0} | {max(W0, centred)})
+        elif col:
             avail = (col['right'] - first['bbox'][0]) if anchor == 'left' else (first['bbox'][2] - col['left'])
             # do not grow into a neighbouring block on the same rows (side-by-side captions)
             fx1, fy1, fx2, fy2 = first['bbox']
@@ -1103,6 +1201,25 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                 break
         if chosen:
             break
+    entry_pitch = None
+    if in_contents and first['role'] == 'contents_entry' and capacity >= 2 and len(frames) == 1 \
+            and (not chosen or chosen[0] < 0.9):
+        # more lines than printed: closer together, between the first row and the row of the page number, rather than
+        # smaller type or a line over the next entry
+        span = tops0[-1] - tops0[0]
+        for shrink in ladder:
+            size = size0 * shrink
+            track0 = tracking * size if tracking is not None else (base_track_em or 0.0) * size
+            for n in range(capacity + 1, capacity + 4):
+                if span / (n - 1) < ENTRY_LEADING * size:
+                    break
+                res = fit(size, track0, [n], Ws)
+                if res:
+                    chosen = (shrink, res[0], res[1], res[2], size, track0)
+                    entry_pitch = span / (len(res[1]) - 1)
+                    break
+            if entry_pitch:
+                break
     below = space['below']
     if not chosen and roomy and grow == 'down' and below is not None and below['role'] == 'paragraph':
         # over a body paragraph: rather than run into it, take up to CAPTION_PUSH_LINES of its lines - the body flow
@@ -1134,6 +1251,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
             report['warnings'].append('%s: needs %d lines, frame holds %d (overflow)' % (uid, len(lines), max_lines(size)))
     shrink, Wc, lines, relaxed, size, track = chosen
     pitch_s, room = pitch_at(size), max_lines(size)
+    if entry_pitch:
+        pitch_s, room = entry_pitch, len(lines)
     r = ratios.get(style, ratios['regular'])
     asc = (r['cap'] if upper else r['asc']) * size
     if emit:
@@ -1147,6 +1266,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                     tops = [tops[-1] - (n_here - 1 - k) * pitch_s for k in range(n_here)]
                 else:
                     tops = [tops[0] + k * pitch_s for k in range(n_here)]
+            if entry_pitch:
+                tops = [tops[0] + k * entry_pitch for k in range(n_here)]
             if first.get('page_ref') and n_here < len(tops):
                 tops = tops[-n_here:]                 # fewer lines than printed: the last stays on the row of its number
             shift = 0
@@ -1288,10 +1409,11 @@ def make_plan(doc, trans, fonts, settings=None):
     for pi, page in enumerate(doc['pages']):
         cols = page['layout'].get('columns') or []
         for b in page['blocks']:
-            if b['kind'] == 'text' and is_noise(b):
+            strip = b['kind'] == 'text' and _edge_strip(page, b)
+            if b['kind'] == 'text' and (strip or is_noise(b)):
                 noise.add(b['block_id'])
                 outside = cols and (b['bbox'][2] < cols[0]['left'] - 20 or b['bbox'][0] > cols[-1]['right'] + 20)
-                if outside or b.get('inside_removed'):  # (or a scrap inside an illustration a human removed)
+                if strip or outside or b.get('inside_removed'):  # (or a scrap inside an illustration a human removed)
                     plan['pages'][pi].setdefault('dropped', []).append(b['block_id'])
                 else:
                     plan['pages'][pi]['keep'].append(b['block_id'])
@@ -1331,9 +1453,18 @@ def make_plan(doc, trans, fonts, settings=None):
             keep(fr, None)
             report.setdefault('kept_by_hand', []).append(u)
             del chains[u]
+    running = {pi for pi, p in enumerate(doc['pages']) for b in p['blocks']     # pages with running text
+               if b['kind'] == 'text' and b['block_id'] not in noise and b.get('line_count', 1) >= 2
+               and (b['role'] == 'paragraph' or looks_like_body(b))}
+
+    def display_line(pi, b):                      # a title alone on its page: one line in capitals
+        return pi not in running and b['role'] == 'paragraph' and b.get('line_count', 1) <= 1 and block_style(b)[1]
+
     def body_like(pi, b):                         # a paragraph in the text column, not a narrow note beside it
         cols = doc['pages'][pi]['layout'].get('columns') or []
         if b['role'] != 'paragraph' and not looks_like_body(b):
+            return False
+        if display_line(pi, b):
             return False
         if not cols:
             return True
@@ -1360,14 +1491,40 @@ def make_plan(doc, trans, fonts, settings=None):
                               base=bases[uid], noise=noise, emit=False)
             key = (res['page_index'], bases[uid][0])
             page_cap[key] = min(page_cap.get(key, 1e9), res['size_px'])
+    centred = {}                                  # block -> the widest its line may be, on its own centre
+    for pi, page in enumerate(doc['pages']):
+        centred.update(title_lines(page, noise))
+        centred.update({b['block_id']: b['bbox'][2] - b['bbox'][0] for b in page['blocks'] if b['kind'] == 'text'
+                        and b.get('unit_id') and b['block_id'] not in noise and display_line(pi, b)})
+    in_row = set()                                # units set together as the one line they were
+    lone = {}
+    for u in fixed_units:
+        pi, b = chains[u][0]
+        if u in tr and len(chains[u]) == 1 and b['line_count'] <= 1 and b['role'] != 'caption' and not st['blocks'].get(b['block_id']):
+            lone.setdefault(pi, []).append((u, b))
+    for pi, units in lone.items():
+        page = doc['pages'][pi]
+        for group in split_rows(page, units):
+            limit = max(b['bbox'][2] for b in page['blocks'] if b['kind'] == 'text' and b.get('unit_id') and b['block_id'] not in noise)
+            for u, b, style, upper, size, x, line in _split_row(page, group, tr, fonts, ratios, st, limit) or []:
+                r = ratios.get(style, ratios['regular'])
+                top = min(g['bbox'][1] for _, g in group)
+                plan['pages'][pi]['lines'].append(_plan_line(line, u, b['block_id'], b['role'], style, size, 0.0, x,
+                                                             top + (r['cap'] if upper else r['asc']) * size, upper=upper))
+                report['units'].append({'unit': u, 'kind': b['role'], 'lines': 1, 'capacity': 1, 'size_px': round(size, 2),
+                                        'tracking_px': 0.0, 'tracking_em': 0.0, 'lines_original': 1, 'shrink': 1.0,
+                                        'page_index': pi})
+                in_row.add(u)
     for uid in fixed_units:
+        if uid in in_row:
+            continue
         if uid not in tr:
             keep(chains[uid], '%s: no translation; original pixels kept' % uid)
             continue
         cap = page_cap.get((chains[uid][0][0], bases[uid][0])) if uid in bases else None
         report['units'].append(_fixed_unit(doc, uid, chains[uid], tr[uid]['pl'].strip(), fonts, ratios, st, report,
                                            plan['pages'], base=bases.get(uid) or entry_type.get(uid), size_cap=cap, noise=noise,
-                                           floors=floors))
+                                           floors=floors, centred=centred.get(chains[uid][0][1]['block_id'])))
     unit_info = {}
     if body_units:
         flow = _Flow(doc, tr, fonts, st, chains, body_units, ratios, report, floors)

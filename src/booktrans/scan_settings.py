@@ -8,8 +8,8 @@ Most scans of a book are alike; a cover, a blank leaf, a colour chart or one cro
 * ``layout``      ``spread`` | ``page`` | ``crop`` instead of the project's
 * ``picture``     ``all`` | ``left`` | ``right``: the page is not read and not translated, the render shows it as scanned
                   (left / right: one page of a spread)
-* ``straighten``  degrees by page side (``L``, ``R``; ``P`` for a scan that is one page) instead of the measured tilt; positive:
-                  the text lines run down to the right; 0: leave the page as it is
+* ``straighten``  degrees by page side (``L``, ``R``; ``P`` for a scan that is one page) where the measuring of the tilt starts
+                  (``deskew.refine_by_hand``); positive: the text lines run down to the right; 0: leave the page as it is
 * ``areas``       parts of the scan marked by hand as text or as a picture (``areas.py``)
 * ``leave_out``   the scan is not part of the book (its finished stages are kept)
 
