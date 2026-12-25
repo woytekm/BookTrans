@@ -729,13 +729,25 @@ def test_run_window_offers_to_redo_scans_read_by_an_older_version(edit_app):
     w = a.run_window
     w.withdraw()
     assert w.outdated == ['demo_0001'] and w.what.get() == 'resume'
+    q = w.question                                                 # asked at once
+    assert '1 finished scan was read by an older version' in q.winfo_children()[0].winfo_children()[0].cget('text')
+    q.cancel_btn.invoke()                                          # back to the run window, nothing chosen
+    assert not q.winfo_exists() and w.winfo_exists() and w.what.get() == 'resume' and w.run is None
+    w.destroy()
+    a.run_pipeline()
+    w = a.run_window
+    w.withdraw()
+    w.question.redo_btn.invoke()                                   # selects the scans, starts nothing
+    assert not w.question.winfo_exists() and w.what.get() == 'redo' and w.redo.get() == 'demo_0001' and w.run is None
+    w.what.set('resume')
+    w.redo.set('')
     w.outdated_btn.invoke()
     assert w.what.get() == 'redo' and w.redo.get() == 'demo_0001' and 'carried over' in w.warn.cget('text')
     w.destroy()
     spreads.stamp_reading(stages / 'demo_0001')
     a.run_pipeline()
     a.run_window.withdraw()
-    assert a.run_window.outdated == [] and not hasattr(a.run_window, 'outdated_btn')
+    assert a.run_window.outdated == [] and not hasattr(a.run_window, 'outdated_btn') and a.run_window.question is None
     a.run_window.destroy()
 
 

@@ -179,6 +179,7 @@ class RunWindow(ProcessWindow):
         self.WHAT = 'OCR correction' if mode == 'ocrfix' else 'pipeline'
         super().__init__(master, project, ('Re-run OCR correction: %s' if mode == 'ocrfix' else 'Run pipeline: %s') % project.name,
                          on_done=on_done, unsaved=unsaved)
+        self.question = OutdatedDialog(self, len(self.outdated), self.choose_outdated) if mode == 'pipeline' and self.outdated else None
 
     def _build_settings(self, f):
         p = self.project.params
@@ -369,6 +370,52 @@ class RunWindow(ProcessWindow):
         resume = self.what.get() != 'scratch'
         redo = spreads.compact(stems, [t.stem for t in tiffs_in(self.project.input_dir)]).replace(' ', '') if stems else ''
         return self.project.command(resume, redo), self.project.command_line(resume, redo)
+
+
+class OutdatedDialog(tk.Toplevel):
+    """Opens with the run window when finished scans were read by an older version: redo them, or cancel and go back to
+    the run window as it is.  ``redo()`` only selects the scans; the user still presses Start."""
+
+    def __init__(self, master, n, redo):
+        super().__init__(master)
+        self.title('Scans read by an older version')
+        self.transient(master)
+        self.resizable(False, False)
+        self.redo = redo
+        one = n == 1
+        f = ttk.Frame(self, padding=16)
+        f.pack(fill='both', expand=True)
+        ttk.Label(f, text='%d finished scan%s read by an older version of BookTrans.' % (n, ' was' if one else 's were'),
+                  foreground=STATUS_COLORS['warn'], wraplength=460, justify='left').pack(anchor='w')
+        self.text = ttk.Label(f, wraplength=460, justify='left', text=(
+            'This can affect all further work: words or lines may be missing or in the wrong place, and the correction, the '
+            'translation and the rendered pages are made from that text. "Keep finished spreads" keeps it.\n\n'
+            'Redo %s with the present version? Your corrections are carried over; the paragraphs that come out different '
+            'are translated again. Nothing runs until you press Start.' % ('it' if one else 'them')))
+        self.text.pack(anchor='w', pady=(8, 14))
+        bar = ttk.Frame(f)
+        bar.pack(fill='x')
+        self.cancel_btn = ttk.Button(bar, text='Cancel', command=self.destroy)
+        self.cancel_btn.pack(side='right')
+        self.redo_btn = ttk.Button(bar, text='Redo %s' % ('it' if one else 'them'), command=self.ok)
+        self.redo_btn.pack(side='right', padx=6)
+        self.bind('<Return>', lambda e: self.cancel_btn.invoke() if self.focus_get() is self.cancel_btn else self.ok())
+        self.bind('<Escape>', lambda e: self.destroy())
+        self.protocol('WM_DELETE_WINDOW', self.destroy)
+        self.geometry('+%d+%d' % (master.winfo_rootx() + 180, master.winfo_rooty() + 120))
+        self.redo_btn.focus_set()
+        self.bind('<Map>', self._modal)
+
+    def _modal(self, _event=None):
+        """The run window waits for the answer (a grab is only possible once the window is on the screen)."""
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
+
+    def ok(self):
+        self.destroy()
+        self.redo()
 
 
 class SpreadChooser(tk.Toplevel):

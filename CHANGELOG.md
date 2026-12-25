@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.73 — Run pipeline asks about scans read by an older version
+
+- When finished scans were read by an older version, *Run pipeline* now opens with a question: it says what that means for the
+  correction, the translation and the rendering, and offers *Redo them* or *Cancel*. *Redo them* selects those scans and *Cancel*
+  changes nothing; both go back to the run window, where *Start* begins the run. The line in the window (0.72) was easy to miss;
+  it stays, for a change of mind (`gui_run.OutdatedDialog`).
+
 ## 0.72 — corrections survive a new reading of the scans
 
 - **Corrections are carried over** (`carry.py`). An edit or a word decision was tied to the exact OCR text of its paragraph; when the
