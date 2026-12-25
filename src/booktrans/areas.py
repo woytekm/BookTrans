@@ -15,6 +15,8 @@ What an area does (the rest of the page is analysed as always):
 * a text area over a picture, found or marked, is a hole in it: the text is read, and ``docmodel`` blanks that part of the
   picture (``blank``).  A found picture with nothing drawn on that side of the text just ends at the text;
 * stage 2 reads a text area alone and makes one region of it, whatever its lines look like;
+* on a page whose type was set to ``contents`` a text area without a role, an ``entry`` or a ``heading`` is not read alone:
+  it says which lines belong together (``contents.entries``), and the entry gets the page number on its line;
 * stages 3 and 4 neither drop it as noise nor join it to a neighbour on the page.
 """
 import re
@@ -23,6 +25,8 @@ import numpy as np
 
 KINDS = ('text', 'picture')
 ROLES = ('heading', 'caption', 'paragraph', 'footnote')
+PAGE_TYPES = {'text': ROLES, 'contents': ('entry', 'heading', 'paragraph')}      # a page's type decides what can be marked on it
+ALL_ROLES = tuple(dict.fromkeys(r for roles in PAGE_TYPES.values() for r in roles))
 LINE_TYPE = {'heading': 'heading_line', 'caption': 'caption_line', 'paragraph': 'body_line', 'footnote': 'footnote_or_footer'}
 MIN_SIDE = 12              # px of the working page: what is left of a picture beside an area must be larger
 

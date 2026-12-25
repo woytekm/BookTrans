@@ -126,7 +126,7 @@ write into it.
 | `src/booktrans/render_overrides.py` | toolkit-free: human adjustments of blocks and pages (`review/render_overrides.json`), hash-tied |
 | `src/booktrans/wordstore.py` | words the OCR correction has looked up, kept between runs (`ocr_words.json`) |
 | `src/booktrans/areas.py` | areas marked by hand as text or picture: geometry, what each stage does with them, *Read now* |
-| `src/booktrans/scan_settings.py`, `gui_scans.py` | settings of single scans (layout, keep as a picture, straighten, leave out): toolkit-free logic and the Tk window (`GUI.md`) |
+| `src/booktrans/scan_settings.py`, `gui_scans.py` | settings of single scans (layout, keep as a picture, straighten, page type, areas, leave out): toolkit-free logic and the Tk window (`GUI.md`) |
 | `src/booktrans/scale.py` | resolution detection from the body line pitch |
 | `src/booktrans/ocrfix.py` | stage 5: offline OCR correction of the units (dictionaries, confusions, lost spaces), corrections log and review file (`OCR_CORRECTION.md`) |
 | `glossary/first_names.txt` | first names; an unknown word beside one is taken for a surname by `ocrfix.py` |
@@ -161,7 +161,7 @@ Full detail: `PIPELINE.md`, `RENDERING.md`, `DATA_MODEL.md`.
   figure crops. JSON coordinates are always working pixels; `scale` and `image_full` map back.
 - **Page split / deskew.** `--layout spread` splits at the gutter, `page` is one whole page, `crop` is a
   part of a page. Two-parameter affine deskew (baseline slope and edge slope). Single scans can differ from the
-  project (`scan_settings.py`): layout, tilt set by hand, kept as a picture (`type: picture`, one full-page figure), left out.
+  project (`scan_settings.py`): layout, tilt set by hand, page type (`text`, `contents`), kept as a picture (`type: picture`, one full-page figure), left out.
 - **Illustrations before OCR.** Tonal detector for photographs, "ink that is not in text lines" for
   line art. They are masked out of text analysis. Text inside a drawing is excluded from translation.
 - **OCR and structure.** Tesseract `deu` on padded, upscaled crops; lines are permanent objects.

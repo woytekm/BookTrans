@@ -109,8 +109,10 @@ def _dotted(dots, p, gh):
     return int(near.sum()) >= 3
 
 
-def find(gray, margins, side='L'):
-    """The number column and the pieces of text of a page, or ``None`` when the page has no such column."""
+def find(gray, margins, side='L', sure=False):
+    """The number column and the pieces of text of a page, or ``None`` when the page has no such column.
+    ``sure``: a human says it is a table of contents, so one number is enough and nothing has to prove it."""
+    least = 1 if sure else MIN_NUMBERS
     if side == 'P':
         margins = (min(margins[0], PAGE_MARGIN), margins[1], min(margins[2], PAGE_MARGIN), margins[3])
     glyphs, dots = _components(gray, margins)
@@ -120,7 +122,7 @@ def find(gray, margins, side='L'):
     for p in pieces:
         p['y'] = (p['bbox'][1] + p['bbox'][3]) / 2
     body = [p for p in pieces if len(p['glyphs']) >= 5 and p['h'] >= 7]
-    if len(body) < 3:
+    if len(body) < (1 if sure else 3):
         return None
     gh = float(np.median([p['h'] for p in body]))
     specks = [p for p in pieces if p['h'] < .5 * gh]        # larger dots of the leaders, i-dots, commas
@@ -144,32 +146,32 @@ def find(gray, margins, side='L'):
                 and q['bbox'][1] < p['y'] < q['bbox'][3]]
         return not gaps or min(gaps) >= 2 * gh or _dotted(dots, p, gh)
     cands = [p for p in short if alone(p)]
-    if len(cands) < MIN_NUMBERS:
+    if len(cands) < least:
         return None
     # figures are about as tall as each other; the parts of a picture are not
     tall = np.array([p['h'] for p in cands])
     ref = max(tall, key=lambda t: (np.abs(tall - t) <= .18 * t + 1).sum())
     col = _column([p for p in cands if abs(p['h'] - ref) <= .18 * ref + 1 and (max(g[3] - g[1] for g in p['glyphs']) <= 1.5 * ref)])
-    if len(col) < MIN_NUMBERS or sum(map(apart, col)) < MIN_APART * len(col):
+    if len(col) < least or not sure and sum(map(apart, col)) < MIN_APART * len(col):
         return None
     # blank paper around them, not a photograph
     x1, y1 = min(p['bbox'][0] for p in col), min(p['bbox'][1] for p in col)
     x2, y2 = max(p['bbox'][2] for p in col), max(p['bbox'][3] for p in col)
     strip = gray[max(0, y1 - 4):y2 + 4, max(0, x1 - int(2 * gh)):x2 + 4]
-    if float((strip > .82 * np.percentile(gray, 80)).mean()) < MIN_PAPER:
+    if not sure and float((strip > .82 * np.percentile(gray, 80)).mean()) < MIN_PAPER:
         return None
     ids = {id(p) for p in col}
     # justified text ends on one edge too: there whole lines do, not only short items
     xs, ys = np.array([p['bbox'][2] for p in col], float), np.array([p['y'] for p in col], float)
     b, a = np.polyfit(ys, xs, 1) if np.ptp(ys) > 40 else (0.0, float(np.median(xs)))
-    if sum(abs(p['bbox'][2] - (a + b * p['y'])) <= 2 * EDGE_TOL for p in body if id(p) not in ids and width(p) > 6 * gh) > .34 * len(col):
+    if not sure and sum(abs(p['bbox'][2] - (a + b * p['y'])) <= 2 * EDGE_TOL for p in body if id(p) not in ids and width(p) > 6 * gh) > .34 * len(col):
         return None
     y1, y2 = min(p['bbox'][1] for p in col) - 3 * gh, max(p['bbox'][3] for p in col) + gh
     rows = []                                              # the text lines between the first and the last number
     for p in sorted((p for p in body if id(p) not in ids and y1 <= p['y'] <= y2), key=lambda p: p['y']):
         if not rows or p['y'] - rows[-1] > .8 * gh:
             rows.append(p['y'])
-    if not rows or len(col) < MIN_SHARE * len(rows):
+    if not sure and (not rows or len(col) < MIN_SHARE * len(rows)):
         return None
     return {'margins': margins, 'edge': (float(a), float(b)), 'numbers': sorted(col, key=lambda p: p['y']), 'pieces': [p for p in pieces if id(p) not in ids],
             'dots': dots, 'glyph_height': gh, 'rows': len(rows)}
@@ -207,7 +209,7 @@ def _rising(values):
     return max(best, default=0)
 
 
-def read_numbers(found, page, hires=None, f=1.0, lang='deu'):
+def read_numbers(found, page, hires=None, f=1.0, lang='deu', sure=False):
     """Read the items of the column.  -> True when they are page numbers: most read as numbers, and those rise down the page.
     Every item gets ``text`` and ``value`` (``None``: not a number, such as the word *Seite* above the column)."""
     nums = found['numbers']
@@ -219,12 +221,12 @@ def read_numbers(found, page, hires=None, f=1.0, lang='deu'):
             t = _ocr(page, hires, f, p['bbox'], lang, '--psm 7 -c tessedit_char_whitelist=0123456789')
             p['text'], p['value'] = (t, as_number(t)) if t else (p['text'], None)
             p['guessed'] = True
-        if i == 9 and not any(q['value'] is not None and not q.get('guessed') for q in nums[:10]):
+        if i == 9 and not sure and not any(q['value'] is not None and not q.get('guessed') for q in nums[:10]):
             return False                                    # ten items and not one number: no need to read the rest
-    sure = [p for p in nums if p['value'] is not None and not p.get('guessed')]
+    good = [p for p in nums if p['value'] is not None and not p.get('guessed')]
     vals = [p['value'] for p in nums if p['value'] is not None]
-    if len(vals) < MIN_NUMBERS or len(sure) < .4 * len(nums) or len(vals) < READ_OK * len(nums) \
-            or _rising(vals) < RISE_OK * len(vals):
+    if not vals or not sure and (len(vals) < MIN_NUMBERS or len(good) < .4 * len(nums) or len(vals) < READ_OK * len(nums) \
+            or _rising(vals) < RISE_OK * len(vals)):
         return False
     _late_numbers(found, page, hires, f, lang)
     return True
@@ -262,6 +264,9 @@ def _late_numbers(found, page, hires, f, lang):
     """Once the column is certain: numbers in it that were too faint or too uneven to help finding it, and the first half of a
     range (``56 57``, ``58-59``)."""
     gh, nums = found['glyph_height'], found['numbers']
+    for p in nums:                                          # in the column and not a word: a number too faint to be read
+        if p['value'] is None and not re.search(r'[^\W\d_]{2}', p['text']):
+            p['value'] = 0
     x_num = min(p['bbox'][0] for p in nums if p['value'] is not None)
     rest = []
     for p in found['pieces']:
@@ -280,11 +285,18 @@ def _late_numbers(found, page, hires, f, lang):
         rest.append(p)
     keep = []
     for p in rest:
+        few = len(p['glyphs']) <= 3 and p['h'] >= .7 * gh
+        if few and p['bbox'][0] >= x_num - 5 * gh and _dotted(found['dots'], p, gh) and not any(abs(q['y'] - p['y']) < .6 * gh for q in nums):
+            p['text'] = _ocr(page, hires, f, p['bbox'], lang, '--psm 7')         # set under the first half of a range
+            p['value'] = as_number(p['text'])
+            if p['value'] is not None:
+                nums.append(p)
+                continue
         n = next((q for q in nums if q['value'] is not None and len(p['glyphs']) <= 3 and abs(q['y'] - p['y']) < .5 * gh
                   and 0 <= q['bbox'][0] - p['bbox'][2] <= 2.5 * gh), None)
         text = _ocr(page, hires, f, p['bbox'], lang, '--psm 7') if n else ''
-        if n and as_number(text) is not None:
-            n.update(bbox=_box([p['bbox'], n['bbox']]), text='%s-%s' % (text, n['text']), value=as_number(text))
+        if n and (as_number(text) is not None or few and _dotted(found['dots'], p, gh)):        # dots lead up to it: a number, however it reads
+            n.update(bbox=_box([p['bbox'], n['bbox']]), text='%s-%s' % (text, n['text']), value=as_number(text) or n['value'])
             n['glyphs'] = p['glyphs'] + n['glyphs']
         else:
             keep.append(p)
@@ -297,8 +309,13 @@ def _base(glyphs):
     return float(np.median([g[3] for g in glyphs]))
 
 
-def _tall(p):
-    return float(np.percentile([g[3] - g[1] for g in p['glyphs']], 80))
+def _tall(p, share=80):
+    return float(np.percentile([g[3] - g[1] for g in p['glyphs']], share))
+
+
+def _same_size(p, q):
+    """By the tall letters; a line may have few of them, then the tallest tenth decides."""
+    return any(.8 <= _tall(p, s) / _tall(q, s) <= 1.25 for s in (80, 90))
 
 
 def _tab_stop(lines, gh, x0, x1):
@@ -345,7 +362,7 @@ def _join(ps):
     return _piece(sorted((g for p in ps for g in p['glyphs']), key=lambda g: g[0]))
 
 
-def _stretches(line, gh, stop):
+def _stretches(line, gh, stop, group=lambda b: None):
     """The pieces of a line as the reader sees them: word gaps and letter-spaced capitals joined, columns kept apart."""
     if stop is not None:
         cut = []
@@ -358,7 +375,7 @@ def _stretches(line, gh, stop):
         gap = p['bbox'][0] - out[-1][-1]['bbox'][2] if out else 0
         spaced = out and len(p['glyphs']) <= 2 and len(out[-1][-1]['glyphs']) <= 2
         at_stop = stop is not None and abs(p['bbox'][0] - stop) <= 4
-        if out and not at_stop and gap <= (4 if spaced else 2.5) * gh:
+        if out and not at_stop and group(p['bbox']) == group(out[-1][-1]['bbox']) and gap <= (4 if spaced else 2.5) * gh:
             out[-1].append(p)
         else:
             out.append([p])
@@ -378,12 +395,57 @@ def _follow_dots(num, dots, gh, xs=None):
             xs.append(x)
 
 
-def entries(found):
+def _dittos(firsts, dots, gh):
+    """Ditto marks (``\u201e`` for the word above) before the first piece of a line: ``{index: (box, its glyphs in the piece)}``.  A mark is one or two specks;
+    what tells it from dirt is that at least three lines have one, all at the same distance from their first word."""
+    found = []
+    for i, p in enumerate(firsts):
+        x1, y1, _, y2 = p['bbox']
+        near = dots[(dots[:, 3] - dots[:, 1] >= .2 * gh) & (dots[:, 2] <= x1 - .4 * gh) & (dots[:, 0] >= x1 - 4 * gh) & (dots[:, 1] >= y1 - 2) & (dots[:, 3] <= y2 + .4 * gh)]
+        sets = []
+        for d in sorted(map(tuple, near.tolist())):
+            b = next((b for b in sets if d[0] - b[2] <= .25 * gh and min(d[3], b[3]) - max(d[1], b[1]) >= -1), None)
+            if b:
+                b[:] = _box([b, d])
+            else:
+                sets.append(list(d))
+        for k in (1, 2):                                   # large enough to be taken for the first letters of the piece
+            gl = p['glyphs']
+            if len(gl) > k + 2 and gl[k][0] - max(g[2] for g in gl[:k]) >= .4 * gh and max(g[3] - g[1] for g in gl[:k]) <= .65 * gh:
+                found.append((i, gl[k][0] - gl[0][0], _box(gl[:k]), k))
+                break
+        found += [(i, x1 - b[0], b, 0) for b in sets if .4 * gh <= b[2] - b[0] <= gh and .3 * gh <= b[3] - b[1] <= .8 * gh]
+    best = max(([f for f in found if abs(f[1] - g[1]) <= .3 * gh] for g in found), key=lambda c: len({f[0] for f in c}), default=[])
+    return {i: ([int(v) for v in b], k) for i, _, b, k in best} if len({f[0] for f in best}) >= 3 else {}
+
+
+def _middle_in(b, box):
+    return box[0] <= (b[0] + b[2]) / 2 <= box[2] and box[1] <= (b[1] + b[3]) / 2 <= box[3]
+
+
+def _ink_rows(gray, box):
+    """The printed rows inside a box -> their boxes (for an area whose print the analysis did not take for text)."""
+    x1, y1, x2, y2 = (int(v) for v in box)
+    ink = gray[y1:y2, x1:x2] < .75 * np.percentile(gray, 80)
+    on = ink.sum(axis=1) >= 2
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], on.astype(int), [0]])))
+    out = []
+    for a, b in zip(edges[::2], edges[1::2]):
+        if b - a >= 5:
+            xs = np.flatnonzero(ink[a:b].any(axis=0))
+            out.append([int(x1 + xs[0]), int(y1 + a), int(x1 + xs[-1] + 1), int(y1 + b)])
+    return out
+
+
+def entries(found, groups=(), gray=None):
     """The page's text as entries in reading order: ``[{'kind': 'entry'|'heading', 'lines': [bbox], 'number': None or {'bbox',
     'text', 'value'}, 'leader': None or bbox, 'centred': bool}]``.
 
     A line without a number runs on into the next one when both have the same size and the next begins at the same left edge or
-    further in; the entry ends with the line that has the number.  A line that begins further left starts something new."""
+    further in; the entry ends with the line that has the number.  A line that begins further left starts something new.
+
+    ``groups``: areas marked by hand (``areas.py``); what lies in one is one entry, whatever its lines look like, and nothing else joins it."""
+    group = lambda b: next((i for i, a in enumerate(groups) if _middle_in(b, a['box'])), None)
     gh, dots = found['glyph_height'], found['dots']
     nums = [p for p in found['numbers'] if p['value'] is not None]
     rest = list(found['pieces']) + [p for p in found['numbers'] if p['value'] is None]
@@ -391,8 +453,8 @@ def entries(found):
     x0 = min(p['bbox'][0] for ln in lines for p in ln)
     xn = float(np.median([p['bbox'][0] for p in nums]))
     stop = _tab_stop(lines, gh, x0, xn)
-    rows = [_stretches(ln, gh, stop) for ln in lines]
-    rows = [row for row in rows if sum(len(p['glyphs']) for p in row) >= 3 or max(p['h'] for p in row) >= 1.35 * gh]    # specks
+    rows = [_stretches(ln, gh, stop, group) for ln in lines]
+    rows = [row for row in rows if any(group(p['bbox']) is not None for p in row) or sum(len(p['glyphs']) for p in row) >= 3 or max(p['h'] for p in row) >= 1.35 * gh]    # specks
     if stop is not None:                                   # a name in the first column belongs to the title beside it
         for row in rows:
             if len(row) > 1 and row[0]['bbox'][0] < stop - 8 and any(abs(p['bbox'][0] - stop) <= 8 for p in row[1:]):
@@ -419,8 +481,14 @@ def entries(found):
             p['leader'] = [p['bbox'][2] + 2, int(min(p['bbox'][3], n['bbox'][3]) - .6 * gh), n['bbox'][0] - 2,
                            int(max(_base(p['glyphs'][-5:]), n['bbox'][3])) + 2]
             rows[j] = [q for q in rows[j] if q['bbox'][0] <= p['bbox'][0]]                       # dirt among the dots
-    for row in rows:                                       # a ditto mark before the line is too small for a glyph
+    marks = _dittos([row[0] for row in rows], dots, gh)
+    for i, row in enumerate(rows):                         # a mark before the line is too small for a glyph
         p = row[0]
+        if i in marks:
+            p['ditto'], k = marks[i]
+            if k:
+                p.update(_piece(p['glyphs'][k:]))
+            continue
         x1, y1, _, y2 = p['bbox']
         near = dots[(dots[:, 2] < x1) & (dots[:, 0] > x1 - 4 * gh) & (dots[:, 1] >= y1 - 2) & (dots[:, 3] <= y2 + 4)
                     & (dots[:, 3] - dots[:, 1] >= 4)]
@@ -438,6 +506,12 @@ def entries(found):
     reach = max(2.6 * gh, 1.25 * float(np.median(steps))) if steps else 2.6 * gh
     mid, right = (x0 + max(n['bbox'][2] for n in nums)) / 2, max(n['bbox'][2] for n in nums)
     span = right - x0
+    wide = lambda p: p['bbox'][2] - p['bbox'][0] >= .5 * span
+
+    def between(q, p):
+        """A line of something else stands between the two, above ``p``."""
+        return any(.8 * gh <= _base(r['glyphs'][:5]) - _base(q['glyphs'][:5]) <= _base(p['glyphs'][:5]) - _base(q['glyphs'][:5]) - .8 * gh
+                   and min(r['bbox'][2], p['bbox'][2]) > max(r['bbox'][0], p['bbox'][0]) for e in out[-3:] for r in e['parts'] if r is not q)
 
     def centred(p):
         x1, _, x2, _ = p['bbox']
@@ -446,51 +520,69 @@ def entries(found):
     out = []
     for p in parts:
         b, h = p['bbox'], p['h']
-        joined = None
-        for e in reversed(out[-3:]):
+        own = group(b)
+        joined = next((e for e in out if e['group'] == own), None) if own is not None else None
+        for e in reversed(out[-3:]) if own is None else ():
             q = e['parts'][-1]
-            if q.get('number') or q.get('beside') or p.get('beside') or not .8 <= _tall(p) / _tall(q) <= 1.25:
+            if e['group'] is not None or q.get('number') or q.get('beside') or p.get('beside') or not _same_size(p, q) or between(q, p):
                 continue
             step, dx = _base(p['glyphs'][:5]) - _base(q['glyphs'][:5]), b[0] - q['bbox'][0]
-            hanging = -5 <= b[0] - e['parts'][0]['bbox'][0] <= 4 * gh and dx >= -5 and (stop is None or abs(dx) <= 8)
-            first_indent = len(e['parts']) == 1 and -5 * gh <= dx < -5 and not p.get('number') and q['bbox'][2] >= right - 6 * gh
-            both_centred = h >= 1.35 * gh and abs((b[0] + b[2]) / 2 - (q['bbox'][0] + q['bbox'][2]) / 2) <= 1.5 * gh
+            left = min(r['bbox'][0] for r in e['parts'][:2])
+            hanging = -5 <= b[0] - left <= 4 * gh and dx >= -5 and (stop is None or abs(dx) <= 8)
+            first_indent = len(e['parts']) == 1 and -5 * gh <= dx < -5 and not p.get('number') and (
+                q['bbox'][2] >= right - 6 * gh or wide(p) and wide(q) and abs(b[2] - q['bbox'][2]) <= 1.5 * gh)     # justified
+            both_centred = h >= 1.35 * gh and abs((b[0] + b[2]) / 2 - (q['bbox'][0] + q['bbox'][2]) / 2) <= 1.5 * gh \
+                and abs((b[0] + b[2]) / 2 - mid) <= 4 * gh
             if .8 * gh <= step <= max(reach, 1.6 * h) and (hanging or first_indent or both_centred):
                 joined = e
                 break
         if joined:
             joined['parts'].append(p)
+            joined['para'] = joined.get('para') or own is None and first_indent and not hanging
         else:
-            out.append({'parts': [p]})
+            out.append({'parts': [p], 'group': own})
     # large type: by the tall letters (the median letter of a short word can be a tall one)
     tall = float(np.median([_tall(p) for p in parts])) if parts else gh
     res = []
     for e in out:
         ps = e['parts']
         box = _box([p['bbox'] for p in ps])
-        mid_set = len(ps) <= 3 and all(centred(p) for p in ps) and box[0] - x0 > 2 * gh
-        num = ps[-1].get('number')
+        mid_set = len(ps) <= 3 and not e.get('para') and all(centred(p) for p in ps) and box[0] - x0 > 2 * gh
+        role = groups[e['group']].get('role') if e['group'] is not None else None
+        last = ps[-1] if e['group'] is None else next((p for p in reversed(ps) if p.get('number')), ps[-1])
+        num = last.get('number')
         big = max(_tall(p) for p in ps) >= 1.35 * tall
-        res.append({'kind': 'heading' if big or (num is None and mid_set) else 'entry', 'lines': [p['bbox'] for p in ps], 'number': num,
-                    'leader': ps[-1].get('leader'), 'centred': bool(mid_set and (num is None or big)),
-                    'right': bool(num is None and not mid_set and box[0] - x0 > .5 * span and right - box[2] <= gh)})
+        res.append({'kind': role or ('heading' if big or (num is None and mid_set) else 'entry'), 'lines': [p['bbox'] for p in ps], 'number': num,
+                    'leader': last.get('leader'), 'centred': bool(mid_set and (num is None or big)),
+                    'right': bool(num is None and not mid_set and box[0] - x0 > .5 * span and right - box[2] <= gh),
+                    **({'marked': True} if e['group'] is not None else {}), **({'ditto': ps[0]['ditto']} if ps[0].get('ditto') else {})})
+    for i, a in enumerate(groups):                         # marked, but nothing in it was taken for text: its printed rows
+        ink = _ink_rows(gray, a['box']) if gray is not None and not any(e['group'] == i for e in out) else []
+        ink = [b for b in ink if not any(_middle_in(b, n['bbox']) for n in nums)]
+        if ink:
+            y = (ink[-1][1] + ink[-1][3]) / 2
+            n = next((n for k, n in enumerate(nums) if k not in done_n and abs(n['y'] - y) <= .8 * gh), None)
+            res.append({'kind': a.get('role') or 'entry', 'lines': ink, 'number': n and {k: n[k] for k in ('bbox', 'text', 'value')},
+                        'leader': None, 'centred': False, 'right': False, 'marked': True})
     found['dot_pitch'] = float(np.median(gaps)) if gaps else None
     return res
 
 
 # ---------------------------------------------------------------- for the pipeline
-def detect(page, side, margins, lang='deu', full=None, f=1.0):
+def detect(page, side, margins, lang='deu', full=None, f=1.0, sure=False, groups=()):
     """Stage 1's question: is this page a table of contents?  -> ``None`` or ``{'entries', 'numbers', 'dot_pitch',
     'glyph_height'}`` (``numbers``: the box of every page number, also of one that no entry was found for).
 
-    ``full``: a function that gives the full-resolution page; it is called only for a page with a column of numbers."""
-    found = find(cv2.cvtColor(page, cv2.COLOR_RGB2GRAY), margins, side)
+    ``full``: a function that gives the full-resolution page; it is called only for a page with a column of numbers.
+    ``sure``: a human says it is one; ``groups``: the entries marked by hand."""
+    gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY)
+    found = find(gray, margins, side, sure)
     if found is None:
         return None
-    if not read_numbers(found, page, full() if full else None, f, lang):
+    if not read_numbers(found, page, full() if full else None, f, lang, sure):
         return None
-    ents = entries(found)
-    if sum(e['number'] is not None for e in ents) < MIN_NUMBERS:
+    ents = entries(found, groups, gray)
+    if sum(e['number'] is not None for e in ents) < (1 if sure else MIN_NUMBERS):
         return None
     ints = lambda b: [int(v) for v in b]
     for e in ents:
@@ -507,9 +599,9 @@ def share_with_pictures(cont, images):
     without a number inside any other picture is part of the picture (an ornament).  -> the pictures to keep."""
     def inside(b, im):
         return im[0] <= (b[0] + b[2]) / 2 <= im[2] and im[1] <= (b[1] + b[3]) / 2 <= im[3]
-    keep = [im for im in images if not any(e['number'] and any(inside(b, im['bbox']) for b in e['lines'] + [e['number']['bbox']] + ([e['leader']] if e['leader'] else []))
+    keep = [im for im in images if not any((e['number'] or e.get('marked')) and any(inside(b, im['bbox']) for b in e['lines'] + ([e['number']['bbox']] if e['number'] else []) + ([e['leader']] if e['leader'] else []))
                                            for e in cont['entries'])]
-    cont['entries'] = [e for e in cont['entries'] if e['number'] or not any(inside(_box(e['lines']), im['bbox']) for im in keep)]
+    cont['entries'] = [e for e in cont['entries'] if e['number'] or e.get('marked') or not any(inside(_box(e['lines']), im['bbox']) for im in keep)]
     return keep
 
 
@@ -571,7 +663,10 @@ def read_entries(cont, ocr, spaced=lambda b: None):
         lines = []
         for i, b in enumerate(e['lines']):
             mid = (b[1] + b[3]) / 2
-            got = next((g for g in ([g for g in ocr(b, psm) if g['bbox'][1] < mid < g['bbox'][3]] for psm in (7, 6)) if g), [])
+            room = [b[0] - 6, b[1] - 3, b[2] + 6, b[3] + 3]            # some lines cut closely give nothing at all
+            got = next((g for g in ([g for g in ocr(box, psm) if g['bbox'][1] < mid < g['bbox'][3]]
+                                    for box, psm in ((b, 7), (b, 6), (room, 7), (room, 6))) if g), [])
+            tall = b[3] - b[1]
             words = sorted((w for g in got for w in g['words']), key=lambda w: w['bbox'][0])
             text = clean_line(' '.join(w['text'] for w in words), e['leader'] is not None and i == len(e['lines']) - 1)
             closed = spaced(b) if text and max(map(len, text.split())) <= 4 else None
@@ -583,8 +678,12 @@ def read_entries(cont, ocr, spaced=lambda b: None):
                 words = [{'text': text, 'bbox': [int(v) for v in _box([w['bbox'] for w in words])],
                           'conf': closed[1] if closed else round(float(np.mean([w['conf'] for w in words])), 1)}]
             words = words[:k] if text else []
+            if i == 0 and text and e.get('ditto'):
+                text = '\u201e ' + text
+                words = [{'text': '\u201e', 'bbox': list(e['ditto']), 'conf': words[0]['conf']}] + words
+                b = [int(v) for v in _box([e['ditto'], b])]
             letters = [c for c in text if c.isalpha()]
-            lines.append({'bbox': list(b), 'text': text, 'glyph_height': round(float(np.median([g['glyph_height'] for g in got] or [.8 * (b[3] - b[1])])), 1),
+            lines.append({'bbox': list(b), 'text': text, 'glyph_height': round(min(max(float(np.median([g['glyph_height'] for g in got] or [.8 * tall])), .8 * tall), 1.15 * tall), 1),
                           'confidence': round(float(np.mean([w['conf'] for w in words] or [0])), 1),
                           'uppercase_ratio': round(sum(c.isupper() for c in letters) / max(1, len(letters)), 2),
                           'word_count': len(words), 'words': words, 'type': 'contents_line', 'style': 'unknown',

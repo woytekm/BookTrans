@@ -279,7 +279,8 @@ window lists all scans, also those left out; what is set applies to all selected
 a picture* (whole scan, or one page of a spread) skips OCR and translation, and the render shows the scan as it is; *Straighten* takes
 degrees per page (positive: the lines run down to the right; empty: measured by the pipeline; 0: leave it; since 0.84 the
 pipeline measures what is left after your value and corrects it by up to 1.5°, if the page has six or more long lines) or a line dragged along the
-text in the preview; *Leave this scan out of the book* keeps its finished stages. OK stores `scans` in `project.json`; closing the window in any other way asks about
+text in the preview; *Page type* (since 0.93, per page: automatic,
+text, contents; also for several scans at once) says what a page is instead of leaving it to `contents.detect`. *Leave this scan out of the book* keeps its finished stages. OK stores `scans` in `project.json`; closing the window in any other way asks about
 changes that are not saved, and so does starting the pipeline while it is open with some (since 0.90, `ScanSettingsWindow.unsaved`). Each scan
 notes the settings it was read with in `stages/<scan>/reading.json`; a run with *Keep finished spreads* redoes those where they differ
 (`Project.scans_to_redo`), and the run window names them. A scan read before 0.75 has no note and counts as read without settings,
@@ -296,12 +297,18 @@ line (`areas.list_breaks`; a translation that lost or repeated a mark is set as 
 at the end of a page can still go on on the next page. Boxes are stored as fractions of the scan before it is divided and straightened.
 *◀ Prev* / *Next ▶* or PageUp / PageDown go through the scans.
 
+**What can be marked follows the page type** (`areas.PAGE_TYPES`). On a page set to *contents*, text areas without a type, *entry* and *heading* are not read
+alone: stage 1 passes them to `contents.entries` as groups; the lines in one are one entry, nothing else joins it, and it gets the number on its line. Where the
+analysis saw no text, the printed rows inside the area are taken. A *paragraph* is a block of its own, as on other pages. If no page number is found
+at all, the page is read as text, with a warning in the log. On *automatic* the areas work as on a text page, also when the program recognises a table of contents.
+
 **Claude Help! in Scan settings** (since 0.91; `claude_areas.py`, prompt `prompts/areas_page.txt`): suggests the areas of the scan shown, each page of a
 spread on its own. `page_tilt` measures the tilt from the feet of the letters (a line or two is enough; within 0.4° of the pipeline's value on 84 pages
 of two books) and fills *Straighten* from 0.5° on, unless there is a value. The straightened page (1568 px, the size Claude sees without reducing it) goes to
 Claude Code; the answer names the kind of page and the areas. `snap` draws them to the ink: text before the drawing it stands in, pictures only
 grow, ornaments (up to 4 % of the page's height) are drawn close; `apart` parts areas of a kind that overlap. No text areas on a table of contents or an
-index; on a title page every paragraph is a heading, else the lines would be set as running text. The answer is dropped when the scan's settings were changed meanwhile.
+index; on a title page every paragraph is a heading, else the lines would be set as running text. It fills in the page type
+(contents, or text when it marked something) unless one is set; an index has no type yet. The answer is dropped when the scan's settings were changed meanwhile.
 
 Zoom with +, − or Ctrl/Cmd and the wheel; dashed outlines show what the last run found.
 

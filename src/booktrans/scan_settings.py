@@ -10,6 +10,8 @@ Most scans of a book are alike; a cover, a blank leaf, a colour chart or one cro
                   (left / right: one page of a spread)
 * ``straighten``  degrees by page side (``L``, ``R``; ``P`` for a scan that is one page) where the measuring of the tilt starts
                   (``deskew.refine_by_hand``); positive: the text lines run down to the right; 0: leave the page as it is
+* ``page_type``   what a page is, by page side: ``text`` or ``contents`` (a table of contents, ``contents.py``); missing:
+                  the program decides.  It also decides what can be marked on the page (``areas.PAGE_TYPES``)
 * ``areas``       parts of the scan marked by hand as text or as a picture (``areas.py``)
 * ``leave_out``   the scan is not part of the book (its finished stages are kept)
 
@@ -25,6 +27,7 @@ import areas as A
 LAYOUTS = ('spread', 'page', 'crop')
 PICTURES = ('all', 'left', 'right')
 SIDES = ('L', 'R', 'P')
+PAGE_TYPES = tuple(A.PAGE_TYPES)
 MAX_TILT = 10.0
 
 
@@ -40,7 +43,7 @@ def check(s):
     """Validate the settings of one scan -> them without what says nothing.  Raises ScanSettingsError."""
     if not isinstance(s, dict):
         raise ScanSettingsError('the settings of a scan must be an object')
-    extra = set(s) - {'layout', 'picture', 'straighten', 'areas', 'leave_out'}
+    extra = set(s) - {'layout', 'picture', 'straighten', 'page_type', 'areas', 'leave_out'}
     if extra:
         raise ScanSettingsError('unknown scan setting: %s' % ', '.join(sorted(extra)))
     out = {}
@@ -67,6 +70,12 @@ def check(s):
         tilt[side] = v + 0.0
     if tilt:
         out['straighten'] = tilt
+    types = s.get('page_type') or {}
+    if not isinstance(types, dict) or set(types) - set(SIDES) or set(types.values()) - set(PAGE_TYPES) - {'', None}:
+        raise ScanSettingsError('page_type must give %s by page side (%s)' % (' or '.join(PAGE_TYPES), ', '.join(SIDES)))
+    types = {k: v for k, v in types.items() if v}
+    if types:
+        out['page_type'] = types
     marked = check_areas(s.get('areas') or [])
     if marked:
         out['areas'] = marked
@@ -83,8 +92,8 @@ def check_areas(items):
         if not isinstance(a, dict) or a.get('kind') not in A.KINDS:
             raise ScanSettingsError('the kind of an area must be one of %s' % ', '.join(A.KINDS))
         role = a.get('role') or ''
-        if role and (role not in A.ROLES or a['kind'] != 'text'):
-            raise ScanSettingsError('the role of a text area must be one of %s' % ', '.join(A.ROLES))
+        if role and (role not in A.ALL_ROLES or a['kind'] != 'text'):
+            raise ScanSettingsError('the role of a text area must be one of %s' % ', '.join(A.ALL_ROLES))
         try:
             box = [round(float(v), 5) for v in a['box']]
             ok = len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1
@@ -127,6 +136,9 @@ def reading(s, layout):
     tilt = {k: v for k, v in (s.get('straighten') or {}).items() if k in sides_of(own)}
     if tilt:
         out['straighten'] = tilt
+    types = {k: v for k, v in (s.get('page_type') or {}).items() if k in sides_of(own) and not picture_of(out, k)}
+    if types:
+        out['page_type'] = types
     if s.get('areas') and out.get('picture') != 'all':
         out['areas'] = sorted(s['areas'], key=lambda a: a['box'])     # the order they were drawn in changes nothing
     return out
@@ -146,21 +158,31 @@ def stage1_args(s, layout):
         out += ['--picture', r['picture']]
     if r.get('straighten'):
         out += ['--straighten=' + ','.join('%s=%g' % kv for kv in sorted(r['straighten'].items()))]     # "=": the value may start with "-"
+    if r.get('page_type'):
+        out += ['--page-type', ','.join('%s=%s' % kv for kv in sorted(r['page_type'].items()))]
     if r.get('areas'):
         out += ['--areas', json.dumps(r['areas'])]
     return out
 
 
-def parse_straighten(text):
-    """'L=1.3,R=-0.5' -> {'L': 1.3, 'R': -0.5}."""
+def by_side(text, key, example):
+    """'L=1.3,R=-0.5' -> {'L': '1.3', 'R': '-0.5'}, checked as the setting ``key``."""
     out = {}
     for part in (p.strip() for p in str(text or '').split(',')):
         if part:
             side, eq, v = part.partition('=')
             if not eq:
-                raise ScanSettingsError('straighten must look like L=1.3,R=-0.5')
+                raise ScanSettingsError('%s must look like %s' % (key, example))
             out[side.strip()] = v
-    return check({'straighten': out}).get('straighten', {})
+    return check({key: out}).get(key, {})
+
+
+def parse_straighten(text):
+    return by_side(text, 'straighten', 'L=1.3,R=-0.5')
+
+
+def parse_page_type(text):
+    return by_side(text, 'page_type', 'L=contents,R=text')
 
 
 def made_layout(stage_dir):
@@ -199,6 +221,8 @@ def describe(s):
         out.append('picture' if s['picture'] == 'all' or s.get('layout') in ('page', 'crop') else '%s page: picture' % s['picture'])
     if s.get('straighten'):
         out.append('straightened ' + ', '.join(('%s ' % k if k != 'P' else '') + '%g°' % v for k, v in sorted(s['straighten'].items())))
+    if s.get('page_type'):
+        out += ['%s%s page' % ('%s: ' % k if k != 'P' else '', v) for k, v in sorted(s['page_type'].items())]
     for kind in A.KINDS:
         n = sum(a['kind'] == kind for a in s.get('areas') or [])
         if n:

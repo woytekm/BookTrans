@@ -197,3 +197,17 @@ def test_bad_settings_stop_a_run_before_anything_is_deleted(tmp_path, monkeypatc
     monkeypatch.setattr(B, 'process', lambda *a, **k: pytest.fail('nothing may run'))
     with pytest.raises(SystemExit, match='a: layout must be'):
         B.main()
+
+
+def test_page_type():
+    s = {'page_type': {'L': 'contents', 'R': ''}, 'areas': [{'kind': 'text', 'role': 'entry', 'box': [.1, .1, .2, .2]}]}
+    assert S.check(s)['page_type'] == {'L': 'contents'} and S.check(s)['areas'][0]['role'] == 'entry'
+    for bad in ({'L': 'index'}, {'X': 'text'}, 'contents'):
+        with pytest.raises(S.ScanSettingsError):
+            S.check({'page_type': bad})
+    both = {'page_type': {'L': 'contents', 'R': 'text'}}
+    assert S.stage1_args(both, 'spread')[-2:] == ['--page-type', 'L=contents,R=text']
+    assert S.parse_page_type('L=contents,R=text') == both['page_type'] and S.parse_page_type('') == {}
+    assert 'page_type' not in S.reading(both, 'page')                       # sides it does not have
+    assert S.reading(dict(both, picture='left'), 'spread')['page_type'] == {'R': 'text'}
+    assert S.describe({'page_type': {'P': 'contents'}}) == 'contents page'
