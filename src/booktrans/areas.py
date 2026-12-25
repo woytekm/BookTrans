@@ -216,7 +216,7 @@ def read_now(path, area, lang, tilt=None, stage_dir=None, scale=2.0):
     except (OSError, ValueError, KeyError, TypeError):
         pass
     f = max(1.0, float(f))
-    if page and (tilt is None or abs(np.degrees(np.arctan(a)) - tilt) < .01):       # straightened like this already: the very pixels
+    if page and (tilt is None or abs(page[-1]['deskew'].get('set_by_hand_deg', np.degrees(np.arctan(a))) - tilt) < .01):       # straightened like this already: the very pixels
         from PIL import Image
         try:
             p, s1 = page[-1], Path(stage_dir) / 's1'

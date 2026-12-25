@@ -806,3 +806,74 @@ def test_note_numbers_the_font_lacks_are_set_as_small_digits(tmp_path):
     assert "5" in words[1] + words[2] and not any(c in SUP_DIGITS for w in words for c in w)
     grenze = Fonts(face='fraktur')                       # has them all: left as they are
     assert note_digits('nagrobek.¹⁶', grenze) == 'nagrobek.¹⁶'
+
+
+# ---------------------------------------------------------------- title pages, contents entries
+def _caps(bid, unit, text, x1, x2, top, role='heading', gh=GH):
+    return {'block_id': bid, 'kind': 'text', 'role': role, 'unit_id': unit, 'line_count': 1, 'text': text,
+            'bbox': [x1, top, x2, top + gh], 'lines': [{'bbox': [x1, top, x2, top + gh], 'text': text, 'glyph_height_px': gh}],
+            'typography': {'glyph_height_px': gh, 'line_pitch_px': None, 'alignment': 'left', 'uppercase_ratio': 1.0}}
+
+
+def _mid(ln):
+    return ln['x'] + ln['width'] / 2
+
+
+def test_a_title_alone_on_its_page_is_no_body_text(tmp_path):
+    """The scan's edge read as '22222' gives the page a text column, and its only line the role of a paragraph."""
+    title = _caps('t', 'u1', 'DEUTSCHE KULTURDENKMÄLER', 110, 450, 380, role='paragraph')
+    edge = _caps('e', None, '22222', 10, 580, 760, role='paragraph', gh=36)
+    doc = _doc(tmp_path, [[title, edge], [_para('p', 'u2', 12, 40, 560, 100)]], cols=((10, 580),))
+    trans = {'units': {'u1': {'pl': 'Zabytki kultury'}, 'u2': {'pl': _pl(700)}}}
+    plan = L.make_plan(doc, trans, _fonts())
+    (ln,) = plan['pages'][0]['lines']
+    assert [w[0] for w in ln['words']] == ['ZABYTKI', 'KULTURY'] and abs(_mid(ln) - 280) < 1
+    assert plan['pages'][0]['dropped'] == ['e'] and 'e' not in plan['pages'][0]['keep']
+    # beside running text a line in capitals stays part of it
+    doc['pages'][0]['blocks'].append(_para('q', 'u3', 6, 40, 560, 420))
+    trans['units']['u3'] = {'pl': _pl(300)}
+    lines = L.make_plan(doc, trans, _fonts())['pages'][0]['lines']
+    assert next(l for l in lines if l['unit'] == 'u1')['words'][0][0] == 'Zabytki'
+
+
+def test_title_page_lines_stay_centred_and_a_split_line_is_one_line(tmp_path):
+    rows = [_caps('a', 'u1', 'JAHRBUCH DER DENKMALPFLEGE', 100, 500, 100), _caps('b', 'u2', 'IM AUFTRAGE', 200, 400, 200),
+            _caps('c', 'u3', 'HERAUSGEGEBEN VON', 170, 430, 300)]
+    foot = [_caps('d', 'u4', 'OSTDEUTSCHE', 100, 230, 500), _caps('e', 'u5', 'VERLAGSANSTALT', 250, 410, 501),
+            _caps('f', 'u6', 'BRESLAU', 430, 500, 502)]
+    doc = _doc(tmp_path, [rows + foot], cols=((0, 1), (2, 3)))
+    pl = ['Rocznik', 'Na zlecenie komisji', 'Wydał', 'Wschodnioniemiecki', 'Zakład Wydawniczy', 'Wrocław']
+    units = {'u%d' % (k + 1): {'pl': t} for k, t in enumerate(pl)}
+    lines = L.make_plan(doc, {'units': units}, _fonts())['pages'][0]['lines']
+    by = {}
+    for ln in lines:
+        by.setdefault(ln['unit'], []).append(ln)
+    assert all(abs(_mid(ln) - 300) < 1 for u in ('u1', 'u2', 'u3') for ln in by[u])
+    row = [by[u][0] for u in ('u4', 'u5', 'u6')]
+    assert all(len(by[u]) == 1 for u in ('u4', 'u5', 'u6'))
+    assert len({(ln['baseline'], ln['size']) for ln in row}) == 1
+    assert all(a['x'] + a['width'] + 0.4 * a['size'] < b['x'] for a, b in zip(row, row[1:]))
+    assert row[-1]['x'] + row[-1]['width'] <= 501
+    # pieces that fit where they were are left there
+    for u, t in (('u4', 'Wschodni'), ('u5', 'Zakład'), ('u6', 'Opole')):
+        units[u]['pl'] = t
+    xs = {ln['unit']: ln['x'] for ln in L.make_plan(doc, {'units': units}, _fonts())['pages'][0]['lines']}
+    assert [xs['u4'], xs['u5'], xs['u6']] == [100, 250, 430]
+
+
+def test_a_long_contents_entry_stays_above_the_next(tmp_path):
+    def entry(bid, unit, tops, x2=460):
+        b = _caps(bid, unit, 'DIE KIRCHE DES HEILIGEN JAKOBUS IN NEISSE', 60, x2, tops[0], role='contents_entry')
+        b['lines'] = [dict(b['lines'][0], bbox=[60, t, x2, t + GH]) for t in tops]
+        b.update(line_count=len(tops), bbox=[60, tops[0], x2, tops[-1] + GH], anchor='left')
+        b['typography']['line_pitch_px'] = 50.0
+        return b
+    doc = _doc(tmp_path, [[entry('a', 'u1', [100, 150, 200]), entry('b', 'u2', [250, 300])]], cols=((60, 500),))
+    doc['pages'][0]['type'] = 'contents'
+    text = 'Kościół parafialny świętego Jakuba w Nysie, najdalej na wschód wysunięty przedstawiciel późnogotyckich kościołów ' \
+           'halowych z obejściem chórowym'
+    lines = L.make_plan(doc, {'units': {'u1': {'pl': text}, 'u2': {'pl': 'Zamek w Opolu'}}}, _fonts())['pages'][0]['lines']
+    one = [ln['baseline'] for ln in lines if ln['unit'] == 'u1']
+    assert len(one) > 3 and max(one) <= 200 + GH + 4                # its last line on the row of the last printed one
+    assert not any(ln.get('overflow') for ln in lines)
+    assert min(b - a for a, b in zip(one, one[1:])) >= L.ENTRY_LEADING * lines[0]['size'] - 0.1

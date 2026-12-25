@@ -161,7 +161,7 @@ class ScanSettingsWindow(tk.Toplevel):
             e.bind('<Return>', lambda _e, s=side: self._set_tilt(s))
             e.bind('<FocusOut>', lambda _e, s=side: self._set_tilt(s))
             self.tilt_rows[side] = (lab, e)
-        ttk.Label(t, text='Empty: measured by the pipeline. To measure it yourself,\nuse "Measure tilt" and drag along a line of text.',
+        ttk.Label(t, text='Empty: measured by the pipeline. For a very crooked page use\n"Measure tilt" and drag along a line of text: a rough value is\nenough, the pipeline adjusts it. 0: leave the page as it is.',
                   foreground=MUTED, justify='left').grid(row=0, column=2, rowspan=3, sticky='w', padx=(12, 0))
         self.reset_btn = ttk.Button(g, text='As the project', command=self._reset)
         self.reset_btn.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))

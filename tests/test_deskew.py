@@ -65,3 +65,18 @@ def test_page_without_text_lines_is_left_alone():
     assert np.array_equal(out, blank)
     # stage1 logs these keys for every page; they must exist on this path too (KeyError 'edge_model' on a sparse page)
     assert info['edge_model'] == 'none' and info['lines_used'] == 0 and 'full_lines_used' in info
+
+
+def test_a_tilt_set_by_hand_is_only_the_start():
+    page = cv2.cvtColor(distort(make_page(), np.tan(np.radians(6.0)), -np.tan(np.radians(6.0))), cv2.COLOR_GRAY2RGB)
+    assert deskew.deskew_page(page)[1]['edge_model'] == 'none'               # too crooked to be measured without help
+    for hand in (5.2, 6.8):
+        out, info = deskew.deskew_page(page, hand)
+        assert abs(info['angle_deg'] - 6.0) < 0.15 and info['set_by_hand_deg'] == hand
+        a, s, _ = deskew.estimate_geometry(cv2.cvtColor(out, cv2.COLOR_RGB2GRAY))
+        assert abs(a) < 0.003 and abs(s) < 0.004
+    assert deskew.deskew_page(page, 5.2, refine=False)[1]['angle_deg'] == 5.2     # a page kept as a picture
+    straight = cv2.cvtColor(distort(make_page(), 0.017, -0.017), cv2.COLOR_GRAY2RGB)
+    out, info = deskew.deskew_page(straight, 0.0)                             # 0: leave it
+    assert info['angle_deg'] == 0.0 and (out == straight).all()
+    assert deskew.deskew_page(straight, 3.5)[1]['angle_deg'] == 3.5           # far from the measuring: the human's counts

@@ -33,6 +33,7 @@ from imgutil import paper_color
 
 MIN_LINES = 6          # below this the page is left untouched
 MIN_FULL_LINES = 8     # below this the edge slope falls back to rotation (s = -a)
+REFINE_MAX = 1.5       # degrees: what is measured on a page straightened by hand corrects it by no more than this
 MAX_ABS_SLOPE = 0.07   # ~4 deg; anything steeper is not scanner skew
 
 
@@ -146,11 +147,32 @@ def apply_correction(img, m, fill=None):
                           borderMode=cv2.BORDER_CONSTANT, borderValue=fill)
 
 
-def deskew_page(rgb, angle=None):
+def refine_by_hand(rgb, angle):
+    """``(a, s, info)`` for a page whose tilt a human set to ``angle`` degrees: that is where the measuring starts, and what is
+    left over is added.  The human's value stands alone when it is 0 (leave the page as it is), when the page has too
+    few lines, or when the measuring is far from it (``REFINE_MAX``)."""
+    a = math.tan(math.radians(angle))
+    s, alone = -a, {'lines_used': 0, 'full_lines_used': 0, 'edge_model': 'by_hand'}
+    if angle == 0:
+        return a, s, alone
+    turned = apply_correction(rgb, correction_matrix(a, s, rgb.shape))
+    da, ds, info = estimate_geometry(cv2.cvtColor(turned, cv2.COLOR_RGB2GRAY))
+    limit = math.tan(math.radians(REFINE_MAX))
+    if info['edge_model'] == 'none' or abs(da) > limit:
+        return a, s, dict(alone, lines_used=info['lines_used'])
+    if abs(ds) > limit:
+        ds, info['edge_model'] = -da, 'rotation_fallback'
+    return a + da, s + ds, info
+
+
+def deskew_page(rgb, angle=None, refine=True):
     """Return ``(corrected_rgb, info)`` for one page image.  ``angle``: the tilt set by hand in degrees (positive: the
-    lines run down to the right), a plain rotation; default: measured."""
+    lines run down to the right), then measured from there (``refine_by_hand``; ``refine=False``: a plain rotation by just that
+    angle); default: measured."""
     if angle is None:
         a, s, info = estimate_geometry(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY))
+    elif refine:
+        a, s, info = refine_by_hand(rgb, angle)
     else:
         a = math.tan(math.radians(angle))
         s, info = -a, {'lines_used': 0, 'full_lines_used': 0, 'edge_model': 'by_hand'}
@@ -159,6 +181,8 @@ def deskew_page(rgb, angle=None):
         out = rgb
     else:
         out = apply_correction(rgb, m)
+    if angle is not None:
+        info['set_by_hand_deg'] = round(float(angle), 2)
     info.update({
         'angle_deg': round(math.degrees(math.atan(a)), 3),            # baseline slope as an angle
         'edge_tilt_deg': round(math.degrees(math.atan(s)), 3),        # column-edge tilt

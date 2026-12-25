@@ -324,7 +324,8 @@ def main():
         log.info('stage1','page %d (%s, x=%d, %dx%d): deskew...' % (page_no,side,offset,page.shape[1],page.shape[0]))
         picture=scan_settings.picture_of({'picture':args.picture},side)
         # a page kept as a picture is shown as it was scanned, unless a human straightened it
-        page,skew=deskew_page(page,tilt.get('P' if side=='C' else side,0.0 if picture else None))
+        page,skew=deskew_page(page,tilt.get('P' if side=='C' else side,0.0 if picture else None),refine=not picture)
+        if skew.get('set_by_hand_deg'): log.info('stage1','  set by hand: %.2f deg, fine adjustment %+.2f deg' % (skew['set_by_hand_deg'],skew['angle_deg']-skew['set_by_hand_deg']))
         log.info('stage1','  skew: baselines %.2f deg, column edges %.2f deg (%s, %d lines)' % (skew['angle_deg'],skew['edge_tilt_deg'],skew['edge_model'],skew['lines_used']))
         def full_page(made=[],shape=page.shape,offset=offset,skew=skew):
             if not made:

@@ -4,16 +4,19 @@ A human polishes the translation of a block (a comma, a word) in the render wind
 from the machine translation, in ``review/text_edits.json``, so that a new translation run never overwrites it::
 
     {"schema": "booktrans.text_edits/1",
-     "edits": {"<fingerprint of the German text>": {"pl": "corrected Polish", "unit": "u0040", "saved": "2026-11-19T08:40"}}}
+     "edits": {"<fingerprint of the German text>": {"pl": "corrected Polish", "unit": "u0040", "german": "...",
+                                                        "saved": "2026-11-19T08:40"}}}
 
 An edit is keyed by a fingerprint of the **German text the unit was translated from**, not by the unit number: unit
 numbers change when the pipeline runs again, the German of a block does not (unless its OCR is corrected).  ``unit``
 and ``saved`` are only there for a human reading the file.  A unit whose German changed no longer matches its edit:
-the edit is *orphaned* - listed, never applied to a text it was not written for, never deleted silently.
+the edit is *orphaned* - listed, never applied to a text it was not written for, never deleted silently.  Only when a new
+reading of the scan differs by a letter or two (``same_text``, against the ``german`` kept with the edit) it goes along (``follow``).
 
 ``apply`` puts the edits over the machine translation (``translations.json`` stays as the translation wrote it); the
 renderer and the render window use the result.  Every save keeps one backup (``text_edits.json.bak``).
 """
+import difflib
 import hashlib
 import json
 import os
@@ -89,6 +92,35 @@ def apply(trans, edits, doc=None):
     return dict(trans, units=units), sorted(applied), orphans
 
 
+def same_text(a, b):
+    """True when two German texts are one text read twice: nearly all letters alike, the same numbers, not short."""
+    a, b = (re.sub(r'\W+', '', str(t or '')).casefold() for t in (a, b))
+    return min(len(a), len(b)) >= 20 and re.findall(r'\d+', a) == re.findall(r'\d+', b) \
+        and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.96
+
+
+def follow(data, trans, doc=None):
+    """Give edits whose German was read a little differently the new German's fingerprint, and note the German of the
+    others (edits saved before 0.84 have none).  Changes ``data`` (the caller saves it with the next edit); -> how many
+    edits moved."""
+    units = trans.get('units', {})
+    german = {}
+    for uid in units:
+        g = german_of(uid, units, doc)
+        german.setdefault(fingerprint(g), g)
+    edits, moved = data['edits'], 0
+    for fp in list(edits):
+        if fp in german:
+            edits[fp].setdefault('german', german[fp])
+            continue
+        old = edits[fp].get('german')
+        hits = [f for f, g in german.items() if old and f not in edits and abs(len(g) - len(old)) <= 0.1 * len(old) and same_text(old, g)]
+        if len(hits) == 1:                                  # two alike: a human decides
+            edits[hits[0]] = dict(edits.pop(fp), german=german[hits[0]])
+            moved += 1
+    return moved
+
+
 def set_edit(data, german, uid, pl, machine=None):
     """Store a human text for the unit with this German (``pl`` equal to the ``machine`` text removes the edit).
     -> the fingerprint."""
@@ -96,7 +128,7 @@ def set_edit(data, german, uid, pl, machine=None):
     if machine is not None and pl.strip() == str(machine).strip():
         data['edits'].pop(fp, None)
     else:
-        data['edits'][fp] = {'pl': pl, 'unit': uid, 'saved': time.strftime('%Y-%m-%dT%H:%M')}
+        data['edits'][fp] = {'pl': pl, 'unit': uid, 'german': german, 'saved': time.strftime('%Y-%m-%dT%H:%M')}
     return fp
 
 

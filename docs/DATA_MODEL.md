@@ -189,7 +189,7 @@ advanced feature.
 
 ## Additions in 0.3.0 / 0.4.0 (stage2-rework)
 
-Per page (Stage 1, carried forward): `skew_deg`, `deskew` (`angle_deg`, `edge_tilt_deg`, `edge_model`, `lines_used`, `full_lines_used`, `matrix_src_to_dst`), `page_image` (the deskewed page PNG; every coordinate refers to it). Illustration regions carry `detector` (`tonal` or `line_art`).
+Per page (Stage 1, carried forward): `skew_deg`, `deskew` (`angle_deg`, `edge_tilt_deg`, `edge_model`, `set_by_hand_deg` (only when a human set the tilt; `angle_deg` is the final one), `lines_used`, `full_lines_used`, `matrix_src_to_dst`), `page_image` (the deskewed page PNG; every coordinate refers to it). Illustration regions carry `detector` (`tonal` or `line_art`).
 
 Per OCR line (Stage 2): `paragraph_break` (first line of a paragraph) and `paragraph_break_reason` (`column_start`, `short_last_line`, `first_line_indent`, `extra_line_spacing`); caption lines have `type: caption_line` and get `associated_illustration_id` in Stage 3. Since 2026-11-18 a caption line may carry `joined_from` (the texts of the pieces it was joined from), `reocr` and `ocr_first` (`{text, confidence}` of the first reading, when the caption strip read alone scored better; see `PIPELINE.md` 7a).
 

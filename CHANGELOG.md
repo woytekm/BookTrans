@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.84 — title pages and contents after a new reading of the scans, straightening by hand as a starting point
+
+Scans read again (*Straighten*, say) can come out as slightly different blocks. The rendering now copes with that:
+
+- A line in capitals alone on its page is set as a title (capitals, on its own centre), also when it was read as a paragraph. A dark
+  scan edge read as a row of one character (*22222*) is left out.
+- Lines of a title page printed around one centre stay centred, whatever the length of the translation.
+- A line of a title page read in several pieces is set as one line when the translated pieces would run into each other.
+- A contents entry that needs more lines than printed sets them closer together instead of running into the next entry.
+- A Polish text corrected by hand is kept when a new reading changes only a letter or two of its German. Corrections saved before
+  this version get this too, from the next time any correction is saved in the render window; one that has already lost its block stays listed under the *Show…* button
+  of the render window.
+
+*Straighten* in the scan settings is now where the pipeline starts, not the last word: it turns the page by your value, measures what is
+left on the lines of text and corrects that too (up to 1.5°; a larger difference means one of the two is wrong, and yours counts).
+A page with fewer than six long lines, or one kept as a picture, gets your value alone; 0 still leaves the page as it is. This holds for
+scans read from now on: finished scans are not read again for it.
+
 ## 0.83 — the render window lays out faster and shows that it works
 
 - The stopwatch on the app icon also appears while a window works by itself for more than about a second: opening the render window,
