@@ -610,9 +610,15 @@ def apply_human_edits(doc, path):
     if not path:
         return None
     import unit_edits
-    r = unit_edits.apply_edits(doc, unit_edits.load_edits(path))
+    import carry
+    edits = unit_edits.load_edits(path)
+    r = unit_edits.apply_edits(doc, edits)
+    edits = unit_edits.rekey(edits, r)
+    c = carry.carry_edits(doc, edits, carry.load_texts(Path(path).with_name('ocr_texts.json')))   # the GUI saves the result
+    r = {'applied': sorted(set(r['applied']) | set(c['carried'])), 'stale': [k for k in edits['units'] if k.endswith('~stale')]}
     doc.setdefault('ocr_correction', {})['edits_applied'] = len(r['applied'])
-    log.info('ocrfix', 'human edits: %d applied, %d stale (the OCR text changed under them)' % (len(r['applied']), len(r['stale'])))
+    log.info('ocrfix', 'human edits: %d applied (%d of them carried over to a new OCR text), %d set aside' % (
+        len(r['applied']), len(c['carried']), len(r['stale'])))
     return r
 
 
@@ -626,10 +632,14 @@ def cmd_run(a):
     res, accepted = load_review(review_path)
     if a.decisions:                      # decisions made in the GUI (ocr_decisions.py) win over ocr_review.json
         import ocr_decisions
+        import carry
         dec, moved, stale = ocr_decisions.remap(ocr_decisions.load_decisions(a.decisions), doc)
+        found = carry.carry_decisions(dec, doc, carry.load_texts(Path(a.decisions).with_name('ocr_texts.json')), stale)
+        stale = [k for k in stale if k not in found]
         res, accepted = ocr_decisions.merge(res, accepted, dec)
-        log.info('ocrfix', 'GUI decisions: %d flags decided, %d words accepted%s%s' % (
+        log.info('ocrfix', 'GUI decisions: %d flags decided, %d words accepted%s%s%s' % (
             len(res), len(accepted), '; %d moved to renumbered units' % len(moved) if moved else '',
+            '; %d carried over to a new OCR text' % len(found) if found else '',
             '; %d set aside (their text changed)' % len(stale) if stale else ''))
     proposals = load_proposals(review_path)
     fixer = Fixer(lex, suggest=not a.no_suggest, accepted=accepted, aggressive=a.aggressive)

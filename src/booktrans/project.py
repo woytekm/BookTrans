@@ -402,6 +402,11 @@ class Project:
         return self.review_dir / 'ocr_decisions.json'
 
     @property
+    def ocr_texts_file(self):
+        """The OCR texts the corrections were made against (``carry.py``)."""
+        return self.review_dir / 'ocr_texts.json'
+
+    @property
     def review_dir(self):
         return self.root / 'review'
 

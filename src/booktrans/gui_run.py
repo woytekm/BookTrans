@@ -248,7 +248,23 @@ class RunWindow(ProcessWindow):
         ttk.Label(box, text='scan names or numbers, ranges allowed: 0010, 0012-0014', foreground=MUTED) \
             .grid(row=3, column=1, columnspan=2, sticky='w', padx=(8, 0))
         self.controls += [self.redo_entry, self.choose_btn]
+        self.outdated = spreads.outdated(self.project.book_dir(), [t.stem for t in tiffs_in(self.project.input_dir)])
+        if self.outdated:
+            n = len(self.outdated)
+            old = ttk.Frame(box)
+            old.grid(row=4, column=0, columnspan=3, sticky='w', pady=(6, 0))
+            ttk.Label(old, text='%d finished scan%s read by an older version of BookTrans; "Keep finished spreads" keeps that '
+                                'older text.' % (n, ' was' if n == 1 else 's were'),
+                      foreground=STATUS_COLORS['warn'], wraplength=640, justify='left').pack(side='left')
+            self.outdated_btn = ttk.Button(old, text='Redo %s' % ('it' if n == 1 else 'them'), command=self.choose_outdated)
+            self.outdated_btn.pack(side='left', padx=(8, 0))
+            self.controls.append(self.outdated_btn)
         self.redo.trace_add('write', lambda *a: self._on_redo_typed())
+
+    def choose_outdated(self):
+        self.redo.set(spreads.compact(self.outdated, [t.stem for t in tiffs_in(self.project.input_dir)]))
+        self.what.set('redo')
+        self._warn()
 
     def _on_redo_typed(self):
         if self.redo.get().strip() and self.what.get() != 'redo' and self.focus_get() is self.redo_entry:
@@ -312,8 +328,10 @@ class RunWindow(ProcessWindow):
             self.warn.configure(text=err)
         elif stems:
             self.warn.configure(text='Redo %d spread%s (%s): their stages are deleted and run again, the other spreads are '
-                                     'kept. Where the text of a block comes out different, its OCR corrections and Block-tab '
-                                     'text edits no longer apply and it is translated again. Your work in %s stays.'
+                                     'kept. Where the text of a paragraph comes out different it is translated again; your '
+                                     'corrections are carried over to it word by word, and those that find no place are '
+                                     'listed in Project › Corrections set aside. Block-tab text edits of such a block no '
+                                     'longer apply. Your work in %s stays.'
                                      % (len(stems), '' if len(stems) == 1 else 's', spreads.describe(stems),
                                         self.project.review_dir))
         elif self.mode == 'pipeline' and b.exists() and self.what.get() == 'scratch':

@@ -680,8 +680,63 @@ def test_a_stale_edit_is_reported_and_not_applied(edit_app):
     f.write_text(json.dumps({'schema': '1.0', 'units': {'u0001': {'base': 'deadbeef', 'text': 'x', 'edited': 'now'}}}))
     old = a.index.units['u0001']['text']
     a.reload()
-    pump(a, lambda: 'not applied' in a.status_lbl.cget('text'))
-    assert a.stale_edits == ['u0001'] and a.index.units['u0001']['text'] == old
+    pump(a, lambda: 'Corrections set aside' in a.status_lbl.cget('text'))
+    assert a.stale_edits == ['u0001~stale'] and a.index.units['u0001']['text'] == old
+    w = a.show_set_aside()
+    w.withdraw()
+    assert [w.tree.set(i, 'after') for i in w.tree.get_children()] == ['x']
+
+
+def test_corrections_are_carried_over_when_the_scans_are_read_again(edit_app):
+    """An edit and a decision made here; then the pipeline reads more words in that paragraph and writes a new document."""
+    a = edit_app
+    doc, which = a.project.load_document()
+    f = a.project.files()['corrected' if which == 'corrected' else 'document']
+    uid = max((u for u in doc['units'] if u['type'] == 'paragraph'), key=lambda u: len(u['text']))['unit_id']
+    old = a.index.units[uid]['text']
+    words = old.split(' ')
+    k = len(words) // 2
+    human = ' '.join(words[:k] + ['VON-HAND'] + words[k + 1:])
+    a.commit_edits({uid: human})
+    assert not list(a.project.review_dir.glob('*.before-*'))
+    for u in doc['units']:
+        if u['unit_id'] == uid:
+            u['text'] = 'Neue Zeile davor. ' + u['text']
+            u['text_raw'] = 'Neue Zeile davor. ' + u.get('text_raw', old)
+            u['ocr_corrections'] = []
+    f.write_text(json.dumps(doc, ensure_ascii=False), encoding='utf-8')
+    a.reload()
+    pump(a, lambda: 'Carried over' in a.status_lbl.cget('text'))
+    assert 'the edits of 1 paragraph, ' in a.status_lbl.cget('text')
+    assert a.index.units[uid]['text'] == 'Neue Zeile davor. ' + human and a.stale_edits == []
+    saved = json.loads(a.project.edits_file.read_text(encoding='utf-8'))['units']
+    assert list(saved) == [uid] and saved[uid]['text'] == 'Neue Zeile davor. ' + human
+    assert len(list(a.project.review_dir.glob('unit_edits.json.before-*'))) == 1      # the file as it was
+    a.reload()
+    pump(a, lambda: a.status_lbl.cget('text').endswith('pages loaded.'))
+    assert a.index.units[uid]['text'] == 'Neue Zeile davor. ' + human
+
+
+def test_run_window_offers_to_redo_scans_read_by_an_older_version(edit_app):
+    import spreads
+    a = edit_app
+    stages = a.project.book_dir() / 'stages'
+    for s in ('demo_0001', 'demo_0002'):
+        (stages / s / 's3').mkdir(parents=True, exist_ok=True)
+        (stages / s / 's3' / 'page_structure_stage3.json').write_text('{}')
+    spreads.stamp_reading(stages / 'demo_0002')
+    a.run_pipeline()
+    w = a.run_window
+    w.withdraw()
+    assert w.outdated == ['demo_0001'] and w.what.get() == 'resume'
+    w.outdated_btn.invoke()
+    assert w.what.get() == 'redo' and w.redo.get() == 'demo_0001' and 'carried over' in w.warn.cget('text')
+    w.destroy()
+    spreads.stamp_reading(stages / 'demo_0001')
+    a.run_pipeline()
+    a.run_window.withdraw()
+    assert a.run_window.outdated == [] and not hasattr(a.run_window, 'outdated_btn')
+    a.run_window.destroy()
 
 
 def test_an_image_finalised_in_another_thread_is_parked_not_freed_there(app):

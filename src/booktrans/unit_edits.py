@@ -31,9 +31,14 @@ from pathlib import Path
 SCHEMA = '1.0'
 
 
+def raw_text(unit):
+    """What the OCR read: ``text_raw``; in a document without OCR correction the text before a human edit."""
+    return unit.get('text_raw', unit.get('text_ocrfix', unit.get('text', '')))
+
+
 def text_hash(unit):
-    """Hash of what the OCR read (``text_raw``; ``text`` for a document that was never corrected)."""
-    return hashlib.sha1(unit.get('text_raw', unit.get('text', '')).encode('utf-8')).hexdigest()
+    """Hash of what the OCR read (``raw_text``)."""
+    return hashlib.sha1(raw_text(unit).encode('utf-8')).hexdigest()
 
 
 def empty():

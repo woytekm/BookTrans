@@ -131,6 +131,7 @@ JSON), and `render/` when translations were given (`page_NN_X.png`, `compare.png
 | `src/booktrans/gui_dialogs.py`, `gui_correction.py`, `gui_widgets.py` | new-project / environment / command dialogs; the OCR correction window (page image with marks, zoom, review-JSON editor, decisions); shared Tk widgets, colours, dark theme |
 | `src/booktrans/gui_run.py` | Tk: run windows: `RunWindow` (Run pipeline; mode `ocrfix`: Re-run OCR correction), `TranslateWindow` (Run translation) |
 | `src/booktrans/project.py` | toolkit-free: project folder, `project.json` (pipeline parameters, translation settings), the `booktrans.py`, `ocrfix.py` and `translate.py` commands |
+| `src/booktrans/carry.py` | moves edits and decisions to a new OCR text of the same passage (`review/ocr_texts.json`); used by the GUI on loading and by `ocrfix.py run` |
 | `src/booktrans/unit_edits.py`, `ocr_decisions.py` | the GUI's human work in `review/`: edited unit texts (hash-tied) and decisions on OCR flags; applied by `ocrfix.py run --edits/--decisions` |
 | `src/booktrans/forward.py` | toolkit-free: a word corrected by hand is corrected the same way in the later flags with the same OCR word (`GUI.md` section 6) |
 | `src/booktrans/envcheck.py` | toolkit-free: the environment check (also `python envcheck.py` in a terminal) |
@@ -341,7 +342,8 @@ optionally the translation cache and the review work; settings kept (`GUI.md` se
 **Next** (`GUI.md` sections 6, 8, 10), suggested order:
 1. ~~A "re-run OCR correction" button~~ **done 2026-11-17** (*Re-run OCR correction…* next to *Run pipeline…*, Cmd/Ctrl+Shift+O: stage 5
    alone with the saved edits and decisions, `project.ocrfix_command`, the run window in mode `ocrfix`). Still open: stale edits
-   (`MainWindow.stale_edits`) are named in the status line after loading, but there is no way yet to look at or re-attach them.
+   (`MainWindow.stale_edits`) are carried over where their place is certain (`carry.py`, 0.72) and otherwise listed in *Project ›
+   Corrections set aside…*; there is no way yet to re-attach one by hand.
 2. Mark list next to the image, next/previous mark, keyboard shortcuts for the decisions (they exist only as right-click and menu today).
    Decisions do not need a backup of `ocr_review.json` any more: they live in `review/ocr_decisions.json`.
 3. In an edited unit, the words that differ from `text_ocrfix` get the `human` class (today only its flags turn green).
