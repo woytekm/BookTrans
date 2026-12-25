@@ -123,8 +123,18 @@ class ScanSettingsWindow(tk.Toplevel):
 
         rf = ttk.Frame(pan, padding=(10, 0, 4, 0))
         pan.add(rf, weight=1)
-        self.head = ttk.Label(rf, text='', font=('TkDefaultFont', 12, 'bold'))
-        self.head.pack(anchor='w')
+        top = ttk.Frame(rf)
+        top.pack(fill='x')
+        self.prev_btn = ttk.Button(top, text='◀ Prev', width=7, command=lambda: self.go(-1))
+        self.prev_btn.pack(side='left')
+        self.next_btn = ttk.Button(top, text='Next ▶', width=7, command=lambda: self.go(1))
+        self.next_btn.pack(side='left', padx=(4, 10))
+        self.head = ttk.Label(top, text='', font=('TkDefaultFont', 12, 'bold'))
+        self.head.pack(side='left')
+        self.pos_lbl = ttk.Label(top, text='', foreground=MUTED)
+        self.pos_lbl.pack(side='left', padx=(10, 0))
+        self.bind('<Prior>', lambda _e: self.go(-1))                      # PageUp / PageDown, as in OCR correction
+        self.bind('<Next>', lambda _e: self.go(1))
         g = ttk.Frame(rf)
         g.pack(fill='x', pady=(6, 4))
         self.v_layout, self.v_picture, self.v_out = tk.StringVar(), tk.StringVar(), tk.BooleanVar()
@@ -233,6 +243,22 @@ class ScanSettingsWindow(tk.Toplevel):
         self._fill()
         self._load()
 
+    def _neighbour(self, step):
+        """The scan before the first or after the last selected one, or None."""
+        stems = list(self.tiffs)
+        at = [stems.index(s) for s in self._current]
+        i = (min(at) if step < 0 else max(at)) + step if at else 0
+        return stems[i] if 0 <= i < len(stems) else None
+
+    def go(self, step):
+        """Show the previous (-1) or next (1) scan; zoom and marking tool stay.  Not past degrees that are no number."""
+        stem = self._neighbour(step)
+        if stem is None or not self._commit_tilt():
+            return
+        self.tree.selection_set(stem)
+        self.tree.see(stem)
+        self._selected()
+
     def layout_of(self, stem):
         return (self.scans.get(stem) or {}).get('layout') or self.default
 
@@ -243,6 +269,9 @@ class ScanSettingsWindow(tk.Toplevel):
         get = lambda k: {(self.scans.get(s) or {}).get(k) or '' for s in sel}
         n = len(sel)
         self.head.configure(text='' if not n else sel[0] if n == 1 else '%d scans' % n)
+        self.pos_lbl.configure(text='scan %d of %d' % (list(self.tiffs).index(sel[0]) + 1, len(self.tiffs)) if n == 1 else '')
+        for b, step in ((self.prev_btn, -1), (self.next_btn, 1)):
+            b.configure(state='normal' if self._neighbour(step) else 'disabled')
         on = 'readonly' if n else 'disabled'
         lay, pic, out = get('layout'), get('picture'), get('leave_out')
         self.v_layout.set('' if not n else MIXED if len(lay) > 1 else LAYOUT_TEXT.get(next(iter(lay)), self._as_project()))
@@ -509,11 +538,21 @@ class ScanSettingsWindow(tk.Toplevel):
         if stem in self._cache:
             self._shown = (stem,) + self._cache[stem]
             self._draw()
+            self._read_ahead()
             return
         self._shown = None
         self._draw('Loading…')
         if self._loading:                         # one scan at a time; the last one selected is loaded next
             return
+        self._fetch(stem)
+
+    def _read_ahead(self):
+        """Load the next scan while the present one is looked at."""
+        stem = self._neighbour(1) if len(self._current) == 1 else None
+        if stem and stem not in self._cache and not self._loading:
+            self._fetch(stem)
+
+    def _fetch(self, stem):
         self._loading = stem
 
         def done(res, err):
@@ -530,7 +569,8 @@ class ScanSettingsWindow(tk.Toplevel):
                     return
                 self._shown = (stem,) + res
                 self._draw()
-            elif len(self._current) == 1:
+                self._read_ahead()
+            elif len(self._current) == 1 and self._shown is None:
                 self._load()
         run_async(self, lambda: read_preview(self.tiffs[stem]), done)
 

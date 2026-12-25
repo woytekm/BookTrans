@@ -1171,3 +1171,30 @@ def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
         assert len(Project.load(a.project.root).scans['demo_0001']['areas']) == 3
     finally:
         a.quit_app()
+
+
+def test_scan_settings_prev_and_next(tmp_path, demo_dir):
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.open_scans()
+        w = a.scans_window
+        w.withdraw()
+        states = lambda: (str(w.prev_btn.cget('state')), str(w.next_btn.cget('state')))
+        assert states() == ('disabled', 'normal') and w.pos_lbl.cget('text') == 'scan 1 of 2'
+        pump(a, lambda: 'demo_0002' in w._cache)                   # loaded ahead
+        assert w._shown[0] == 'demo_0001'
+        w.mode_btns['text'].invoke()
+        w.v_tilt['L'].set('steep')
+        w.next_btn.invoke()
+        assert w.selected() == ['demo_0001'] and 'number of degrees' in w.note.cget('text')
+        w.v_tilt['L'].set('1.5')
+        w.next_btn.invoke()
+        pump(a)
+        assert w.selected() == ['demo_0002'] and w._shown[0] == 'demo_0002' and states() == ('normal', 'disabled')
+        assert w.scans == {'demo_0001': {'straighten': {'L': 1.5}}} and w.v_mode.get() == 'text'
+        w.go(1)                                                    # at the end: nothing happens
+        w.go(-1)
+        assert w.selected() == ['demo_0001'] and w.v_tilt['L'].get() == '1.5'
+        w.destroy()
+    finally:
+        a.quit_app()

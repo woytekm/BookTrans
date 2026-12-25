@@ -172,3 +172,14 @@ def test_superscripts_are_raised_when_drawn():
     R.draw_line(ImageDraw.Draw(img), line, f.get('regular', 40), 1.0, (0, 0, 0), fonts=f)
     rows = np.where((np.asarray(img.convert('L')) < 128).any(axis=1))[0]
     assert rows.max() < 60 - 0.25 * 40                                  # well above the baseline
+
+
+def test_old_pages_are_removed_and_nothing_else(tmp_path):
+    doc = {'pages': [{'page': 1, 'side': 'P'}] + [{'page': n, 'side': 'LR'[n % 2]} for n in range(2, 7)]}
+    keep = ['page_001_P.png', 'page_002_L.png', 'compare_page_006.png', 'book.pdf', 'page_002_R_mine.png', 'my page_009_L.png', 'cover.png']
+    old = ['compare_page_007.png', 'page_001_L.png', 'page_002_R.png', 'page_007_R.png']
+    for n in keep + old + ['compare.png']:
+        (tmp_path / n).write_bytes(b'')
+    assert R.remove_old_pages(tmp_path, doc, whole=False) == old
+    assert R.remove_old_pages(tmp_path, doc) == ['compare.png']
+    assert sorted(f.name for f in tmp_path.iterdir()) == sorted(keep)

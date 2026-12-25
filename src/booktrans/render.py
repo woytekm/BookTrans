@@ -18,6 +18,7 @@ pages are drawn.  Writes ``page_NNN_X.png`` (full resolution when the scan was h
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -373,6 +374,28 @@ def parse_pages(spec, doc):
     return [i for i, p in enumerate(doc['pages']) if p['page'] in want]
 
 
+OWN_FILE = re.compile(r'(?:page_(\d{3,})_([A-Z]?)|compare_page_(\d{3,}))\.png')
+
+
+def remove_old_pages(out_dir, doc, whole=True):
+    """Delete page images of earlier renders that are no page of the book any more -> their names.  When a scan becomes a
+    single page or is left out, the pages after it get other numbers and sides, and the old files would stay among the
+    new ones.  ``whole``: all pages were drawn, so ``compare.png`` of a render of a few pages is old too.  Only files with
+    render.py's own names are touched."""
+    sides = {p['page']: p.get('side', '') for p in doc['pages']}
+    old = []
+    for f in sorted(Path(out_dir).iterdir()):
+        m = OWN_FILE.fullmatch(f.name)
+        if m and f.is_file():
+            gone = sides.get(int(m.group(1))) != m.group(2) if m.group(1) else int(m.group(3)) not in sides
+        else:
+            gone = f.name == 'compare.png' and whole and len(sides) > 4
+        if gone:
+            f.unlink()
+            old.append(f.name)
+    return old
+
+
 def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolution='auto', para_indent_em=None,
            tracking=None, size_scale=1.0, word_space=1.0, pages=None, settings=None, pdf=None, pdf_dpi=None,
            output_dpi=None, position=None):
@@ -422,6 +445,9 @@ def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolutio
     (out_dir / 'layout.json').write_text(json.dumps({k: v for k, v in plan.items() if k != 'report'}, ensure_ascii=False),
                                          encoding='utf-8')
     (out_dir / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+    old = remove_old_pages(out_dir, doc, len(idx) == len(doc['pages']))
+    if old:
+        log.info('render', 'removed %d page image(s) of an earlier render that are not in the book any more' % len(old))
     return names, report
 
 
