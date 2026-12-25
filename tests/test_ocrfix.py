@@ -165,3 +165,66 @@ def test_aggressive_policy_changes_more_but_still_flags_ties_and_hopeless_words(
 def test_policy_names():
     assert set(O.POLICIES) == {'strict', 'aggressive'}
     assert O.POLICIES['aggressive']['auto_max'] > O.POLICIES['strict']['auto_max']
+
+
+# ---------------------------------------------------------------- names and other correct words (0.76)
+def _names(text, book='', words='', glossary=()):
+    lines = ['parser 90000', 'einer 900000000', 'provinz 9000000', 'kästner 20000', 'südportal 20000', 'große 9000000', 'straßen 9000000',
+             'trossen 90000', 'bande 900000', 'hofbande 20000', 'hauptportal 90000', 'museum 9000000', 'wilhelms 900000', 'tal 9000000',
+             'weiße 9000000', 'der 2000000000', 'in 2000000000', 'schmolz 50000', 'möglich 90000000']
+    lx = O.Lexicon(dict_dir='/nonexistent', vocab=(), use_hunspell=False, freq_lines=lines)
+    for g in glossary:
+        lx.add_name(g)
+    fx = O.Fixer(lx, suggest=False, book=O.BookWords([text, book]), first_names=['August', 'Johann'])
+    new, cors, flags = fx.process(text, 'u1')
+    return new, {f['token']: (f['reason'], f['severity']) for f in flags}
+
+
+def test_a_name_is_kept_in_capitals_too_and_flagged():
+    assert _names('PARLER') == ('PARLER', {'PARLER': ('name_risk', 'medium')})              # nothing speaks for PARSER
+    assert _names('PARLER', 'Parler und Parler') == ('PARLER', {'PARLER': ('name_risk', 'low')})     # it recurs
+
+
+def test_the_words_around_tell_a_name():
+    book = 'Einer Einer Einer Einer Einer Einer Schmolz Schmolz Schmolz Schmolz Schmolz'
+    for text, w in (('der F. Eitner', 'Eitner'), ('Johann von Schmoltz', 'Schmoltz'), ('Kreis Schmoltz', 'Schmoltz'),
+                    ('Dr. H. Schmoltz', 'Schmoltz')):
+        new, flags = _names(text, book)
+        assert new == text and flags[w] == ('name_risk', 'low')
+    assert _names('KASTNER, AUGUST')[0] == 'KASTNER, AUGUST'
+    assert not O.BEFORE_NAME.search('z. B. ') and not O.BEFORE_NAME.search('im Bau. ')
+
+
+def test_a_misreading_of_a_word_the_book_uses_is_still_corrected():
+    assert _names('Die Proyinz', 'Provinz ' * 5)[0] == 'Die Provinz'
+    assert _names('Die Proyinz', 'Provinz ' * 4)[0] == 'Die Proyinz'
+    assert _names('Mödlich', 'möglich ' * 50)[0] == 'Mödlich'                               # there never with a capital
+    assert _names('SUDPORTAL')[0] == 'SÜDPORTAL'
+
+
+def test_capitals_have_no_sz():
+    assert _names('GROSSE STRASSEN') == ('GROSSE STRASSEN', {})
+    assert O.ss_as_sz('Grosse') == [] and set(O.ss_as_sz('SSASS')) == {'ßass', 'ssaß', 'ßaß'}
+
+
+def test_a_book_without_sz_is_told_from_a_name_with_ss():
+    assert _names('Die Weisse', 'Weisse Strasse Grosse')[0] == 'Die Weiße'
+    assert _names('Die Weisse', 'Weisse große weiß Straße')[0] == 'Die Weisse'
+
+
+def test_a_local_word_of_the_book_is_kept_in_compounds():
+    assert _names('Hofbaude', 'Baude Baude Baude')[0] == 'Hofbaude'
+    assert _names('Museumin', 'Seumin Seumin Seumin')[0] == 'Museumin'
+
+
+def test_a_name_is_not_split_but_a_lost_space_is():
+    assert _names('Wilhelmstal') == ('Wilhelmstal', {'Wilhelmstal': ('name_risk', 'medium')})
+    assert _names('Hauptportalder Museumin')[0] == 'Hauptportal der Museum in'
+
+
+def test_a_glossary_name_with_an_ending_is_known():
+    assert _names('Kreuzburger Kreuzburgs', glossary=['Kreuzburg', 'Kreuzbürger']) == ('Kreuzburger Kreuzburgs', {})
+
+
+def test_first_names_file_is_read():
+    assert {'august', 'johann', 'wilhelm'} <= O.load_first_names() and '#' not in ''.join(O.load_first_names())

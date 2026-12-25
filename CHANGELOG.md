@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.76 — OCR correction keeps names
+
+- **A capitalised word is changed only when something speaks for the replacement**; otherwise it stays as printed and is flagged
+  (`name_risk`). Before, a one-letter difference from a dictionary word was enough: *Peter Parler* became *Parser*, *HADELT* became
+  *HANDELT*, and the wrong name went into the translation unseen. Words in capitals had no protection at all.
+  - Kept, as *watch*: a word next to an initial, first name, title or *Kreis* (`glossary/first_names.txt`), a word the book prints
+    again and again, and its compounds (*Hofbaude* in a book full of *Bauden*).
+  - Kept, as *uncertain*: a word with no evidence either way. There are more words to check than before.
+  - Still corrected: typical OCR slips (*SUDPORTAL* → *SÜDPORTAL*) and misreadings of a word the book uses often (*Proyinz* → *Provinz*).
+- Names and compounds are no longer split (*Rathmannsdorf* → *Rath manns dorf*); a lost space before or after a small word still is found.
+- Words in capitals are known with SS for ß (*GROSSES*, *STRASSEN*), and so are glossary names with an ending (*Neisser*, *Kreuzburger*).
+- To repair a finished book, run *Re-run OCR correction*, then the translation. `--aggressive` still changes names.
+
 ## 0.75 — settings of single scans
 
 - **Scan settings**: one project can mix spreads and single pages, and single scans can be treated differently. Before the first run the

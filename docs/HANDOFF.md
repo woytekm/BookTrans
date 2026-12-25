@@ -124,6 +124,7 @@ JSON), and `render/` when translations were given (`page_NN_X.png`, `compare.png
 | `src/booktrans/scan_settings.py`, `gui_scans.py` | settings of single scans (layout, keep as a picture, straighten, leave out): toolkit-free logic and the Tk window (`GUI.md`) |
 | `src/booktrans/scale.py` | resolution detection from the body line pitch |
 | `src/booktrans/ocrfix.py` | stage 5: offline OCR correction of the units (dictionaries, confusions, lost spaces), corrections log and review file (`OCR_CORRECTION.md`) |
+| `glossary/first_names.txt` | first names; an unknown word beside one is taken for a surname by `ocrfix.py` |
 | `src/booktrans/ocrreview.py` | stage 5b: LLM proposals for the flags `ocrfix.py` left open (`propose` / `show` / `accept`), prompt `prompts/ocr_review_de.txt` |
 | `src/booktrans/translate.py` | translation through the Claude Code CLI, an OpenAI-compatible endpoint (LM Studio) or the Anthropic API: glossary block, checks, retries, cache, `--pages`, `--force`, token usage (`TRANSLATION.md`) |
 | `src/booktrans/glossary.py`, `glossary/` | German -> Polish names and terms: lookup before translation, check after (`TRANSLATION.md`) |
