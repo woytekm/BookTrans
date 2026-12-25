@@ -53,7 +53,7 @@ def win(tmp_path):
 
 def test_window_lays_out_and_lists_the_pages(win):
     app, w = win
-    assert app.render_window is w and str(app.render_btn.cget('state')) == 'normal'
+    assert app.render_window is w and str(app.steps["render"].state) == 'normal'
     assert w.tree.get_children() == ('0', '1', '2')
     vals = w.tree.item('1', 'values')
     assert vals[0] == '2' and 'empty 1' in vals[4]

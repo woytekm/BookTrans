@@ -239,7 +239,7 @@ def test_translation_warnings_name_a_stale_corrected_copy(tmp_path, scans):
     t = (p.book_dir() / 'document.corrected.json').stat().st_mtime
     os.utime(p.edits_file, (t + 10, t + 10))
     w = p.translation_warnings()
-    assert 'unit_edits.json changed after' in w[0] and 'Re-run OCR correction' in w[0]
+    assert 'unit_edits.json changed after' in w[0] and 'Apply to text' in w[0]
     p.translation['source'] = 'raw'
     assert 'raw' in p.translation_warnings()[0]
 

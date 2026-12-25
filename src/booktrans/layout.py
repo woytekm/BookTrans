@@ -1005,7 +1005,8 @@ def _split_row(page, group, tr, fonts, ratios, settings, limit):
         size, s_h, s_w = calibrated_size(b, fonts, style, upper, r, FIT_UP)
         if upper:
             size = float(min(max(s_w, 0.7 * s_h), 1.15 * s_h))
-        parts.append([uid, b, style, upper, size * settings['size_scale']])
+        parts.append([uid, b, style, upper, size * settings['size_scale'] *
+                      float(settings['blocks'].get(b['block_id'], {}).get('size_scale', 1.0))])
     size = min(p[4] for p in parts)
 
     def line_of(p):
@@ -1020,8 +1021,7 @@ def _split_row(page, group, tr, fonts, ratios, settings, limit):
     ws = [l[0]['width'] / M for l in set_]
     boxes = [b['bbox'] for _, b in group]
     gaps = [max(b[0] - a[2], 0.9 * size) for a, b in zip(boxes, boxes[1:])]
-    ends = [b[0] - 0.4 * size for b in boxes[1:]] + [limit + 1]
-    if all(box[0] + w <= end for box, w, end in zip(boxes, ws, ends)):
+    if all(w <= box[2] - box[0] + 0.5 for box, w in zip(boxes, ws)):     # each on its own: not wider than printed
         return None
     k = min(1.0, (limit - boxes[0][0]) / (sum(ws) + sum(gaps)))
     if k < ROW_SHRINK:
@@ -1500,7 +1500,7 @@ def make_plan(doc, trans, fonts, settings=None):
     lone = {}
     for u in fixed_units:
         pi, b = chains[u][0]
-        if u in tr and len(chains[u]) == 1 and b['line_count'] <= 1 and b['role'] != 'caption' and not st['blocks'].get(b['block_id']):
+        if u in tr and len(chains[u]) == 1 and b['line_count'] <= 1 and b['role'] != 'caption':
             lone.setdefault(pi, []).append((u, b))
     for pi, units in lone.items():
         page = doc['pages'][pi]

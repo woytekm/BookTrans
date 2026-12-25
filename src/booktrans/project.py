@@ -665,12 +665,12 @@ class Project:
             return []
         if not f['corrected'].exists():
             return ['There is no document.corrected.json: the raw OCR text would be translated. '
-                    'Run "Re-run OCR correction" first.']
+                    'Run step 3, "Apply to text", first.']
         newer = [q.name for q in (self.edits_file, self.decisions_file)
                  if q.exists() and q.stat().st_mtime > f['corrected'].stat().st_mtime]
         if newer:
             return ['%s changed after document.corrected.json was written: your latest edits would not be translated. '
-                    'Run "Re-run OCR correction" first.' % ' and '.join(newer)]
+                    'Run step 3, "Apply to text", first.' % ' and '.join(newer)]
         return []
 
     # ------------------------------------------------------------ render

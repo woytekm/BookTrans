@@ -215,10 +215,20 @@ the demo (real `ocrfix.run` output) that the fragments of every mark spell exact
 ## 8. Windows
 
 **Main window** (`gui.py`): menu (File: new/open/recent/close; Project: environment check, pipeline command, reload, show
-folder; Page: OCR correction, find); header with project name, input summary, pipeline state and the colour legend; left the page
+folder; Page: OCR correction, find); header with project name, input summary, pipeline state and the colour legend; the row of steps; left the page
 list (page, side, source TIFF, text blocks, figures, then counts per class; sortable; rows tinted red when a page has uncertain
 words, amber when only watch words); right the three JSON views with a search box (Find: highlights all matches, Return = next,
 Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens its correction window.
+
+**The row of steps** (`gui_widgets.StepButton`, states from `workflow.py`): *1 Run pipeline → 2 Correct words → 3 Apply to text →
+4 Translate → 5 Render*, five equal buttons. Each can be pressed at any time; the arrows show the usual order. Under the name stands
+what the files show: a check mark for a finished step, a dot and a blue frame for the next one, "after step N" for those that
+wait for it, and nothing when it cannot be told. Out of date are: scans that are new or have new settings (1); edits or
+decisions newer than `document.corrected.json` (3); texts without a translation or translated from another wording (4); missing page
+images, or older than the document, the translation or the adjustments, or made with other settings (5; `render.py` notes its options
+in `report.json`). Not looked at: changes of the glossary, prompts or translation model. *Correct words* opens the
+selected page, or the first one with uncertain words when the selected page has none. *Apply to text* was called *Re-run OCR
+correction* before 0.85.
 
 **New project** (`gui_dialogs.NewProjectDialog`): name (filled from the input folder, never overwritten once you changed it), input
 folder with a live TIFF count (warns about an empty folder, notes the single-TIFF naming), output directory with the resulting project
@@ -233,13 +243,13 @@ dictionaries (present, non-empty and plausible: entry counts, a Hunspell header 
 TIFF count and size, first TIFF opens, free disk space). Statuses `ok`, `warn`, `fail`, `info`; missing OCR-correction data is only
 `info` when the project switched the correction off. No network access.
 
-**Run translation** (`gui_run.TranslateWindow`; header button, Project menu, Cmd/Ctrl+Shift+T): the translation settings of the
+**Run translation** (`gui_run.TranslateWindow`; step 4, Project menu, Cmd/Ctrl+Shift+T): the translation settings of the
 project (engine `claude-code` / `openai` / `anthropic`, model with a hint about the engine's default, source text `corrected` /
 `raw`, timeout, retries, endpoint and "no thinking" only where the engine uses them, glossary files with *Add…*), saved to
 `project.json` on Start; per run, not saved: *pages* (`3` or `1,4-6`, blank = the whole book), *dry run* (prompts only) and *re-translate*
 (`--force`: ignore cached answers for these pages; with no pages it asks first, since the whole book is sent again).
 Before starting it says, in the window and again in a question, when the translation would not see your work: no
-`document.corrected.json`, or `review/unit_edits.json` / `ocr_decisions.json` newer than it (press *Re-run OCR correction*
+`document.corrected.json`, or `review/unit_edits.json` / `ocr_decisions.json` newer than it (press *Apply to text*
 first); and it asks about unsaved correction windows like the other runs. Live log, Stop; at the end the header shows
 "translation: N of M units, K flagged". A page run keeps the other pages' translations (translate.py merges, section 7 of
 `TRANSLATION.md`). One run window per project: pipeline, OCR correction and translation never run at the same time.
@@ -298,7 +308,7 @@ translation cache (a new translation then only sends what changed) and the revie
 render adjustments; tied to the OCR text, so they apply again after a new run; deleting them asks again). Sizes are shown; a linked
 folder loses only the link. Not while a run is going; correction and render windows are closed first (unsaved edits are asked about).
 
-**Render window** (`gui_render.RenderWindow`; header button *Render pages…*, Project menu, Cmd/Ctrl+Shift+P; one per project,
+**Render window** (`gui_render.RenderWindow`; step 5, *Render…*, Project menu, Cmd/Ctrl+Shift+P; one per project,
 opened at the page selected in the main window; reloaded when a pipeline or translation run ends). Built on
 `render_session.RenderSession` (toolkit-free): the book's `document.json`, `translation/translations.json`, `project.json` ->
 `render` and `review/render_overrides.json`. The layout of the whole book (`layout.make_plan`) runs in the GUI process in a worker
@@ -402,12 +412,13 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `caption_tools.py` | yes | the correction window's caption helper: caption units of a page, the enlarged row, read again, join, apply to the review JSON |
 | `gui_demo.py` | yes | synthetic demo project (real stage 4 units, real `ocrfix.run`) |
 | `gui.py` | no | main window, menu, page list, JSON tabs, recent projects |
+| `workflow.py` | yes | the state of the five steps: done, next, waiting |
 | `gui_dialogs.py` | no | new project, environment window, command dialog |
 | `gui_word.py` | no | the word window: correct the marked words of a page one after another |
 | `gui_correction.py` | no | the OCR correction window: page image with marks (editor in stage C); `compose_marks` needs only PIL |
 | `forward.py` | yes | forward autocorrect: the later flags with the same OCR word get a human's correction |
 | `unit_edits.py` | no | the edit store: hash-tied edits, `apply_edits`, `validate_review` (also used by `ocrfix.py run --edits`) |
-| `gui_run.py` | no | `ProcessWindow` (Start/Stop, live log); `RunWindow`: Run pipeline, mode `ocrfix`: Re-run OCR correction (stage 5 only); `TranslateWindow`: Run translation; `RenderRunWindow`: Render book |
+| `gui_run.py` | no | `ProcessWindow` (Start/Stop, live log); `RunWindow`: Run pipeline, mode `ocrfix`: Apply to text (stage 5 only); `TranslateWindow`: Run translation; `RenderRunWindow`: Render book |
 | `render_session.py` | yes | the render preview: load, lay out, draw a page at any scale, block under a point, adjustments, book settings |
 | `gui_render.py` | no | the render window (page list, page view, Book / Page / Block tabs) |
 | `gui_widgets.py` | no | colours, `JsonView` (read-only JSON with colouring and search), `run_async`, helpers |

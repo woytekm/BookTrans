@@ -877,3 +877,20 @@ def test_a_long_contents_entry_stays_above_the_next(tmp_path):
     assert len(one) > 3 and max(one) <= 200 + GH + 4                # its last line on the row of the last printed one
     assert not any(ln.get('overflow') for ln in lines)
     assert min(b - a for a, b in zip(one, one[1:])) >= L.ENTRY_LEADING * lines[0]['size'] - 0.1
+
+
+def test_a_split_title_line_stays_one_line_after_a_manual_adjustment(tmp_path):
+    """A width set by hand for one piece must not let it run over its neighbour; its size still counts."""
+    foot = [_caps('d', 'u4', 'OSTDEUTSCHE', 100, 230, 500), _caps('e', 'u5', 'VERLAGSANSTALT', 250, 410, 501),
+            _caps('f', 'u6', 'BRESLAU', 430, 500, 502)]
+    doc = _doc(tmp_path, [[_caps('a', 'u1', 'JAHRBUCH DER DENKMALPFLEGE', 100, 500, 100)] + foot], cols=((0, 1), (2, 3)))
+    tr = {'units': {'u1': {'pl': 'Rocznik'}, 'u4': {'pl': 'Wschodnioniemiecki'}, 'u5': {'pl': 'Zakład Wydawniczy'},
+                    'u6': {'pl': 'Wrocław'}}}
+
+    def row(adj):
+        by = {ln['unit']: ln for ln in L.make_plan(doc, tr, _fonts(), {'blocks': adj})['pages'][0]['lines']}
+        return [by[u] for u in ('u4', 'u5', 'u6')]
+    plain, wide, small = row({}), row({'d': {'max_width': 1.7, 'anchor': 'left'}}), row({'d': {'size_scale': 0.6}})
+    assert [(ln['x'], ln['size']) for ln in wide] == [(ln['x'], ln['size']) for ln in plain]
+    assert all(a['x'] + a['width'] < b['x'] for r in (plain, wide, small) for a, b in zip(r, r[1:]))
+    assert small[0]['size'] < plain[0]['size']

@@ -35,12 +35,13 @@ from gui_correction import CorrectionWindow          # noqa: E402
 from gui_dialogs import AboutDialog, ClearDataDialog, CommandDialog, EnvWindow, NewProjectDialog, change_input_dir   # noqa: E402
 from gui_run import RunWindow, TranslateWindow                          # noqa: E402
 from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, apply_dark_theme, Legend, copy_to_clipboard,   # noqa: E402
-                         human_bytes, reveal_in_file_manager, run_async)
+                         StepButton, human_bytes, reveal_in_file_manager, run_async)
 import carry                                           # noqa: E402
 import ocr_decisions                                   # noqa: E402
 import scan_settings                                   # noqa: E402
 import unit_edits                                      # noqa: E402
 import version                                         # noqa: E402
+import workflow                                        # noqa: E402
 from pageindex import DocIndex                       # noqa: E402
 from project import Project, ProjectError, tiffs_in, write_json   # noqa: E402
 
@@ -159,7 +160,7 @@ class MainWindow(tk.Tk):
         p.add_command(label='Change input folder…', command=self.change_input)
         p.add_command(label='Scan settings…', command=self.open_scans)
         p.add_command(label='Run pipeline…', accelerator='%s+Shift+R' % MOD_LABEL, command=self.run_pipeline)
-        p.add_command(label='Re-run OCR correction…', accelerator='%s+Shift+O' % MOD_LABEL, command=self.rerun_ocrfix)
+        p.add_command(label='Apply corrections to the text…', accelerator='%s+Shift+O' % MOD_LABEL, command=self.rerun_ocrfix)
         p.add_command(label='Corrections set aside…', command=self.show_set_aside)
         p.add_command(label='Run translation…', accelerator='%s+Shift+T' % MOD_LABEL, command=self.run_translation)
         p.add_command(label='Render pages…', accelerator='%s+Shift+P' % MOD_LABEL, command=self.open_render)
@@ -200,19 +201,21 @@ class MainWindow(tk.Tk):
         self.path_lbl = ttk.Label(left, text='', foreground=MUTED)
         self.path_lbl.pack(anchor='w')
         self.info_lbl = ttk.Label(left, text='', wraplength=900, justify='left')
-        btns = ttk.Frame(left)
-        btns.pack(anchor='w', pady=(6, 0))
-        self.run_btn = ttk.Button(btns, text='Run pipeline\u2026', command=self.run_pipeline)
-        self.run_btn.pack(side='left')
-        self.ocrfix_btn = ttk.Button(btns, text='Re-run OCR correction\u2026', command=self.rerun_ocrfix)
-        self.ocrfix_btn.pack(side='left', padx=(6, 0))
-        self.translate_btn = ttk.Button(btns, text='Run translation\u2026', command=self.run_translation)
-        self.translate_btn.pack(side='left', padx=(6, 0))
-        self.render_btn = ttk.Button(btns, text='Render pages\u2026', command=self.open_render)
-        self.render_btn.pack(side='left', padx=(6, 0))
         self.info_lbl.pack(anchor='w', pady=(4, 0))
         left.bind('<Configure>', lambda e: self.info_lbl.configure(wraplength=max(300, e.width - 10)))
         Legend(head, short=True).pack(side='right', anchor='ne')
+        row = ttk.Frame(self, padding=(14, 2, 14, 10))
+        row.pack(fill='x')
+        commands = {'pipeline': self.run_pipeline, 'correct': self.correct_words, 'apply': self.rerun_ocrfix,
+                    'translate': self.run_translation, 'render': self.open_render}
+        self.steps = {}
+        for k, (key, title) in enumerate(workflow.TITLES):
+            if k:
+                ttk.Label(row, text='\u2192', foreground=MUTED).grid(row=0, column=2 * k - 1, padx=5)
+            self.steps[key] = StepButton(row, k + 1, title, commands[key])
+            self.steps[key].grid(row=0, column=2 * k, sticky='nsew')
+            row.columnconfigure(2 * k, weight=1, uniform='step')          # all five equally wide at any window width
+        self.bind('<FocusIn>', lambda e: e.widget is self and self._fill_steps())     # back from another window
         ttk.Separator(self).pack(fill='x')
 
         pan = ttk.PanedWindow(self, orient='horizontal')
@@ -292,10 +295,19 @@ class MainWindow(tk.Tk):
         for i in range(self.page_menu.index('end') + 1):
             self.page_menu.entryconfigure(i, state=on)
         self.open_btn.configure(state='normal' if self.project and self.index else 'disabled')
-        self.run_btn.configure(state=on)
-        self.ocrfix_btn.configure(state=on)
-        self.translate_btn.configure(state=on)
-        self.render_btn.configure(state=on)
+        for key, b in self.steps.items():
+            b.set_state(on if key != 'correct' or self.index else 'disabled')
+        self._fill_steps()
+
+    def _fill_steps(self):
+        """What is done and what is next (workflow.py), under the names of the steps."""
+        found = []
+        if self.project:
+            found = workflow.steps(self.project, self.index.doc if self.index else None,
+                                   sum(r['uncertain'] for r in self.rows) if self.index else None)
+        for key, b in self.steps.items():
+            s = next((s for s in found if s.key == key), None)
+            b.show(s.state if s else '', s.note if s else '')
 
     def _recent(self):
         try:
@@ -393,6 +405,7 @@ class MainWindow(tk.Tk):
             total = self._translatable()
             parts.append('translation: %d%s units%s' % (done, ' of %d' % total if total else '', ', %d flagged' % flagged if flagged else ''))
         self.info_lbl.configure(text='   ·   '.join(parts))
+        self._fill_steps()
 
     def _translatable(self):
         """Units translate.py would translate (translation_status translate), from the loaded document; 0 = unknown."""
@@ -602,6 +615,7 @@ class MainWindow(tk.Tk):
 
     # ------------------------------------------------------------------ the list
     def _fill_tree(self, rows, keep=None):
+        self._fill_steps()
         self.tree.delete(*self.tree.get_children())
         col, rev = self._sort
         key = next(c[4] for c in COLUMNS if c[0] == col)
@@ -735,6 +749,19 @@ class MainWindow(tk.Tk):
         w = getattr(self, 'run_window', None)
         if w is not None and w.winfo_exists() and hasattr(w, 'refresh_input') and not (w.run is not None and w.run.running):
             w.refresh_input()
+    def correct_words(self):
+        """Step 2: the OCR correction of the selected page, or of the first page with uncertain words when the selected one
+        has none."""
+        if self.index is None:
+            return
+        row = {r['page']: r for r in self.rows}
+        if not row.get(self._selected_page(), {}).get('uncertain'):
+            n = next((r['page'] for r in self.rows if r['uncertain']), None)
+            if n is not None:
+                self.select_page(n)
+                self.update_idletasks()
+        self.open_correction()
+
     def open_correction(self):
         n = self._selected_page()
         if n is None or self.index is None:

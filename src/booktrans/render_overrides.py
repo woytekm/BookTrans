@@ -117,9 +117,23 @@ def check_page(adj):
     return adj
 
 
+def _valid(adj, base):
+    """The values of a stored adjustment, {} when it is stale: made for another text under the same id."""
+    return {k: v for k, v in adj.items() if k != 'base'} if adj.get('base') in (None, base) else {}
+
+
+def block_adjustment(data, block):
+    return _valid(data['blocks'].get(block['block_id'], {}), block_hash(block))
+
+
+def page_adjustment(data, page):
+    return _valid(data['pages'].get(page_key(page), {}), page_hash(page))
+
+
 def set_block(data, block, **adj):
-    """Set (merge) adjustments of ``block``; a value None removes that key; no keys left removes the entry."""
-    cur = {k: v for k, v in data['blocks'].get(block['block_id'], {}).items() if k != 'base'}
+    """Set (merge) adjustments of ``block``; a value None removes that key; no keys left removes the entry.  A stale entry
+    is replaced, not merged: that would bring it back to life for a text it was not made for."""
+    cur = block_adjustment(data, block)
     cur.update(adj)
     cur = {k: v for k, v in cur.items() if v is not None}
     check_block(cur)
@@ -132,7 +146,7 @@ def set_block(data, block, **adj):
 
 def set_page(data, page, **adj):
     key = page_key(page)
-    cur = {k: v for k, v in data['pages'].get(key, {}).items() if k != 'base'}
+    cur = page_adjustment(data, page)
     cur.update(adj)
     cur = {k: v for k, v in cur.items() if v is not None}
     check_page(cur)

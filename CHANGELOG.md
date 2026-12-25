@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.85 — the steps of a book as a row of buttons, a split title line with adjustments
+
+The main window shows the work as five equal buttons joined by arrows: *1 Run pipeline → 2 Correct words → 3 Apply to text →
+4 Translate → 5 Render*. Under each stands its state: finished, what is new since, or which step has to come first; the next step has a
+blue frame. So after a change you see what to run again. All buttons can still be pressed at any time.
+
+- *Correct words* is new here: it opens the selected page, or the first one with uncertain words.
+- *Apply to text* is the former *Re-run OCR correction*, also in the Project menu (same shortcut).
+- `render.py` notes its options in `report.json`, so that changed render settings are noticed (for books rendered from now on).
+
+Rendering:
+
+- A line of a title page read in several pieces stays one line when one of the pieces has an adjustment by hand. Before, any
+  adjustment switched this off and the pieces could run into each other. The size set by hand still counts.
+- An adjustment made for an older text of a block is no longer brought back when you change something else on that block, and is not
+  shown as if it were in effect.
+
 ## 0.84 — title pages and contents after a new reading of the scans, straightening by hand as a starting point
 
 Scans read again (*Straighten*, say) can come out as slightly different blocks. The rendering now copes with that:
