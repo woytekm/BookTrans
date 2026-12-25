@@ -917,7 +917,7 @@ class RenderWindow(tk.Toplevel):
             self.relayout('%s translated; laying out the book…' % uid)
             self._fill_block_tab()
             self._fill_edits_row()
-        run_async(self, lambda: self.session.translate_unit(uid), done)
+        run_async(self, lambda: self.session.translate_unit(uid), done, busy=True)
 
     def _fill_edits_row(self):
         s = self.session

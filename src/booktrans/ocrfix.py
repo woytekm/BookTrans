@@ -36,6 +36,7 @@ import json
 import math
 import re
 import sys
+import time
 import urllib.request
 from collections import Counter
 from pathlib import Path
@@ -696,7 +697,23 @@ def load_proposals(path):
     return {f['key']: f['llm'] for f in d.get('flags', []) if f.get('llm')}
 
 
-def run(doc, fixer, review_res=None):
+class Progress:
+    """A line in the log every ``EVERY`` seconds: a book may take many minutes, and one paragraph half a minute."""
+    EVERY = 10
+
+    def __init__(self, total, store):
+        self.total, self.store, self.unit = total, store, 0
+        self._last = time.monotonic()
+        store.on_new = self.show
+
+    def show(self):
+        if time.monotonic() - self._last >= self.EVERY:
+            self._last = time.monotonic()
+            log.info('ocrfix', 'unit %d of %d (%d%%), %d new words looked up' % (
+                self.unit, self.total, 100 * (self.unit - 1) // max(self.total, 1), self.store.new))
+
+
+def run(doc, fixer, review_res=None, progress=None):
     """Correct ``doc['units']`` in place.  -> (corrections, flags)."""
     info = {}
     for p in doc['pages']:
@@ -704,7 +721,9 @@ def run(doc, fixer, review_res=None):
             if b['kind'] == 'text' and b.get('unit_id') and b['unit_id'] not in info:
                 info[b['unit_id']] = b.get('translation_status')
     all_c, all_f = [], []
-    for u in doc['units']:
+    for i, u in enumerate(doc['units'], 1):
+        if progress:
+            progress.unit = i
         if info.get(u['unit_id'], 'translate') == 'exclude':
             continue
         new, cors, flags = fixer.process(u['text'], u['unit_id'], review_res)
@@ -773,7 +792,7 @@ def cmd_run(a):
     fixer = Fixer(lex, suggest=not a.no_suggest, accepted=accepted, aggressive=a.aggressive, store=store,
                   book=BookWords(u['text'] for u in doc['units']))
     log.info('ocrfix', '%d units' % len(doc['units']))
-    cors, flags = run(doc, fixer, res)
+    cors, flags = run(doc, fixer, res, Progress(len(doc['units']), store))
     store.save()
     log.info('ocrfix', '%d different words: %d known from the last run, %d looked up' % (store.reused + store.new, store.reused, store.new))
     for f in flags:                      # proposals of ocrreview.py survive a new run

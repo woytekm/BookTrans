@@ -1198,3 +1198,51 @@ def test_scan_settings_prev_and_next(tmp_path, demo_dir):
         w.destroy()
     finally:
         a.quit_app()
+
+
+def test_the_icon_has_a_stopwatch_while_something_runs(app, monkeypatch):
+    import threading
+    import tkinter as tk
+    from gui_widgets import run_async, show_busy
+    shown = []
+    monkeypatch.setattr(app, 'iconphoto', lambda default, img: shown.append(app._app_icons.index(img)))
+    one, two = [True], [True]
+    w = tk.Toplevel(app)
+    w.withdraw()
+    show_busy(w, lambda: one[0])
+    show_busy(app, lambda: two[0])
+    w.destroy()                                                     # its window is closed: the job is still watched
+    one[0] = False
+    end = time.time() + 1
+    pump(app, lambda: time.time() > end)
+    assert shown == [1]                                             # until the last job ends
+    two[0] = False
+    pump(app, lambda: shown == [1, 0])
+    go = threading.Event()
+    run_async(app, go.wait, lambda r, e: None)                      # short work does not change it
+    run_async(app, go.wait, lambda r, e: None, busy=True)
+    assert shown == [1, 0, 1]
+    go.set()
+    pump(app, lambda: shown == [1, 0, 1, 0])
+
+
+def test_a_run_shows_on_the_icon_and_a_failed_one_ends_it(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(app, 'iconphoto', lambda default, img: shown.append(app._app_icons.index(img)))
+    import sys
+    from gui_run import ProcessWindow
+    w = ProcessWindow(app, app.project, 'test')
+    w.withdraw()
+    w._prepare = lambda: ([sys.executable, '-c', 'raise SystemExit(3)'], 'x')
+    w.start()
+    assert shown == [1]
+    pump(app, lambda: shown == [1, 0])
+    pump(app, lambda: 'FAILED' in w.state.cget('text'))
+    w.destroy()
+
+
+def test_the_icon_keeps_its_size_in_the_mac_app(app, monkeypatch):
+    monkeypatch.setenv('BOOKTRANS_APP', '1')
+    from PIL import ImageTk
+    im = ImageTk.getimage(gui._icon_image(app, gui.ICON_BUSY))
+    assert im.size == (512, 512) and im.getpixel((45, 256))[3] == 0 and im.getpixel((56, 256))[3] == 255     # 100 of 1024 px free

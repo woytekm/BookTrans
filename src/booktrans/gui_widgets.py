@@ -80,8 +80,30 @@ def debug_events(widget, name):
         widget.bind_class(tag, seq, show)
 
 
-def run_async(widget, fn, done, poll_ms=60):
-    """Run ``fn()`` in a thread; call ``done(result, error)`` in the Tk thread.  Tk is never touched from the thread."""
+def show_busy(widget, running, poll_ms=400):
+    """The app icon has a stopwatch while ``running()`` is true (several jobs: until the last one ends).  The main window
+    watches the job itself, so it does not matter whether the window that started it is still open."""
+    root = widget._root()
+    icons = getattr(root, '_app_icons', None)            # (idle, busy), see gui.set_app_icon
+    if icons is None:
+        return
+    root._busy_jobs = getattr(root, '_busy_jobs', []) + [running]
+    if len(root._busy_jobs) > 1:
+        return
+
+    def watch():
+        root._busy_jobs = [r for r in root._busy_jobs if r()]
+        if root._busy_jobs:
+            root.after(poll_ms, watch)
+        else:
+            root.iconphoto(True, icons[0])
+    root.iconphoto(True, icons[1])
+    root.after(poll_ms, watch)
+
+
+def run_async(widget, fn, done, poll_ms=60, busy=False):
+    """Run ``fn()`` in a thread; call ``done(result, error)`` in the Tk thread.  Tk is never touched from the thread.
+    ``busy``: show it on the app icon (work that takes longer than a moment)."""
     q = queue.Queue()
 
     def work():
@@ -98,8 +120,11 @@ def run_async(widget, fn, done, poll_ms=60):
             return
         done(res, err)
 
-    threading.Thread(target=work, daemon=True).start()
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
     widget.after(poll_ms, poll)
+    if busy:
+        show_busy(widget, t.is_alive)
 
 
 def reveal_in_file_manager(path):

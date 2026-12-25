@@ -33,6 +33,7 @@ class WordStore:
     def __init__(self, path=None, sign=''):
         self.path, self.sign = Path(path) if path else None, sign
         self.words, self.reused, self.new = {}, 0, 0
+        self.on_new = None                      # called after each word that was looked up
         self._saved = time.monotonic()
         if self.path:
             try:
@@ -54,6 +55,8 @@ class WordStore:
         self.new += 1
         if self.path and time.monotonic() - self._saved > SAVE_EVERY:
             self.save()
+        if self.on_new:
+            self.on_new()
         return r
 
     def save(self):

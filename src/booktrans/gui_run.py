@@ -16,7 +16,7 @@ import shlex
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from gui_widgets import MUTED, STATUS_COLORS, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font
+from gui_widgets import MUTED, STATUS_COLORS, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font, show_busy
 from project import (LAYOUTS, OCR_LANGS, OCRFIX_MODES, PROVIDERS, TR_SOURCES, PipelineRun, ProjectError, check_params,
                      check_translation, tiffs_in)
 import spreads
@@ -130,6 +130,8 @@ class ProcessWindow(tk.Toplevel):
             return
         self.started = time.time()
         self._set_running(True)
+        run = self.run
+        show_busy(self, lambda: run.running)
         self.after(150, self._poll)
 
     def _poll(self):

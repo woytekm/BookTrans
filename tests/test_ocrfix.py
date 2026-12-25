@@ -299,3 +299,14 @@ def test_a_stopped_run_keeps_its_words(tmp_path, monkeypatch):
     assert t.get('a', lambda: 1 / 0) is None and t.get('b', lambda: 1 / 0) == ['fix', []] and (t.reused, t.new) == (2, 0)
     assert O.wordstore.WordStore(tmp_path / 'w.json', 'y').words == {}
     O.wordstore.WordStore(tmp_path / 'no' / 'w.json', 'x').save()          # cannot be written: no error
+
+
+def test_a_long_run_tells_how_far_it_is(tmp_path, monkeypatch, lex, capsys):
+    doc = _book(tmp_path)
+    _run(monkeypatch, lex, doc)
+    assert 'new words looked up' not in capsys.readouterr().err             # finished before the first line is due
+    (tmp_path / O.wordstore.NAME).unlink()
+    monkeypatch.setattr(O.Progress, 'EVERY', 0)
+    _run(monkeypatch, lex, doc)
+    err = capsys.readouterr().err
+    assert 'unit 1 of 3 (0%), 1 new words looked up' in err and 'unit 3 of 3 (66%)' in err
