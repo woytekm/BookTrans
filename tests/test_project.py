@@ -1,5 +1,6 @@
 """project.py: folder layout, validation, pipeline command."""
 import json
+import os
 import sys
 
 import pytest
@@ -369,3 +370,20 @@ def test_command_with_spreads_to_redo(tmp_path, scans):
     c = p.command(redo='0010, 0012-0014')
     assert c[c.index('--redo') + 1] == '0010,0012-0014' and '--resume' in c
     assert '--redo' not in p.command(resume=True, redo='  ')
+
+
+def test_data_bytes_leaves_out_the_scans(tmp_path):
+    root = tmp_path / 'book'
+    scans = root / 'scans'
+    scans.mkdir(parents=True)
+    (scans / 'a.tif').write_bytes(b'x' * 5000)
+    p = PR.Project.create(root, 'book', scans)
+    before = p.data_bytes()
+    p.render_dir.mkdir(parents=True, exist_ok=True)
+    (p.render_dir / 'page.png').write_bytes(b'x' * 300)
+    assert before < 5000 and p.data_bytes() == before + 300
+    try:
+        os.link(str(p.render_dir / 'page.png'), str(p.render_dir / 'same.png'))
+    except OSError:
+        return                                          # no hard links on this disk
+    assert p.data_bytes() == before + 300               # one file with two names

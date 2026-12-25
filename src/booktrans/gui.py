@@ -390,10 +390,10 @@ class MainWindow(tk.Tk):
         self.name_lbl.configure(text=p.name)
         self.path_lbl.configure(text=str(p.root))
         if os.path.isdir(p.input_dir):
-            parts = ['Input: %s  (%d TIFF file%s, %s)' % (p.input_dir, st['tiffs'], '' if st['tiffs'] == 1 else 's',
+            parts = ['Scans: %s  (%d TIFF file%s, %s)' % (p.input_dir, st['tiffs'], '' if st['tiffs'] == 1 else 's',
                                                         human_bytes(st['tiff_bytes']))]
         else:
-            parts = ['Input: %s  (folder not found: Project \u203a Change input folder\u2026)' % p.input_dir]
+            parts = ['Scans: %s  (folder not found: Project \u203a Change input folder\u2026)' % p.input_dir]
         if st['processed']:
             parts.append('pipeline result: %s' % ('with OCR correction' if st['corrected'] else 'without OCR correction (document.json only)'))
         else:
@@ -404,7 +404,17 @@ class MainWindow(tk.Tk):
             flagged = sum(1 for u in tr.values() if u.get('flags'))
             total = self._translatable()
             parts.append('translation: %d%s units%s' % (done, ' of %d' % total if total else '', ', %d flagged' % flagged if flagged else ''))
-        self.info_lbl.configure(text='   ·   '.join(parts))
+        def show(size):
+            self.info_lbl.configure(text='   ·   '.join(parts[:1] + (['project data: %s' % human_bytes(size)] if size else []) + parts[1:]))
+
+        def measured(size, _err):
+            if self.project is p and self._header_no == no:             # not for a header drawn since
+                self._data_size = (p, size)
+                show(size)
+        self._header_no = no = getattr(self, '_header_no', 0) + 1
+        last = getattr(self, '_data_size', (None, None))
+        show(last[1] if last[0] is p else None)                         # the last known size until it is measured
+        run_async(self, p.data_bytes, measured)
         self._fill_steps()
 
     def _translatable(self):
