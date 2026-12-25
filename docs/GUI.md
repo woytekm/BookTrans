@@ -116,6 +116,9 @@ file (`Project.book_dir` knows). The GUI shows `document.corrected.json` when it
                  "timeout": 600, "retries": 2, "no_think": false}}
 ```
 
+`scans` (since 0.75) holds the settings of single scans by file stem, only what was set: `{"0005": {"layout": "page", "picture": "all"},
+"0018": {"straighten": {"R": 1.3}}, "0111": {"leave_out": true}}` (`scan_settings.py`, section 8, *Scan settings*).
+
 `Project.command()` turns the parameters into the exact `booktrans.py` command line (shown by Project > Pipeline command).
 Schema 1.1 (2026-11-18) adds `translation`, 1.2 (2026-11-18) adds `render` (book render settings, `project.DEFAULT_RENDER`); older
 files load with the defaults. `Project.translate_command(pages, dry_run)` turns
@@ -253,6 +256,17 @@ stacked page edges (`illustrations.book_edge`, at least 65 px); a number of px o
 mm; the coordinates of the debug images) is used instead, on the outer side(s) only - for a book where the detection
 cuts content or misses the edge; `0` ignores nothing. Takes effect when stage 1 runs (from scratch, or *redo* for the
 spreads concerned).
+
+**Scan settings** (since 0.75, `gui_scans.ScanSettingsWindow`, `scan_settings.py`): what is different about single scans. Before the
+first run the main window lists the scans of the input folder and a double click opens the window; afterwards a double click opens the
+OCR correction, and the settings are in the right-click menu, *Page › Settings of its scan…* and *Project › Scan settings…*. The
+window lists all scans, also those left out; what is set applies to all selected ones. *Page layout* overrides the project's; *Keep as
+a picture* (whole scan, or one page of a spread) skips OCR and translation, and the render shows the scan as it is; *Straighten* takes
+degrees per page (positive: the lines run down to the right; empty: measured by the pipeline; 0: leave it) or a line dragged along the
+text in the preview; *Leave this scan out of the book* keeps its finished stages. OK stores `scans` in `project.json`. Each scan
+notes the settings it was read with in `stages/<scan>/reading.json`; a run with *Keep finished spreads* redoes those where they differ
+(`Project.scans_to_redo`), and the run window names them. A scan read before 0.75 has no note and counts as read without settings,
+except that a layout it already has is no change.
 
 **What to process** (*Run pipeline*, since 2026-11-20): *Everything from scratch* (deletes the result folder first),
 *Keep finished spreads* (`--resume`: new scans get stages 1-3, stage 4 onwards is redone for all) or *Keep finished

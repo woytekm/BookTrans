@@ -175,15 +175,17 @@ def page_frame(doc, pi, position='original'):
     or up and down from one page to the next - for a PDF read on a screen."""
     page = doc['pages'][pi]
     w, h = float(page.get('width') or 0), float(page.get('height') or 0)
-    if position != 'centered':
+    if position != 'centered' or shown_as_scanned(page):
         return 0.0, 0.0, w, h
     cache = doc.get('_frame_cache')
     if not cache or cache.get('n') != len(doc['pages']):
         boxes = [_reference_box(p) for p in doc['pages']]
-        tops = [b[1] for b in boxes if b]
+        text = [k for k, p in enumerate(doc['pages']) if not shown_as_scanned(p)] or range(len(doc['pages']))
+        tops = [boxes[k][1] for k in text if boxes[k]]
+        text = [doc['pages'][k] for k in text]         # a cover does not set the page size of the book
         cache = {'n': len(doc['pages']), 'boxes': boxes,
-                 'W': float(np.median([p.get('width') or 0 for p in doc['pages']])),
-                 'H': float(np.median([p.get('height') or 0 for p in doc['pages']])),
+                 'W': float(np.median([p.get('width') or 0 for p in text])),
+                 'H': float(np.median([p.get('height') or 0 for p in text])),
                  'top': float(np.median(tops)) if tops else 0.0}
         doc['_frame_cache'] = cache
     box = cache['boxes'][pi]
@@ -194,6 +196,11 @@ def page_frame(doc, pi, position='original'):
     dy = cache['top'] - box[1]
     dy = min(max(dy, -box[1]), H - box[3])         # never push content off the page
     return float(dx), float(dy), W, H
+
+
+def shown_as_scanned(page):
+    """A page kept as a picture (scan settings) that still is one: not when a human removed it or made it text."""
+    return page.get('type') == 'picture' and any(b['kind'] == 'figure' for b in page['blocks'])
 
 
 def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolution='auto', scale=None, output_dpi=None,
@@ -209,6 +216,8 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
     base = Path(doc.get('_dir', '.'))
     page, pp = doc['pages'][pi], plan['pages'][pi]
     canvas, orig, S = _page_images(doc, page, background, resolution, scale)
+    if shown_as_scanned(page):                       # the whole scan, whatever its size: nothing cut, cleaned or moved
+        return orig.copy(), orig
     blocks = {b['block_id']: b for b in page['blocks']}
     wipe_ids = set(pp.get('wipe', []))
     for b in page['blocks']:

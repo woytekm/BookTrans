@@ -13,6 +13,7 @@ from deskew import deskew_page, correction_matrix, apply_correction
 from illustrations import detect_illustrations, mask_box, edge_margins, page_ignore_margins
 from scale import estimate_scale
 import contents
+import scan_settings
 import log
 import typeface
 
@@ -274,7 +275,16 @@ def main():
                          'edges (at least 65 px), or a number set by hand (0 = nothing)')
     ap.add_argument('--layout', choices=['spread','page','crop'], default='spread',
                     help='spread: open book, split at the gutter (default); page: one whole page; crop: part of a page')
+    ap.add_argument('--picture', choices=scan_settings.PICTURES,
+                    help='keep the page (all, or the left / right one of a spread) as a picture: nothing on it is read')
+    ap.add_argument('--straighten', default='', metavar='SIDE=DEGREES',
+                    help='tilt set by hand instead of measured, e.g. R=1.3 or L=0,R=-0.5 (P: a scan that is one page); '
+                         'positive: the text lines run down to the right')
     args=ap.parse_args()
+    try:
+        tilt=scan_settings.parse_straighten(args.straighten)
+    except scan_settings.ScanSettingsError as e:
+        ap.error('--straighten: %s' % e)
     typeface.use(args.lang)
     args.output.mkdir(parents=True,exist_ok=True)
     log.info('stage1','loading %s' % args.input)
@@ -298,16 +308,24 @@ def main():
         # straightened on its own before any analysis. All coordinates below
         # refer to the deskewed page image saved next to the JSON.
         log.info('stage1','page %d (%s, x=%d, %dx%d): deskew...' % (page_no,side,offset,page.shape[1],page.shape[0]))
-        page,skew=deskew_page(page)
+        picture=scan_settings.picture_of({'picture':args.picture},side)
+        # a page kept as a picture is shown as it was scanned, unless a human straightened it
+        page,skew=deskew_page(page,tilt.get('P' if side=='C' else side,0.0 if picture else None))
         log.info('stage1','  skew: baselines %.2f deg, column edges %.2f deg (%s, %d lines)' % (skew['angle_deg'],skew['edge_tilt_deg'],skew['edge_model'],skew['lines_used']))
-        log.info('stage1','  detecting illustrations and text regions...')
         def full_page(made=[],shape=page.shape,offset=offset,skew=skew):
             if not made:
                 fp=full[:,int(round(offset*f)):int(round((offset+shape[1])*f))]
                 m=correction_matrix(skew['baseline_slope'],skew['edge_slope'],fp.shape)
                 made.append(apply_correction(fp,m) if (abs(skew['baseline_slope'])>=.0005 or abs(skew['edge_slope'])>=.0005) else fp)
             return made[0]
-        regions,margins,cont=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f)
+        if picture:
+            log.info('stage1','  kept as a picture: nothing is read')
+            h,w=page.shape[:2]
+            regions,margins,cont=[{'bbox':[0,0,w,h],'detector':'whole_page','type':'image_or_drawing','id':1,'side':side,
+                                   'bbox_global':[offset,0,offset+w,h]}],(0,0,0,0),None
+        else:
+            log.info('stage1','  detecting illustrations and text regions...')
+            regions,margins,cont=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f)
         nimg=sum('image' in r['type'] or 'drawing' in r['type'] for r in regions)
         log.info('stage1','  found %d illustrations, %d text regions' % (nimg,len(regions)-nimg))
         for r in regions: log.debug('stage1','%s %s %s' % (r['id'],r['type'],[int(v) for v in r['bbox']]))
@@ -318,6 +336,7 @@ def main():
              'skew_deg':skew['angle_deg'],'deskew':skew,'page_image':name,'scale':f,
              'ignore_margins':[int(v) for v in margins],'regions':regions}
         if cont: rec.update({'page_type':'contents','contents':cont})
+        if picture: rec['page_type']='picture'
         if f>1:
             fp=full_page()
             fname=f"page_{page_no:02d}_{side}_full.png"

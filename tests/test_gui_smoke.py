@@ -192,7 +192,8 @@ def test_project_without_pipeline_result_explains_what_to_do(tmp_path, demo_dir)
     a.withdraw()
     try:
         pump(a, lambda: 'not run yet' in a.info_lbl.cget('text') and 'No document.json' in a.views['model'].get_text())
-        assert not a.tree.get_children() and str(a.open_btn.cget('state')) == 'disabled'
+        assert [a.tree.item(i, 'values')[2] for i in a.tree.get_children()] == ['demo_0001.tif', 'demo_0002.tif']
+        assert str(a.open_btn.cget('state')) == 'disabled'
     finally:
         a.quit_app()
 
@@ -1012,3 +1013,109 @@ def test_about_window(tmp_path):
         assert app.title() == 'BookTrans %s' % version.__version__
     finally:
         app.destroy()
+
+
+def _fresh(tmp_path, demo_dir):
+    proj = Project.create(tmp_path / 'fresh', 'fresh', demo_dir / 'scans')
+    a = gui.MainWindow(str(proj.root))
+    a.withdraw()
+    pump(a, lambda: a.tree.get_children())
+    return a
+
+
+def test_scan_settings_before_the_first_run(tmp_path, demo_dir):
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.tree.selection_set(a.tree.get_children()[1])
+        a.open_row()                                               # what a double click does
+        w = a.scans_window
+        w.withdraw()
+        assert w.selected() == ['demo_0002'] and w.v_layout.get() == 'as the project (spread)'
+        w.v_layout.set('single page')
+        w.layout_box.event_generate('<<ComboboxSelected>>')
+        assert list(w.picture_box.cget('values')) == ['no: read the text', 'yes, the whole scan']      # no halves
+        w.v_picture.set('yes, the whole scan')
+        w.picture_box.event_generate('<<ComboboxSelected>>')
+        w.v_tilt['P'].set('1,3')                                   # typed, not confirmed with Return
+        assert a.project.scans == {}                               # nothing is stored before OK
+        w.ok_btn.invoke()
+        assert not w.winfo_exists()
+        assert Project.load(a.project.root).scans == {'demo_0002': {'layout': 'page', 'picture': 'all', 'straighten': {'P': 1.3}}}
+        assert 'single page, picture, straightened 1.3°' in a.tree.item(a.tree.get_children()[1], 'values')[2]
+    finally:
+        a.quit_app()
+
+
+def test_scan_settings_of_several_scans_and_bad_values(tmp_path, demo_dir, monkeypatch):
+    import gui_scans
+    said = []
+    monkeypatch.setattr(gui_scans.messagebox, 'showerror', lambda *x, **k: said.append(x[1]))
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.open_scans()
+        w = a.scans_window
+        w.withdraw()
+        w.v_tilt['L'].set('steep')
+        w.ok_btn.invoke()
+        assert w.winfo_exists() and 'number of degrees' in w.note.cget('text')
+        w.v_tilt['L'].set('')
+        w.tree.selection_set(['demo_0001', 'demo_0002'])
+        pump(a, lambda: w.head.cget('text') == '2 scans')
+        w.out_box.invoke()
+        assert w.scans == {s: {'leave_out': True} for s in ('demo_0001', 'demo_0002')}
+        w.ok_btn.invoke()
+        assert w.winfo_exists() and 'Every scan is left out' in said[0]
+        w.tree.selection_set(['demo_0001'])
+        pump(a, lambda: w.head.cget('text') == 'demo_0001')
+        w.reset_btn.invoke()
+        w.tree.selection_set(['demo_0001', 'demo_0002'])
+        pump(a, lambda: w.head.cget('text') == '2 scans')
+        assert w.scans == {'demo_0002': {'leave_out': True}} and w.v_out.get() is False
+        w.destroy()
+        assert a.project.scans == {}                               # Cancel
+    finally:
+        a.quit_app()
+
+
+def test_a_line_drawn_on_the_preview_measures_the_tilt(tmp_path, demo_dir):
+    from types import SimpleNamespace as E
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.open_scans()
+        w = a.scans_window
+        pump(a, lambda: w._shown and w._geo)
+        side, x, y, wd, h = w._geo[1]
+        assert side == 'R'
+        w._press(E(x=x + 10, y=y + 50))
+        w._release(E(x=x + 12, y=y + 50))                          # a click measures nothing
+        assert w.scans == {}
+        for want in (2.86, 5.72):                                  # the second line is drawn on the straightened page
+            w._press(E(x=x + 110, y=y + 55))
+            w._release(E(x=x + 10, y=y + 50))                      # drawn from right to left
+            assert abs(w.scans['demo_0001']['straighten']['R'] - want) < 0.02
+        assert w.v_tilt['R'].get() == '5.72'
+        w.destroy()
+    finally:
+        a.quit_app()
+
+
+def test_run_window_says_what_the_scan_settings_change(edit_app):
+    import spreads
+    a = edit_app
+    stages = a.project.book_dir() / 'stages'
+    for s in ('demo_0001', 'demo_0002'):
+        (stages / s / 's3').mkdir(parents=True, exist_ok=True)
+        (stages / s / 's3' / 'page_structure_stage3.json').write_text('{}')
+        spreads.stamp_reading(stages / s)
+    a.project.set_scans({'demo_0001': {'picture': 'left'}, 'demo_0002': {'leave_out': True}})
+    a.run_pipeline()
+    w = a.run_window
+    w.withdraw()
+    text = w.warn.cget('text')
+    assert 'settings changed: 0001' in text or 'settings changed: demo_0001' in text
+    assert 'Left out of the book: demo_0002' in text
+    w.destroy()
+    a.tree.selection_set('3')                                      # a page of the second scan
+    a.open_scans()
+    assert a.scans_window.selected() == ['demo_0002']
+    a.scans_window.destroy()

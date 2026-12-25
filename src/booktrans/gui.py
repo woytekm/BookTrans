@@ -8,7 +8,7 @@
 Stage A of docs/GUI.md.  The window is a viewer over the files the pipeline wrote: it never changes them.
 The page list shows, per processed page, how many words ``ocrfix.py`` corrected (auto) or flagged (uncertain,
 watch) and how many a human decided; the tabs show the page JSON in three views.  Double-click a page (or Return)
-opens its OCR correction window.
+opens its OCR correction window.  Before the first run it lists the scans, and a double click opens their settings.
 
 Needs tkinter and Pillow's ImageTk (``python envcheck.py`` says what is missing).
 """
@@ -38,10 +38,11 @@ from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TR
                          human_bytes, reveal_in_file_manager, run_async)
 import carry                                           # noqa: E402
 import ocr_decisions                                   # noqa: E402
+import scan_settings                                   # noqa: E402
 import unit_edits                                      # noqa: E402
 import version                                         # noqa: E402
 from pageindex import DocIndex                       # noqa: E402
-from project import Project, ProjectError, write_json   # noqa: E402
+from project import Project, ProjectError, tiffs_in, write_json   # noqa: E402
 
 RECENT_FILE = Path.home() / '.booktrans_gui.json'
 # (tree column id, heading, width, anchor, key in the page row)
@@ -49,6 +50,7 @@ COLUMNS = [('page', 'Page', 58, 'e', 'page'), ('side', 'Side', 48, 'center', 'si
            ('blocks', 'Blocks', 62, 'e', 'text_blocks'), ('figs', 'Figs', 50, 'e', 'figures'), ('auto', 'Auto', 54, 'e', 'auto'),
            ('uncertain', 'Uncertain', 86, 'e', 'uncertain'), ('watch', 'Watch', 62, 'e', 'watch'), ('human', 'Human', 66, 'e', 'human'),
            ('forward', 'Forward', 70, 'e', 'forward')]
+SCAN = 'scan:'                  # row ids of scans not processed yet (pages have their number)
 TABS = [('model', 'Page model'), ('review', 'Review JSON'), ('marks', 'Marks')]
 TAB_HELP = {
     'model': 'The page as stored in document.json: geometry, typography, blocks and OCR lines (raw OCR, never edited).',
@@ -138,6 +140,7 @@ class MainWindow(tk.Tk):
         m.add_cascade(label='Project', menu=p)
         p.add_command(label='Check environment…', accelerator='%s+E' % MOD_LABEL, command=self.check_env)
         p.add_command(label='Change input folder…', command=self.change_input)
+        p.add_command(label='Scan settings…', command=self.open_scans)
         p.add_command(label='Run pipeline…', accelerator='%s+Shift+R' % MOD_LABEL, command=self.run_pipeline)
         p.add_command(label='Re-run OCR correction…', accelerator='%s+Shift+O' % MOD_LABEL, command=self.rerun_ocrfix)
         p.add_command(label='Corrections set aside…', command=self.show_set_aside)
@@ -153,6 +156,7 @@ class MainWindow(tk.Tk):
         g = tk.Menu(m, tearoff=False)
         m.add_cascade(label='Page', menu=g)
         g.add_command(label='OCR correction for the selected page', accelerator='Return', command=self.open_correction)
+        g.add_command(label='Settings of its scan…', command=self.open_scans)
         g.add_command(label='Find in JSON', accelerator='%s+F' % MOD_LABEL, command=lambda: (self.find_entry.focus_set(), self.find_entry.selection_range(0, 'end')))
         self.page_menu = g
         h = tk.Menu(m, tearoff=False, name='help')
@@ -214,8 +218,10 @@ class MainWindow(tk.Tk):
         self.tree.tag_configure('attention', background=ROW_TINT['attention'], foreground=TREE_FG)
         self.tree.tag_configure('watch', background=ROW_TINT['watch'], foreground=TREE_FG)
         self.tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
-        self.tree.bind('<Double-1>', lambda _e: self.open_correction())
-        self.tree.bind('<Return>', lambda _e: self.open_correction())
+        self.tree.bind('<Double-1>', lambda e: self.tree.identify_row(e.y) and self.open_row())
+        self.tree.bind('<Return>', lambda _e: self.open_row())
+        for ev in ('<Button-2>', '<Control-Button-1>') if MAC else ('<Button-3>',):       # Tk's right button on a Mac is 2
+            self.tree.bind(ev, self._row_menu)
 
         rf = ttk.Frame(pan)
         pan.add(rf, weight=1)
@@ -434,9 +440,10 @@ class MainWindow(tk.Tk):
                 return
             if res is None:
                 self.index, self.rows = None, []
-                self._fill_tree([])
+                self._fill_scans()
                 self.source_lbl.configure(text='')
-                msg = 'No document.json yet in\n%s\n\nRun the pipeline first: Project › Run pipeline…' % proj.book_dir()
+                msg = ('No document.json yet in\n%s\n\nRun the pipeline first: Project › Run pipeline…\n\nA cover, a blank page or a '
+                       'crooked scan? Double-click it in the list to set it up first (Project › Scan settings…).' % proj.book_dir())
                 for v in self.views.values():
                     v.set_text(msg)
                 self.page_lbl.configure(text='')
@@ -570,9 +577,10 @@ class MainWindow(tk.Tk):
                 rw.run.stop()
             w.destroy()
         self.render_window = None
-        gw = getattr(self, 'glossary_window', None)
-        if gw is not None and gw.winfo_exists():
-            gw.destroy()
+        for w in (getattr(self, 'glossary_window', None), getattr(self, 'scans_window', None)):
+            if w is not None and w.winfo_exists():
+                w.destroy()
+        self.scans_window = None
         self.glossary_window = None
 
     # ------------------------------------------------------------------ the list
@@ -595,7 +603,23 @@ class MainWindow(tk.Tk):
         else:
             self._on_select()
 
+    def _fill_scans(self):
+        """Before the first run: the scans of the input folder with their own settings."""
+        keep = self.tree.selection()
+        self.tree.delete(*self.tree.get_children())
+        scans = tiffs_in(self.project.input_dir)
+        for t in scans:
+            s = scan_settings.describe(self.project.scans.get(t.stem))
+            self.tree.insert('', 'end', iid=SCAN + t.stem, values=['', '', t.name + ('  ·  ' + s if s else '')])
+        self.totals.configure(text='%d scan%s, not processed yet. Double click: settings of the scan.' % (
+            len(scans), '' if len(scans) == 1 else 's') if scans else '')
+        keep = [k for k in keep if self.tree.exists(k)]
+        if keep:
+            self.tree.selection_set(keep)
+
     def _sort_by(self, col):
+        if self.index is None:                  # the scans are listed in their order
+            return
         c, rev = self._sort
         self._sort = (col, not rev if c == col else False)
         self._fill_tree(self.rows, self._selected_page())
@@ -603,6 +627,9 @@ class MainWindow(tk.Tk):
     def _selected_scan(self):
         """Stem of the scan the selected page comes from ('' without a selection): the run window suggests it for
         "redo"."""
+        sel = self.tree.selection()
+        if sel and sel[0].startswith(SCAN):
+            return sel[0][len(SCAN):]
         n = self._selected_page()
         if n is None or self.index is None or n not in self.index.page_by_no:
             return ''
@@ -611,7 +638,7 @@ class MainWindow(tk.Tk):
 
     def _selected_page(self):
         sel = self.tree.selection()
-        return int(sel[0]) if sel else None
+        return int(sel[0]) if sel and not sel[0].startswith(SCAN) else None
 
     def _on_select(self):
         n = self._selected_page()
@@ -648,6 +675,49 @@ class MainWindow(tk.Tk):
         self.status('JSON of the %s tab copied.' % dict(TABS)[self._current_key()])
 
     # ------------------------------------------------------------------ other windows
+    def open_row(self):
+        """Double click or Return in the list: the page's OCR correction, or the settings of a scan not processed yet."""
+        if self.index is None:
+            if self.tree.selection():
+                self.open_scans()
+        else:
+            self.open_correction()
+
+    def _row_menu(self, event):
+        row = self.tree.identify_row(event.y)
+        if not row:
+            return
+        self.tree.selection_set(row)
+        m = tk.Menu(self, tearoff=False)
+        if self.index is not None:
+            m.add_command(label='OCR correction…', command=self.open_correction)
+        m.add_command(label='Scan settings…', command=self.open_scans)
+        m.tk_popup(event.x_root, event.y_root)
+
+    def open_scans(self):
+        """The settings of single scans (one window), with the scan of the selected page selected."""
+        if not self.project:
+            return
+        w = getattr(self, 'scans_window', None)
+        if w is not None and w.winfo_exists():
+            w.deiconify()
+            w.lift()
+            return
+        if not tiffs_in(self.project.input_dir):
+            messagebox.showinfo('Scan settings', 'No TIFF files in %s.' % self.project.input_dir, parent=self)
+            return
+        from gui_scans import ScanSettingsWindow
+        self.scans_window = ScanSettingsWindow(self, self.project, [self._selected_scan()], on_done=self._scans_changed)
+
+    def _scans_changed(self):
+        if self.index is None:
+            self._fill_scans()
+        n = len(self.project.scans_to_redo())
+        self.status('Scan settings saved. The next pipeline run applies them%s.' % (
+            ' and redoes %d scan%s' % (n, '' if n == 1 else 's') if n else ''), 'ok')
+        w = getattr(self, 'run_window', None)
+        if w is not None and w.winfo_exists() and hasattr(w, 'refresh_input') and not (w.run is not None and w.run.running):
+            w.refresh_input()
     def open_correction(self):
         n = self._selected_page()
         if n is None or self.index is None:
@@ -758,6 +828,8 @@ class MainWindow(tk.Tk):
             return
         if change_input_dir(self, self.project):
             self._header()
+            if self.index is None:
+                self._fill_scans()
             if w is not None and w.winfo_exists() and hasattr(w, 'refresh_input'):
                 w.refresh_input()
             self.status('Input folder: %s' % self.project.input_dir, 'ok')

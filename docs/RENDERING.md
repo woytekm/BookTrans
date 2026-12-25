@@ -69,6 +69,9 @@ reading the file. A correction whose German no longer exists (OCR corrected, tex
 deleted, listed in the Book tab (*Show…*). Saving the machine text again removes the correction; every save keeps one backup
 (`text_edits.json.bak`). Applied units carry `edited` and `pl_machine` in the plan's translation view.
 
+**Pages kept as a picture** (scan settings, `type: picture`): `draw_page` returns the scan itself, with no ink cleaning, trimming or
+centring, and such pages do not count for the page size of the `centered` position (`render.shown_as_scanned`).
+
 **Page position** (since 2026-11-18; `--page-position`, project `render.page_position`, *Page position* in the Book tab).
 `original` (default): the content stays where it is on the scan, so left and right pages keep their different
 margins (gutter / outer edge) and the scan's small shifts - right for a print edition. `centered`: every page gets the

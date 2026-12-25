@@ -146,10 +146,14 @@ def apply_correction(img, m, fill=None):
                           borderMode=cv2.BORDER_CONSTANT, borderValue=fill)
 
 
-def deskew_page(rgb):
-    """Return ``(corrected_rgb, info)`` for one page image."""
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    a, s, info = estimate_geometry(gray)
+def deskew_page(rgb, angle=None):
+    """Return ``(corrected_rgb, info)`` for one page image.  ``angle``: the tilt set by hand in degrees (positive: the
+    lines run down to the right), a plain rotation; default: measured."""
+    if angle is None:
+        a, s, info = estimate_geometry(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY))
+    else:
+        a = math.tan(math.radians(angle))
+        s, info = -a, {'lines_used': 0, 'full_lines_used': 0, 'edge_model': 'by_hand'}
     m = correction_matrix(a, s, rgb.shape)
     if abs(a) < 0.0005 and abs(s) < 0.0005:
         out = rgb

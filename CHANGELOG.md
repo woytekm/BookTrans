@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.75 — settings of single scans
+
+- **Scan settings**: one project can mix spreads and single pages, and single scans can be treated differently. Before the first run the
+  main window lists the scans, and a double click opens their settings; later they are in the right-click menu of the page list,
+  *Page › Settings of its scan…* and *Project › Scan settings…*. Several scans can be set at once.
+  - *Page layout*: as the project, spread, single page or crop.
+  - *Keep as a picture*: nothing is read or translated, and the rebuilt page is the scan itself, untrimmed; for a spread also the left
+    or the right page alone.
+  - *Straighten*: the tilt in degrees, typed or measured by dragging along a line of text in the preview. The pipeline measures it
+    itself, but not on a page with few lines of text.
+  - *Leave this scan out of the book*: blank pages, colour charts. The other scans keep their block ids, so corrections stay.
+- The next run redoes the scans whose settings changed, and only those, also with *Keep finished spreads*; the run window lists them.
+- `booktrans.py --scan-settings FILE` (a `project.json`), `stage1.py --picture`, `--straighten`; `scan_settings.py`.
+
 ## 0.74 — BookTrans.app for macOS
 
 - `python3.12 macos/make_app.py` makes **BookTrans.app** (in `~/Applications`, or `--to FOLDER`): the program with its own icon and name in

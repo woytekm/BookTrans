@@ -585,7 +585,7 @@ def main():
             ls=ocr_lines(ocr_page,r['bbox'],a.lang,scale=a.ocr_scale,hires=ocr_full,f=f); all_lines.extend(ls)
             n_done+=1
             log.info('stage2','  region %d/%d %s: %d lines' % (n_done,len(todo),r['bbox'],len(ls)))
-        page_extra={}
+        page_extra={'page_type':'picture'} if p.get('page_type')=='picture' else {}
         if p.get('page_type')=='contents':
             # a table of contents: stage 1 found its lines, each is read on its own (no classification, no paragraphs)
             regs,body=contents.read_entries(p['contents'],
