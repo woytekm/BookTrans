@@ -199,7 +199,7 @@ Stage 4 (`units.json`, schema 0.4.0): paragraph regions get `continues_from` / `
 
 Written by `booktrans.py`. Top level: `schema_version`, `source_file`, `coordinate_system`, `pages[]`, `units[]`.
 
-`pages[]`: `page`, `side`, `image` (relative path of the deskewed page PNG), `width`, `height`, `skew_deg`, `deskew`, `layout`, `blocks[]`.
+`pages[]`: `page`, `side`, `image` (relative path of the deskewed page PNG), `width`, `height`, `skew_deg`, `deskew`, `layout`, `blocks[]`; `type` only for special pages: `contents`, or `picture` (kept as a picture: one figure block, no text).
 
 `layout`: `paper_color_rgb`, `text_area` (body/heading/footnote text), `content_area` (everything incl. figures), `columns[]` (`left`, `right` edge of justified text), `body_glyph_height_px`, `default_alignment`.
 

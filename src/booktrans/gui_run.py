@@ -323,6 +323,20 @@ class RunWindow(ProcessWindow):
                 'edge_margin': v['edge_margin'].get().strip() or 'auto'}
 
     def _warn(self):
+        self._warn_run()
+        if self.mode != 'pipeline':
+            return
+        out = [s for s, v in self.project.scans.items() if v.get('leave_out')]
+        new = self.project.scans_to_redo() if self.what.get() != 'scratch' else []
+        more = []
+        if new:
+            more.append('Redone too, because %s settings changed: %s.' % (
+                'its' if len(new) == 1 else 'their', spreads.compact(new, [t.stem for t in tiffs_in(self.project.input_dir)])))
+        if out:
+            more.append('Left out of the book: %s.' % ', '.join(sorted(out)))
+        self.warn.configure(text='\n'.join(x for x in [self.warn.cget('text')] + more if x))
+
+    def _warn_run(self):
         b = self.project.book_dir()
         stems, err = self.redo_spec()
         if self.mode == 'pipeline' and err:

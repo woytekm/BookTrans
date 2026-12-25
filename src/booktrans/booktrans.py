@@ -40,6 +40,7 @@ sys.path.insert(0, str(HERE))
 
 from docmodel import build_document   # noqa: E402
 import log                             # noqa: E402
+import scan_settings                   # noqa: E402
 import spreads                         # noqa: E402
 import typeface                        # noqa: E402
 
@@ -88,10 +89,17 @@ def step(n, title):
     log.info('wrap', '=== stage %d/4: %s ===' % (n, title))
 
 
+def readable(tiffs, scans):
+    """The scans the typeface can be found from: not those kept as a picture."""
+    return [t for t in tiffs if (scans.get(t.stem) or {}).get('picture') != 'all'] or tiffs
+
+
 def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spread', resume=False, edge_margin='auto',
-            redo=False):
+            redo=False, scans=None):
     """One TIFF -> ``<out_root>/<tiff stem>/``.  With ``resume`` and stages 1-3 present they are kept and only stage 4
-    and ``document.json`` are redone (as for a book); otherwise the folder is deleted and everything runs."""
+    and ``document.json`` are redone (as for a book); otherwise the folder is deleted and everything runs.  ``scans``:
+    settings of single scans (``scan_settings.py``); a finished scan whose settings changed is redone."""
+    own = (scans or {}).get(Path(tiff).stem)
     tiff = Path(tiff)
     out = Path(out_root) / tiff.stem
     st = out / 'stages'
@@ -100,6 +108,9 @@ def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spr
     log.info('wrap', 'input %s -> %s' % (tiff, out))
     face = type_of_book(lang, [tiff], out, resume and done and not redo)
     lang = face['lang']
+    if resume and done and not redo and scan_settings.changed(st, own, layout):
+        log.info('wrap', '%s: its settings changed (%s)' % (tiff.name, scan_settings.describe(own) or 'as the project'))
+        redo = True
     if redo and done:
         log.info('wrap', '%s: --redo, running everything again' % tiff.name)
     if resume and done and not redo:
@@ -110,13 +121,14 @@ def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spr
         if out.exists():
             shutil.rmtree(out)
         step(1, 'page split, deskew, illustrations, text regions')
-        run([HERE / 'stage1.py', tiff, '-o', s1, '--lang', lang, '--scale', scale, '--layout', layout,
-                 '--edge-margin', str(edge_margin)])
+        run([HERE / 'stage1.py', tiff, '-o', s1, '--lang', lang, '--scale', scale, '--edge-margin', str(edge_margin)]
+            + scan_settings.stage1_args(own, layout))
         step(2, 'OCR lines, captions, paragraphs')
         run([HERE / 'stage2.py', tiff, '--stage1-json', s1 / 'page_structure.json', '-o', s2,
              '--lang', lang, '--ocr-scale', ocr_scale])
         step(3, 'classification and illustration association')
         run([HERE / 'stage3.py', s2 / 'page_structure_stage2.json', '--stage1-json', s1 / 'page_structure.json', '-o', s3])
+        spreads.stamp_reading(st, scan_settings.reading(own, layout))
     step(4, 'cross-page links and translation units')
     run([HERE / 'stage4.py', s3 / 'page_structure_stage3.json', '-o', s4])
     log.info('wrap', '=== building document.json and cropping figures ===')
@@ -130,45 +142,58 @@ def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spr
 
 
 def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto', layout='spread', resume=False,
-                 edge_margin='auto', redo=()):
+                 edge_margin='auto', redo=(), scans=None):
     """Several spreads -> one document (stage 4 runs over all of them, in the order given).  ``redo``: stems of
-    spreads whose stages are thrown away and run again although they are finished (implies ``resume`` for the rest)."""
+    spreads whose stages are thrown away and run again although they are finished (implies ``resume`` for the rest).
+    ``scans``: settings of single scans (``scan_settings.py``): finished ones whose settings changed are redone too, and
+    those left out are no part of the document (their stages stay)."""
     out = Path(out_root) / name
+    scans = scans or {}
     if redo:
         resume = True
-    face = type_of_book(lang, tiffs, out, resume)
+    # a scan keeps its number when another one is left out: block ids, and the human decisions tied to them, start with it
+    book = [(k, t) for k, t in enumerate(tiffs, 1) if not (scans.get(t.stem) or {}).get('leave_out')]
+    if not book:
+        raise SystemExit('every scan is left out of the book (scan settings)')
+    if len(book) < len(tiffs):
+        log.info('wrap', 'left out of the book: %s' % ', '.join(t.name for t in tiffs if t not in [b for _, b in book]))
+    face = type_of_book(lang, readable([t for _, t in book], scans), out, resume)
     lang = face['lang']
     if out.exists() and not resume:
         shutil.rmtree(out)
-    for stem in redo:
+    new = spreads.with_new_settings(out, [t.stem for _, t in book], scans, layout) if resume else []
+    for stem in list(redo) + [s for s in new if s not in redo]:
         st = out / 'stages' / stem
         if st.exists():
-            log.info('wrap', '%s: --redo, its stages are deleted and run again' % stem)
+            log.info('wrap', '%s: %s, its stages are deleted and run again' % (stem, '--redo' if stem in redo else
+                     'its settings changed (%s)' % (scan_settings.describe(scans.get(stem)) or 'as the project')))
             shutil.rmtree(st)
     typeface.store(face, out)                        # at once: an interrupted run is continued with the same OCR data
     s4 = out / 'stages' / 's4'
-    log.info('wrap', 'book %s: %d spreads -> %s' % (name, len(tiffs), out))
+    log.info('wrap', 'book %s: %d spreads -> %s' % (name, len(book), out))
     s3_files = []
-    for k, tiff in enumerate(tiffs, 1):
+    for k, (_, tiff) in enumerate(book, 1):
+        own = scans.get(tiff.stem)
         st = out / 'stages' / tiff.stem
         s1, s2, s3 = st / 's1', st / 's2', st / 's3'
         done = (s3 / 'page_structure_stage3.json').exists()
         if resume and done:
-            log.info('wrap', '[%d/%d] %s: stages 1-3 present, skipped (--resume)' % (k, len(tiffs), tiff.name))
+            log.info('wrap', '[%d/%d] %s: stages 1-3 present, skipped (--resume)' % (k, len(book), tiff.name))
         else:
-            log.info('wrap', '[%d/%d] %s' % (k, len(tiffs), tiff.name))
+            log.info('wrap', '[%d/%d] %s%s' % (k, len(book), tiff.name, ' (%s)' % scan_settings.describe(own) if own else ''))
             step(1, 'page split, deskew, illustrations, text regions')
-            run([HERE / 'stage1.py', tiff, '-o', s1, '--lang', lang, '--scale', scale, '--layout', layout,
-                 '--edge-margin', str(edge_margin)])
+            run([HERE / 'stage1.py', tiff, '-o', s1, '--lang', lang, '--scale', scale, '--edge-margin', str(edge_margin)]
+                + scan_settings.stage1_args(own, layout))
             step(2, 'OCR lines, captions, paragraphs')
             run([HERE / 'stage2.py', tiff, '--stage1-json', s1 / 'page_structure.json', '-o', s2,
                  '--lang', lang, '--ocr-scale', ocr_scale])
             step(3, 'classification and illustration association')
             run([HERE / 'stage3.py', s2 / 'page_structure_stage2.json', '--stage1-json', s1 / 'page_structure.json', '-o', s3])
-            spreads.stamp_reading(st)
+            spreads.stamp_reading(st, scan_settings.reading(own, layout))
         s3_files.append(s3 / 'page_structure_stage3.json')
     log.info('wrap', '=== stage 4: cross-page and cross-spread links, translation units ===')
-    run([HERE / 'stage4.py'] + s3_files + ['-o', s4])
+    run([HERE / 'stage4.py'] + s3_files + ['-o', s4]
+        + (['--index', ','.join(str(k) for k, _ in book)] if len(book) < len(tiffs) else []))
     units_doc = json.loads((s4 / 'units.json').read_text(encoding='utf-8'))
     for pg in units_doc['pages']:                    # tell docmodel where each page's files are
         t = tiffs[pg['input_index'] - 1]
@@ -179,7 +204,7 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
     write_document(doc, face, out)
     log.info('wrap', 'wrote %s (%d pages, %d units)' % (out / 'document.json', len(doc['pages']), len(doc['units'])))
     dbg = out / 'debug'; dbg.mkdir(exist_ok=True)
-    for t in tiffs:
+    for _, t in book:
         st = out / 'stages' / t.stem
         for src in list((st / 's1').glob('debug*.png')) + list((st / 's2').glob('*debug*.png')) + list((st / 's3').glob('debug*.png')):
             shutil.copy(src, dbg / ('%s_%s_%s' % (t.stem, src.parent.name, src.name)))
@@ -222,6 +247,9 @@ def main():
                          'or a number set by hand (0 = nothing)')
     ap.add_argument('--layout', choices=['spread', 'page', 'crop'], default='spread',
                     help='spread: open book split at the gutter (default); page: one whole page; crop: part of a page')
+    ap.add_argument('--scan-settings', type=Path, metavar='FILE',
+                    help='settings of single scans (page layout, keep as a picture, straighten, leave out): a project.json, '
+                         'see scan_settings.py; finished scans whose settings changed are redone')
     ap.add_argument('--no-ocrfix', action='store_true', help='skip the OCR correction stage (ocrfix.py)')
     ap.add_argument('--aggressive-ocr-fix', action='store_true', help='OCR correction: change everything that has a candidate, flag only very uncertain words')
     ap.add_argument('--edits', type=Path, help='OCR correction: unit_edits.json of the GUI (human texts, applied after the automatic correction)')
@@ -254,6 +282,10 @@ def main():
         redo = spreads.select(a.redo, tiffs) if a.redo.strip() else []
     except spreads.SpreadError as e:
         raise SystemExit('--redo: %s' % e)                # before anything is deleted
+    try:
+        scans = scan_settings.load(a.scan_settings) if a.scan_settings else {}
+    except scan_settings.ScanSettingsError as e:
+        raise SystemExit('--scan-settings: %s' % e)
     if redo:
         a.resume = True
         log.info('wrap', 'redo: %s' % spreads.compact(redo, [t.stem for t in tiffs]))
@@ -261,12 +293,15 @@ def main():
     if len(tiffs) > 1 and not a.separate:
         name = a.name or (folder.resolve().name if folder else '%s-%s' % (tiffs[0].stem, tiffs[-1].stem))
         out, doc = process_book(tiffs, a.output, name, a.lang, a.ocr_scale, a.scale, a.layout, a.resume, a.edge_margin,
-                                redo)
+                                redo, scans)
         jobs.append((name, out, doc))
     else:
-        for f in tiffs:
+        kept = [f for f in tiffs if not (scans.get(f.stem) or {}).get('leave_out')]
+        if not kept:
+            raise SystemExit('every scan is left out (scan settings)')
+        for f in kept:
             out, doc = process(f, a.output, a.lang, a.ocr_scale, a.scale, a.layout, a.resume, a.edge_margin,
-                               f.stem in redo)
+                               f.stem in redo, scans)
             jobs.append((f.name, out, doc))
     for label, out, doc in jobs:
         for p in doc['pages']:

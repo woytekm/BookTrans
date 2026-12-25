@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 
+import scan_settings
 import version
 
 
@@ -86,10 +87,18 @@ def compact(stems, all_stems):
     return ', '.join(parts)
 
 
-def stamp_reading(stage_dir):
-    """Note in a spread's finished stages which reading (``version.READING``) made them."""
-    (Path(stage_dir) / 'reading.json').write_text(json.dumps({'reading': version.READING, 'version': version.__version__}) + '\n',
-                                                  encoding='utf-8')
+def stamp_reading(stage_dir, settings=None):
+    """Note in a spread's finished stages which reading (``version.READING``) made them, and with which settings of its
+    own (``scan_settings.reading``)."""
+    (Path(stage_dir) / 'reading.json').write_text(json.dumps({'reading': version.READING, 'version': version.__version__,
+                                                              'settings': settings or {}}) + '\n', encoding='utf-8')
+
+
+def with_new_settings(book_dir, stems, scans, layout):
+    """The finished spreads whose own settings (``scans``: {stem: settings}) changed since they were read.  Those left out
+    of the book are not among them."""
+    return [s for s in stems if not (scans.get(s) or {}).get('leave_out') and spread_state(book_dir, s) == 'done'
+            and scan_settings.changed(Path(book_dir) / 'stages' / s, scans.get(s), layout)]
 
 
 def outdated(book_dir, stems):

@@ -343,9 +343,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('inputs', nargs='+', type=Path, help='stage3 JSON files, in book order')
     ap.add_argument('-o', '--output', type=Path, default=Path('stage4_out'))
+    ap.add_argument('--index', help='the number of each input among the scans of the book, e.g. 1,2,4 when the third is left '
+                                    'out (default 1,2,3...): the block ids start with it, so they stay the same')
     a = ap.parse_args()
     pages = []
-    for k, f in enumerate(a.inputs, 1):
+    index = [int(x) for x in a.index.split(',')] if a.index else list(range(1, len(a.inputs) + 1))
+    if len(index) != len(a.inputs):
+        ap.error('--index: %d numbers for %d files' % (len(index), len(a.inputs)))
+    for k, f in zip(index, a.inputs):
         for pg in json.loads(f.read_text(encoding='utf-8'))['pages']:
             # page numbers and object ids restart in every input file: make them unique
             for r in pg['regions']:

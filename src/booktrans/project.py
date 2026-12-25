@@ -23,6 +23,9 @@ import sys
 import time
 from pathlib import Path
 
+import scan_settings
+import spreads
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 
@@ -528,6 +531,33 @@ class Project:
             raise ProjectError('cannot read %s: %s' % (p, e))
 
     # ------------------------------------------------------------ pipeline
+    @property
+    def scans(self):
+        """Settings of single scans by file stem (``scan_settings.py``); most scans have none."""
+        return self.data.setdefault('scans', {})
+
+    def set_scans(self, scans):
+        """Store the settings of single scans (checked; empty ones are dropped) and save project.json."""
+        out = {}
+        for stem, s in scans.items():
+            try:
+                s = scan_settings.check(s)
+            except scan_settings.ScanSettingsError as e:
+                raise ProjectError('%s: %s' % (stem, e))
+            if s:
+                out[stem] = s
+        self.data['scans'] = out
+        self.save()
+
+    def scans_to_redo(self):
+        """Stems of finished scans whose own settings changed since they were read: the next run redoes them."""
+        t = tiffs_in(self.input_dir)
+        if len(t) == 1:                                # a single TIFF has its stages directly in its folder
+            st, s = self.book_dir() / 'stages', self.scans.get(t[0].stem)
+            return [t[0].stem] if (st / 's3' / 'page_structure_stage3.json').exists() \
+                and scan_settings.changed(st, s, self.params['layout']) else []
+        return spreads.with_new_settings(self.book_dir(), [x.stem for x in t], self.scans, self.params['layout'])
+
     def command(self, resume=False, redo=''):
         """The ``booktrans.py`` command line for this project (argument list).  ``redo``: a spec of spreads to redo
         completely (``booktrans.py --redo``, which implies ``--resume`` for the others)."""
@@ -535,6 +565,8 @@ class Project:
         cmd = [sys.executable, str(HERE / 'booktrans.py'), self.input_dir, '-o', str(self.pipeline_root),
                '--name', self.name, '--lang', p['lang'], '--layout', p['layout'], '--scale', str(p['scale']),
                '--ocr-scale', str(p['ocr_scale']), '--edge-margin', str(p.get('edge_margin', 'auto'))]
+        if self.scans:
+            cmd += ['--scan-settings', str(self.file)]
         if p['ocrfix'] == 'off':
             cmd.append('--no-ocrfix')
         else:

@@ -116,6 +116,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
     paras = [r for r in regions if r['type'] == 'paragraph']
     edges = _col_edges(paras)
     contents = page.get('page_type') == 'contents'
+    picture = page.get('page_type') == 'picture'   # the whole page is one figure: no page number, no rules
     if contents:                                   # the text column of a table of contents ends before the page numbers
         ents = [r for r in regions if r['type'] == 'contents_entry'] or [r for r in regions if r.get('lines')]
         if ents and page.get('page_numbers'):
@@ -194,7 +195,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         blocks.append({'block_id': ipre + 'p%d-number-%d' % (page['page'], k), 'kind': 'graphic', 'role': 'page_ref',
                        'bbox': box, 'crop_bbox': box, 'file': 'figures/' + fn})
     boxes = [b['bbox'] for b in blocks] + [b['leader']['bbox'] for b in blocks if b.get('leader')]
-    marks = [m for m in find_marks(page_img, boxes, content_area, layout_cols)
+    marks = [] if picture else [m for m in find_marks(page_img, boxes, content_area, layout_cols)
              if not (margins and page['side'] in ('L', 'R') and _off_page(m['bbox'], margins, w, h))]
     for k, m in enumerate(marks, 1):
         fn = '%s_%s_%02d.png' % (stem, m['role'], k)
@@ -234,7 +235,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
             'default_alignment': page_align,
         },
         'blocks': blocks,
-        **({'type': 'contents'} if contents else {}),
+        **({'type': page['page_type']} if contents or picture else {}),
         **({'no_readable_text': True} if page.get('no_readable_text') else {}),
     }
 
