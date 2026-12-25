@@ -123,7 +123,7 @@ def mark_noise(page, lex=None):
         if r.get('translation_status') != 'translate':
             continue
         letters = sum(c.isalpha() for c in clean_text(r))
-        if r.get('page_ref') and letters:           # an entry of a table of contents, however short
+        if (r.get('page_ref') or r.get('marked')) and letters:   # an entry of a table of contents, a marked area: however short
             continue
         narrow = r.get('type') == 'paragraph' and widest and region_width(r) < 0.25 * widest
         if letters < 3 or narrow:
@@ -132,7 +132,8 @@ def mark_noise(page, lex=None):
     where = ('scan %s page %s' % (page['input_index'], page.get('page'))) if page.get('input_index') else \
         'page %s' % page.get('page')
     texts = [r for r in page['regions'] if r.get('lines')]
-    judged = [r for r in texts if r.get('translation_status') == 'translate' and not r.get('page_ref') and RD.judgeable(r)]
+    judged = [r for r in texts if r.get('translation_status') == 'translate' and not r.get('page_ref')
+              and not r.get('marked') and RD.judgeable(r)]
     if judged:
         lex = lex if lex is not None else RD.lexicon()
         dropped = 0
@@ -261,7 +262,7 @@ def captions_on_plates(page, gh):
         return
     for r in page['regions']:
         g = _glyph(r)
-        if r['type'] == 'paragraph' and g and g < 0.75 * gh and FIGURE_NUMBER.match(clean_text(r).lstrip()):
+        if r['type'] == 'paragraph' and not r.get('marked') and g and g < 0.75 * gh and FIGURE_NUMBER.match(clean_text(r).lstrip()):
             r['type'] = 'caption'
             r['classification_reason'] = 'figure number, much smaller than the text of the book'
 
@@ -284,6 +285,8 @@ def link_pages(pages):
             continue
         col_right = {id(r): max(q['bbox'][2] for q in paras if _same_column(r, q)) for r in paras}
         for a, b in zip(paras, paras[1:]):
+            if a.get('marked') or b.get('marked'):          # an area marked by hand is a paragraph of its own
+                continue
             if _same_column(a, b) and not b.get('continues_from') and \
                     continues(a, b, same_page=True, right=col_right[id(a)]):
                 a['continues_to'] = b['object_id']

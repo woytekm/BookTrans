@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.77 — text and picture areas marked by hand
+
+- **Mark text area** and **Mark picture area** in *Scan settings*: draw a rectangle where the program misses a subtitle, reads it only
+  in part, or takes text for a picture. Any number of areas; a new one replaces those it crosses, *Undo* brings them back.
+  - A text area is read alone and becomes exactly one block; mark every paragraph separately. Its type (heading, caption, paragraph,
+    footnote) is decided by the program or chosen.
+  - A picture area becomes one picture, exactly as drawn; nothing in it is read.
+  - The rest of the page is found automatically as before.
+- **Read now** shows what the OCR reads in the selected text area, without running the pipeline.
+- The preview can be enlarged up to 400 %, and shows what the program found on a finished scan as thin dashed outlines.
+- The next run reads the scans with new areas again, and only those (`areas.py`, `stage1.py --areas`).
+
 ## 0.76 — OCR correction keeps names
 
 - **A capitalised word is changed only when something speaks for the replacement**; otherwise it stays as printed and is flagged

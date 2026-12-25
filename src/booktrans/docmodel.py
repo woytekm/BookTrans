@@ -141,8 +141,9 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
     fig_of = {}
     for k, ill in enumerate(figs, 1):
         x1, y1, x2, y2 = ill['bbox']
-        x1, y1 = max(0, x1 - FIG_PAD), max(0, y1 - FIG_PAD)
-        x2, y2 = min(w, x2 + FIG_PAD), min(h, y2 + FIG_PAD)
+        pad = 0 if ill.get('classification_reason') == 'stage1_marked' else FIG_PAD     # marked by hand: exactly that area
+        x1, y1 = max(0, x1 - pad), max(0, y1 - pad)
+        x2, y2 = min(w, x2 + pad), min(h, y2 + pad)
         # a caption set right against the picture: the crop stops above it (else the old caption's tops are pasted
         # back over the translation)
         x1, y1, x2, y2 = clip_mask([x1, y1, x2, y2], [r['bbox'] for r in regions if r['type'] != 'illustration'])

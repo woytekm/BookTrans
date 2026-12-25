@@ -16,6 +16,7 @@ from pytesseract import Output
 
 from imgutil import crop_for_ocr, load_pages, load_full_pages, paper_color
 from illustrations import mask_box
+import areas
 import captions
 import contents
 import log
@@ -560,7 +561,8 @@ def main():
     a.output.mkdir(parents=True,exist_ok=True); result={'schema_version':'0.3.0','source_file':str(a.input),'pages':[]}
     for p,page,fullpage in zip(base['pages'],page_imgs,full_imgs):
         side=p['side']; xoff=p['x_offset']; f=p.get('scale',1.0) or 1.0
-        todo=[r for r in p['regions'] if r['type'] in ('text','heading','caption','text_candidate')]
+        marked=[r for r in p['regions'] if r.get('marked') and r['type']=='text']     # text areas marked by hand
+        todo=[r for r in p['regions'] if r['type'] in ('text','heading','caption','text_candidate') and r not in marked]
         log.info('stage2','page %d (%s): OCR of %d text regions%s, ocr-scale %.1f' % (p['page'],side,len(todo),' from full-resolution pixels' if fullpage is not None else '',a.ocr_scale))
         n_done=0
         all_lines=[]; image_boxes=[]
@@ -577,7 +579,12 @@ def main():
                 x1,y1,x2,y2=captions.clip_mask(mask_box(r),text_boxes); ocr_page[max(0,y1):y2,max(0,x1):x2]=paper
                 if fullpage is not None:
                     X1,Y1,X2,Y2=[int(round(v*f)) for v in (x1,y1,x2,y2)]; ocr_full[max(0,Y1):Y2,max(0,X1):X2]=paper_full
+        for r in marked:                     # read alone below; nothing else may read them
+            x1,y1,x2,y2=r['bbox']; ocr_page[y1:y2,x1:x2]=paper
+            if fullpage is not None:
+                X1,Y1,X2,Y2=[int(round(v*f)) for v in r['bbox']]; ocr_full[Y1:Y2,X1:X2]=paper_full
         for r in p['regions']:
+            if r in marked: continue
             if r['type'] not in ('text','heading','caption','text_candidate'):
                 if 'image' in r['type'] or 'drawing' in r['type']:
                     image_boxes.append({'bbox':r['bbox'],'type':'illustration'})
@@ -628,6 +635,12 @@ def main():
                         ln['type']='author_byline_candidate'; ln['classification_reason']='right-aligned line immediately before heading'; ln['classification_confidence']=.72
             regs=build_regions(lines,body)
             log.info('stage2','  built %d regions: %s' % (len(regs),', '.join('%d %s' % (sum(r['type']==t for r in regs),t) for t in sorted({r['type'] for r in regs}))))
+        for r in marked:
+            own=areas.read(page,r['bbox'],a.lang,a.ocr_scale,fullpage,f)
+            if not own:
+                log.info('stage2','  WARNING: nothing could be read in the text area marked at %s' % (r['bbox'],)); continue
+            regs.append(areas.region(own,r.get('role'),lines,image_boxes,page.shape[0],page)); lines=lines+own
+            log.info('stage2','  marked text area %s: %s, %d line(s)' % (r['bbox'],regs[-1]['type'],len(own)))
         for im in image_boxes: regs.append(im)
         regs.sort(key=lambda r:(r['bbox'][1],r['bbox'][0]))
         for i,r in enumerate(regs,1): r['id']=i

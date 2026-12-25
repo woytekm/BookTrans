@@ -10,6 +10,7 @@ Most scans of a book are alike; a cover, a blank leaf, a colour chart or one cro
                   (left / right: one page of a spread)
 * ``straighten``  degrees by page side (``L``, ``R``; ``P`` for a scan that is one page) instead of the measured tilt; positive:
                   the text lines run down to the right; 0: leave the page as it is
+* ``areas``       parts of the scan marked by hand as text or as a picture (``areas.py``)
 * ``leave_out``   the scan is not part of the book (its finished stages are kept)
 
 ``booktrans.py --scan-settings FILE`` reads them (``FILE``: a ``project.json`` or any JSON with ``scans``).  The settings a
@@ -18,6 +19,8 @@ whose settings were changed and no others.
 """
 import json
 from pathlib import Path
+
+import areas as A
 
 LAYOUTS = ('spread', 'page', 'crop')
 PICTURES = ('all', 'left', 'right')
@@ -37,7 +40,7 @@ def check(s):
     """Validate the settings of one scan -> them without what says nothing.  Raises ScanSettingsError."""
     if not isinstance(s, dict):
         raise ScanSettingsError('the settings of a scan must be an object')
-    extra = set(s) - {'layout', 'picture', 'straighten', 'leave_out'}
+    extra = set(s) - {'layout', 'picture', 'straighten', 'areas', 'leave_out'}
     if extra:
         raise ScanSettingsError('unknown scan setting: %s' % ', '.join(sorted(extra)))
     out = {}
@@ -64,8 +67,32 @@ def check(s):
         tilt[side] = v + 0.0
     if tilt:
         out['straighten'] = tilt
+    marked = check_areas(s.get('areas') or [])
+    if marked:
+        out['areas'] = marked
     if s.get('leave_out'):
         out['leave_out'] = True
+    return out
+
+
+def check_areas(items):
+    if not isinstance(items, list):
+        raise ScanSettingsError('areas must be a list')
+    out = []
+    for a in items:
+        if not isinstance(a, dict) or a.get('kind') not in A.KINDS:
+            raise ScanSettingsError('the kind of an area must be one of %s' % ', '.join(A.KINDS))
+        role = a.get('role') or ''
+        if role and (role not in A.ROLES or a['kind'] != 'text'):
+            raise ScanSettingsError('the role of a text area must be one of %s' % ', '.join(A.ROLES))
+        try:
+            box = [round(float(v), 5) for v in a['box']]
+            ok = len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1
+        except (KeyError, TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise ScanSettingsError('the box of an area must be left, top, right, bottom as fractions of the scan')
+        out.append(dict({'kind': a['kind'], 'box': box}, **({'role': role} if role else {})))
     return out
 
 
@@ -100,6 +127,8 @@ def reading(s, layout):
     tilt = {k: v for k, v in (s.get('straighten') or {}).items() if k in sides_of(own)}
     if tilt:
         out['straighten'] = tilt
+    if s.get('areas') and out.get('picture') != 'all':
+        out['areas'] = sorted(s['areas'], key=lambda a: a['box'])     # the order they were drawn in changes nothing
     return out
 
 
@@ -117,6 +146,8 @@ def stage1_args(s, layout):
         out += ['--picture', r['picture']]
     if r.get('straighten'):
         out += ['--straighten=' + ','.join('%s=%g' % kv for kv in sorted(r['straighten'].items()))]     # "=": the value may start with "-"
+    if r.get('areas'):
+        out += ['--areas', json.dumps(r['areas'])]
     return out
 
 
@@ -168,4 +199,8 @@ def describe(s):
         out.append('picture' if s['picture'] == 'all' or s.get('layout') in ('page', 'crop') else '%s page: picture' % s['picture'])
     if s.get('straighten'):
         out.append('straightened ' + ', '.join(('%s ' % k if k != 'P' else '') + '%g°' % v for k, v in sorted(s['straighten'].items())))
+    for kind in A.KINDS:
+        n = sum(a['kind'] == kind for a in s.get('areas') or [])
+        if n:
+            out.append('%d %s area%s' % (n, kind, '' if n == 1 else 's'))
     return ', '.join(out)
