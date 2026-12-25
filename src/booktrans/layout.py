@@ -28,6 +28,7 @@ import re
 
 import numpy as np
 
+import areas
 from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags
 
 SCHEMA = 'booktrans.layout/1'
@@ -206,7 +207,9 @@ def _even_grid(slots, pitch):
 
 def looks_like_body(block):
     """A block classified as caption / footnote / byline that is body text: four lines or more at body size
-    (stage 2 sometimes takes a whole page of text under a plate for its caption)."""
+    (stage 2 sometimes takes a whole page of text under a plate for its caption).  A type set by hand stays."""
+    if block.get('set_apart'):
+        return False
     t = block.get('typography') or {}
     return block.get('role') in ('caption', 'footnote_or_footer', 'author_byline_candidate') \
         and block.get('line_count', 0) >= 4 and (t.get('relative_size') or 0) >= 0.9
@@ -264,7 +267,7 @@ class _Flow:
                 continue
             cols, ci = columns_of(bl, page['layout'].get('columns') or [])
             bl.sort(key=lambda b: (ci[b['block_id']], b['bbox'][1]))
-            obstacles = [o for o in page['blocks'] if o not in bl and o['kind'] in ('figure', 'graphic', 'text')]
+            obstacles = [o for o in solid_blocks(page) if o not in bl and o['kind'] in ('figure', 'graphic', 'text')]
             slots = []
             # the line pitch from the real lines (the measured pitch of a block is wrong when stray marks were read
             # as lines): median distance between consecutive real lines of a block, over the page
@@ -768,6 +771,18 @@ def _leader(page, block, page_plan, uid, size):
 
 
 # ---------------------------------------------------------------- fixed frames
+def solid_blocks(page):
+    """The blocks of a page, a picture with holes (text marked on it) as the parts of it that have something drawn: those a
+    text must not run into.  The parts keep the picture's id."""
+    out = []
+    for o in page['blocks']:
+        if o['kind'] == 'figure' and o.get('holes'):
+            out += [dict(o, bbox=p, crop_bbox=p) for p in o['solid']]
+        else:
+            out.append(o)
+    return out
+
+
 def _caption_figure(page, b):
     """The figure a caption belongs to: its associated figure, else the nearest figure above or beside it."""
     figs = [o for o in page['blocks'] if o['kind'] == 'figure']
@@ -831,7 +846,8 @@ def caption_geometry(page, b, noise=(), pitch=None, tight=True):
     lo, hi = min(box[0], x1), max(box[1], x2)
     if tight and fig is not None and not beside:      # under / over its picture: no wider than the picture
         lo, hi = max(lo, min(x1, fig['bbox'][0])), min(hi, max(x2, fig['bbox'][2]))
-    for o in page['blocks']:
+    around = solid_blocks(page)
+    for o in around:
         if o is b or o['block_id'] in noise or o['kind'] not in ('text', 'figure'):
             continue
         ox1, oy1, ox2, oy2 = o['bbox']
@@ -845,7 +861,7 @@ def caption_geometry(page, b, noise=(), pitch=None, tight=True):
     # that space is what separates the caption from the text; down to one glyph height a long caption read as part of
     # the paragraph under it (page 52).  No block on that side: up to three lines, as before.
     if grow == 'down':
-        nxt = [o for o in page['blocks'] if o is not b and o['block_id'] not in noise
+        nxt = [o for o in around if o is not b and o['block_id'] not in noise
                and o['kind'] in ('text', 'figure', 'graphic') and o['bbox'][1] >= y2 - 1
                and _overlap(lo, hi, o['bbox'][0], o['bbox'][2]) > 0]
         limit = min(o['bbox'][1] for o in nxt) if nxt else y2 + 3 * pitch
@@ -853,7 +869,7 @@ def caption_geometry(page, b, noise=(), pitch=None, tight=True):
         free = limit - keep - y2
         below = min(nxt, key=lambda o: o['bbox'][1]) if nxt else None
     else:
-        prv = [o['bbox'][3] for o in page['blocks'] if o is not b and o['block_id'] not in noise
+        prv = [o['bbox'][3] for o in around if o is not b and o['block_id'] not in noise
                and o['kind'] in ('text', 'figure', 'graphic') and o['bbox'][3] <= y1 + 1
                and _overlap(lo, hi, o['bbox'][0], o['bbox'][2]) > 0]
         limit = max(prv) if prv else y1 - 3 * pitch
@@ -940,7 +956,7 @@ def _keep_clear_of_figure(page, b, lines, asc, desc, size, noise=()):
     (larger glyphs, full ascenders) would touch it.  The move is limited by the free space on the other side (the next
     block), so a caption never runs into the text.  -> the shift in px (+ down, - up)."""
     fig = _caption_figure(page, b)
-    if fig is None or not lines:
+    if fig is None or not lines or fig.get('holes'):          # set in the picture: its place is the hole
         return 0.0
     fx1, fy1, fx2, fy2 = fig.get('crop_bbox') or fig['bbox']
     x1, y1, x2, y2 = b['bbox']
@@ -1082,6 +1098,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         style = 'italic'
     if upper:
         text = upper_keep_tags(text)
+        if first.get('marked'):
+            text = areas.marks_as_printed([ln['text'] for ln in first.get('lines') or []], text)
     t0 = first['typography']
     size0, s_h, s_w = calibrated_size(first, fonts, style, upper, ratios.get(style, ratios['regular']), up)
     if upper:
@@ -1122,7 +1140,7 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
             avail = (col['right'] - first['bbox'][0]) if anchor == 'left' else (first['bbox'][2] - col['left'])
             # do not grow into a neighbouring block on the same rows (side-by-side captions)
             fx1, fy1, fx2, fy2 = first['bbox']
-            for ob in page['blocks']:
+            for ob in solid_blocks(page):
                 if ob is first or ob['kind'] not in ('text', 'figure'):
                     continue
                 ox1, oy1, ox2, oy2 = ob['bbox']
@@ -1339,7 +1357,7 @@ def check_plan(doc, plan):
         blocks = {b['block_id']: b for b in page['blocks']}
         W = page.get('width') or 1e9
         H = page.get('height') or 1e9
-        obstacles = [(b['block_id'], b['bbox']) for b in page['blocks'] if b['kind'] in ('figure', 'graphic')]
+        obstacles = [(b['block_id'], b['bbox']) for b in solid_blocks(page) if b['kind'] in ('figure', 'graphic')]
         obstacles += [(bid, blocks[bid]['bbox']) for bid in pp.get('keep', []) if bid in blocks]
         lines = pp['lines']
         boxes = [line_box(l, ratios) for l in lines]
@@ -1424,6 +1442,10 @@ def make_plan(doc, trans, fonts, settings=None):
         for b in page['blocks']:
             if b['kind'] == 'text' and b.get('unit_id') and b['block_id'] not in noise:
                 chains.setdefault(b['unit_id'], []).append((pi, b))
+    for u, fr in chains.items():                    # a list marked by hand (a legend: a, b, c): an entry a line
+        v, b = tr.get(u), fr[0][1]
+        if b.get('marked') and len(fr) == 1 and isinstance(v, dict) and not v.get('edited') and isinstance(v.get('pl'), str):
+            tr[u] = dict(v, pl=areas.list_breaks([ln['text'] for ln in b.get('lines') or []], v['pl']))
 
     for pi, page in enumerate(doc['pages']):        # translated text blocks: wiped on a scan background
         plan['pages'][pi]['wipe'] = [b['block_id'] for b in page['blocks']
@@ -1437,7 +1459,7 @@ def make_plan(doc, trans, fonts, settings=None):
 
     # text without a unit (not translatable): original pixels, unless a figure already carries them
     for pi, page in enumerate(doc['pages']):
-        figs = [b['crop_bbox'] for b in page['blocks'] if b['kind'] == 'figure']
+        figs = [b['crop_bbox'] for b in solid_blocks(page) if b['kind'] == 'figure']
         for b in page['blocks']:
             if b['kind'] == 'text' and not b.get('unit_id') and b['block_id'] not in noise \
                     and not b.get('inside_removed') and not any(_inside(b['bbox'], f) for f in figs):
@@ -1462,7 +1484,7 @@ def make_plan(doc, trans, fonts, settings=None):
 
     def body_like(pi, b):                         # a paragraph in the text column, not a narrow note beside it
         cols = doc['pages'][pi]['layout'].get('columns') or []
-        if b['role'] != 'paragraph' and not looks_like_body(b):
+        if b.get('set_apart') or b['role'] != 'paragraph' and not looks_like_body(b):
             return False
         if display_line(pi, b):
             return False

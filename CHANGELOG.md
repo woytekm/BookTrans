@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.89 — text on a drawing
+
+- A text area marked in *Scan settings* may lie on a picture, found or marked. The text in it is read, translated and set like any other, and
+  that rectangle is blanked in the picture; the rest of the drawing stays. Before, the picture was cut down to one smaller rectangle, and a
+  text area drawn over a marked picture area replaced it. Areas of the same kind still replace each other.
+- Draw the rectangle close around the letters: a line of the drawing inside it goes too. On a photograph a paper-coloured box would show.
+- The type chosen for a marked area is kept: a caption of four lines or more is no longer set as body text. Lines beside a marked
+  caption are judged as if the program had found it.
+- A marked list (*a, b, c …* or *1, 2, 3 …*, one entry a line) keeps its lines in the translation, with the marks as printed.
+
 ## 0.88 — the facts of the project in a bar with fields
 
 - The line with folder, sizes and counts in the main window is now a lighter bar across the window with one value per field: scans folder,

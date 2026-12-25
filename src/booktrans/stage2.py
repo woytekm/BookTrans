@@ -596,6 +596,7 @@ def main():
             x1,y1,x2,y2=r['bbox']; ocr_page[y1:y2,x1:x2]=paper
             if fullpage is not None:
                 X1,Y1,X2,Y2=[int(round(v*f)) for v in r['bbox']]; ocr_full[Y1:Y2,X1:X2]=paper_full
+        areas_read={id(r): areas.read(page,r['bbox'],a.lang,a.ocr_scale,fullpage,f) for r in marked}
         for r in p['regions']:
             if r in marked: continue
             if r['type'] not in ('text','heading','caption','text_candidate'):
@@ -621,6 +622,7 @@ def main():
             all_lines.sort(key=lambda z:(z['bbox'][1],z['bbox'][0]))
             all_lines=check_heights(all_lines,image_boxes)
             lines,body=classify_lines(all_lines,image_boxes,page.shape[0],page)
+            areas.captions_beside(lines,[(areas_read[id(r)],r.get('role')) for r in marked],image_boxes,page.shape[0],page,body)
             n0=len(lines); lines=join_split_rows(lines,page)
             if n0!=len(lines): log.info('stage2','  joined %d text line(s) read in two pieces' % (n0-len(lines)))
             fill_holes(lines,lambda b: captions.read_gap(ocr_page,b,a.lang,hires=ocr_full,f=f),ocr_page)
@@ -649,10 +651,11 @@ def main():
             regs=build_regions(lines,body)
             log.info('stage2','  built %d regions: %s' % (len(regs),', '.join('%d %s' % (sum(r['type']==t for r in regs),t) for t in sorted({r['type'] for r in regs}))))
         for r in marked:
-            own=areas.read(page,r['bbox'],a.lang,a.ocr_scale,fullpage,f)
+            own=areas_read[id(r)]
             if not own:
                 log.info('stage2','  WARNING: nothing could be read in the text area marked at %s' % (r['bbox'],)); continue
-            regs.append(areas.region(own,r.get('role'),lines,image_boxes,page.shape[0],page)); lines=lines+own
+            regs.append(dict(areas.region(own,r.get('role'),lines,image_boxes,page.shape[0],page),area=list(r['bbox']),
+                             **({'role_by_hand':True} if r.get('role') else {}))); lines=lines+own
             log.info('stage2','  marked text area %s: %s, %d line(s)' % (r['bbox'],regs[-1]['type'],len(own)))
         for im in image_boxes: regs.append(im)
         regs.sort(key=lambda r:(r['bbox'][1],r['bbox'][0]))

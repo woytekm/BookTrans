@@ -27,7 +27,8 @@ MIXED = '(different)'
 ROLE_TEXT = {'': 'decide by itself', 'heading': 'heading', 'caption': 'caption', 'paragraph': 'paragraph', 'footnote': 'footnote'}
 MODES = [('tilt', 'Measure tilt'), ('text', 'Mark text area'), ('picture', 'Mark picture area')]
 MODE_HELP = {'tilt': 'Drag along a line of text to straighten the page.',
-             'text': 'Drag a rectangle around one paragraph, heading or caption: it becomes one block. Click an area to select it.',
+             'text': 'Drag a rectangle around one paragraph, heading or caption: it becomes one block. On a drawing it cuts a hole: '
+                     'the text is translated and gone from the drawing. Click an area to select it.',
              'picture': 'Drag a rectangle around a picture or drawing: nothing in it is read. Click an area to select it.'}
 ZOOMS = (1, 1.5, 2, 3, 4)
 PREVIEW = 2600                     # px: the longer side of the copy the preview is drawn from
@@ -672,7 +673,8 @@ class ScanSettingsWindow(tk.Toplevel):
         if abs(ex - x) < CLICK and abs(ey - y) < CLICK:             # a click selects the area under it
             hit = [i for i, a in enumerate(self._areas()) for b in [self._to_screen(a['box'])]
                    if b and b[1] <= x <= b[3] and b[2] <= y <= b[4]]
-            self._area = hit[-1] if hit else None
+            size = lambda i: (lambda b: (b[2] - b[0]) * (b[3] - b[1]))(self._areas()[i]['box'])
+            self._area = min(reversed(hit), key=size) if hit else None      # the text on a picture, not the picture
             self._refresh()
             return
         if self.v_mode.get() != 'tilt':

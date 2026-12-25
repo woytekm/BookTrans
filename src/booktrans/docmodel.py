@@ -27,6 +27,7 @@ from PIL import Image
 
 import log
 from marks import find_marks
+import areas
 from captions import clip_mask
 
 from imgutil import paper_color
@@ -84,15 +85,19 @@ def _nid(i):
     return i[3:] if i and i[:1] == 's' and i[1:2].isdigit() and i[2:3] == '-' else i
 
 
-def _save_crop(page_img, full_img, f, bbox, path):
-    """Crop ``bbox`` (working px) from the full-resolution page when there is one."""
+def _save_crop(page_img, full_img, f, bbox, path, holes=()):
+    """Crop ``bbox`` (working px) from the full-resolution page when there is one; ``holes`` in it are blanked."""
     x1, y1, x2, y2 = bbox
     if full_img is not None:
         fh, fw = full_img.shape[:2]
         crop = full_img[max(0, int(round(y1 * f))):min(fh, int(round(y2 * f))),
                         max(0, int(round(x1 * f))):min(fw, int(round(x2 * f)))]
     else:
+        f = 1.0
         crop = page_img[max(0, y1):y2, max(0, x1):x2]
+    if holes:
+        x, y = max(0, int(round(x1 * f))), max(0, int(round(y1 * f)))
+        crop = areas.blank(crop, [[h[0] * f - x, h[1] * f - y, h[2] * f - x, h[3] * f - y] for h in holes])
     Image.fromarray(crop).save(path)
 
 
@@ -148,16 +153,19 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         x2, y2 = min(w, x2 + pad), min(h, y2 + pad)
         # a caption set right against the picture: the crop stops above it (else the old caption's tops are pasted
         # back over the translation)
-        x1, y1, x2, y2 = clip_mask([x1, y1, x2, y2], [r['bbox'] for r in regions if r['type'] != 'illustration'])
+        over = [r for r in regions if r.get('marked') and r.get('area') and areas.crosses(r['area'], ill['bbox'])]
+        holes = [r['area'] for r in over]              # text marked by hand on the picture: a hole in it, not its end
+        x1, y1, x2, y2 = clip_mask([x1, y1, x2, y2], [r['bbox'] for r in regions if r['type'] != 'illustration' and r not in over])
         fn = '%s_fig_%02d.png' % (stem, k)
         # Cut from the full-resolution page when there is one (boxes are working-scale).
         log.debug('docmodel', 'cropping figure %s from %s' % (ill['object_id'], 'full-resolution page' if full_img is not None else 'page'))
-        _save_crop(page_img, full_img, f, [x1, y1, x2, y2], fig_dir / fn)
+        _save_crop(page_img, full_img, f, [x1, y1, x2, y2], fig_dir / fn, holes)
         fig_of[ill['object_id']] = {
             'block_id': ipre + ill['object_id'], 'kind': 'figure', 'role': 'illustration',
             'bbox': ill['bbox'], 'crop_bbox': [x1, y1, x2, y2],
             'file': 'figures/' + fn, 'detector': ill.get('classification_reason', '').replace('stage1_', ''),
             'captions': [],
+            **({'holes': holes, 'solid': areas.solid_parts(page_img, [x1, y1, x2, y2], holes)} if holes else {}),
         }
     for r in sorted(regions, key=lambda r: (r['bbox'][1], r['bbox'][0])):
         if r['type'] == 'illustration':
@@ -173,6 +181,11 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
                 b[key] = r[key]
         if r.get('anchor') == 'center':
             b['typography'].update(alignment='center', alignment_measured=True)
+        if r.get('marked'):
+            b['marked'] = True
+            over = r.get('area') and any(areas.crosses(r['area'], i['bbox']) for i in figs)
+            if over or r.get('role_by_hand') and r['type'] != 'paragraph':
+                b['set_apart'] = True                  # its type is a human's, or it is text on a picture: never the running text
         if r['object_id'] in unit_of:
             b['unit_id'] = unit_of[r['object_id']]
         for key in ('continues_from', 'continues_to'):

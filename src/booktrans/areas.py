@@ -11,10 +11,14 @@ right when the tilt, the resolution of the analysis or the fold changes; ``role`
 What an area does (the rest of the page is analysed as always):
 
 * stage 1 paints the areas over in paper colour before it looks for pictures and text, and adds them afterwards; a picture
-  it still finds across an area is cut back to the part beside a text area, and gives way to a picture area;
+  it still finds across a picture area gives way to it;
+* a text area over a picture, found or marked, is a hole in it: the text is read, and ``docmodel`` blanks that part of the
+  picture (``blank``).  A found picture with nothing drawn on that side of the text just ends at the text;
 * stage 2 reads a text area alone and makes one region of it, whatever its lines look like;
 * stages 3 and 4 neither drop it as noise nor join it to a neighbour on the page.
 """
+import re
+
 import numpy as np
 
 KINDS = ('text', 'picture')
@@ -29,8 +33,8 @@ def crosses(a, b):
 
 
 def add(areas, new):
-    """The areas with ``new``; those it crosses are gone, whatever their kind."""
-    return [a for a in areas if not crosses(a['box'], new['box'])] + [new]
+    """The areas with ``new``; those of its kind it crosses are gone.  Text and picture may overlap: the text is a hole."""
+    return [a for a in areas if a['kind'] != new['kind'] or not crosses(a['box'], new['box'])] + [new]
 
 
 def beside(box, hole):
@@ -41,6 +45,54 @@ def beside(box, hole):
     size = lambda b: max(0, b[2] - b[0]) * max(0, b[3] - b[1])
     best = max(parts, key=size)
     return best if min(best[2] - best[0], best[3] - best[1]) >= MIN_SIDE and size(best) >= .1 * size(box) else None
+
+
+def without(box, holes):
+    """``box`` without ``holes`` as rectangles that do not overlap: the full width above and below a hole, and its sides."""
+    parts = [list(box)]
+    for h in holes:
+        out = []
+        for x1, y1, x2, y2 in parts:
+            if not crosses([x1, y1, x2, y2], h):
+                out.append([x1, y1, x2, y2])
+                continue
+            a, b = max(y1, h[1]), min(y2, h[3])
+            out += [p for p in ([x1, y1, x2, a], [x1, b, x2, y2], [x1, a, max(x1, h[0]), b], [min(x2, h[2]), a, x2, b])
+                    if p[2] > p[0] and p[3] > p[1]]
+        parts = out
+    return parts
+
+
+def ink_box(gray, box, paper):
+    """The rectangle around what is printed inside ``box`` of a gray page, or None when it is (nearly) blank."""
+    x1, y1, x2, y2 = (int(v) for v in box)
+    dark = gray[max(0, y1):max(0, y2), max(0, x1):max(0, x2)] < .75 * paper
+    if dark.sum() < max(8, .001 * dark.size):
+        return None
+    ys, xs = np.nonzero(dark)
+    x1, y1 = max(0, x1), max(0, y1)
+    return [int(x1 + xs.min()), int(y1 + ys.min()), int(x1 + xs.max() + 1), int(y1 + ys.max() + 1)]
+
+
+def solid_parts(page, box, holes):
+    """Where a picture with ``holes`` really has something: the parts beside the holes, each cut to its ink."""
+    from imgutil import paper_color
+    gray = page if page.ndim == 2 else page.mean(axis=2)
+    paper = float(np.mean(paper_color(page)))
+    return [b for b in (ink_box(gray, p, paper) for p in without(box, holes)) if b]
+
+
+def blank(crop, holes):
+    """A copy of a picture's pixels with the ``holes`` (its own pixels) in the paper tone found there."""
+    out = crop.copy()
+    H, W = out.shape[:2]
+    for h in holes:
+        x1, y1, x2, y2 = (int(round(v)) for v in h)
+        part = out[max(0, y1):min(H, max(0, y2)), max(0, x1):min(W, max(0, x2))]
+        if part.size:
+            light = part.mean(axis=2)
+            part[:] = np.median(part[light >= np.median(light)], axis=0)
+    return out
 
 
 def move(box, matrix):
@@ -85,14 +137,16 @@ def paint_over(img, areas, f=1.0):
     return out
 
 
-def cut_pictures(pictures, areas):
-    """Pictures found by the program, without the areas."""
+def cut_pictures(pictures, areas, page):
+    """Pictures found by the program on ``page`` (areas painted over).  One across a text area ends at the text when nothing
+    is drawn beyond, else it keeps its box and gets a hole later; one that is hardly more than the text is dropped."""
     out = []
     for r in pictures:
         box = r['bbox']
         for a in areas:
             if box and crosses(box, a['box']):
-                box = beside(box, a['box']) if a['kind'] == 'text' else None
+                cut = beside(box, a['box']) if a['kind'] == 'text' else None
+                box = box if cut and solid_parts(page, box, [cut, a['box']]) else cut
         if box:
             out.append(dict(r, bbox=[int(v) for v in box]))
     return out
@@ -168,6 +222,57 @@ def region(lines, role, others, images, page_h, page):
         ln.update(type=typ, paragraph_break=i == 0, paragraph_break_reason='marked_by_hand' if i == 0 else None,
                   classification_reason='area marked by hand', classification_confidence=1.0)
     return dict(stage2.make_region(lines, 0, typ), marked=True)
+
+
+def captions_beside(lines, marked, images, page_h, page, body):
+    """A marked caption is a caption for the lines the program judges, too: a small line beside or under it goes with it
+    (without this ``75 SCHLOSSTURM`` turned into a heading once the legend on its row was marked).  ``marked``:
+    ``[(lines, role)]``; the types in ``lines`` change in place."""
+    import copy
+    import stage2
+    known = []
+    for own, role in marked:
+        if own and (role == 'caption' or not role and region(copy.deepcopy(own), '', lines, images, page_h, page)['type'] == 'caption'):
+            known += [dict(l, type='caption_line') for l in own]
+    if known:
+        stage2.absorb_caption_continuations(lines + known, body)
+
+
+# ---------------------------------------------------------------- stage 6
+MARK = re.compile(r'\W*([^\W\d_]|\d{1,2})[\W_]+(?=\w)')          # ``a VERLIESS``, ``b) Küche``, ``3. Turm``
+
+
+def list_breaks(rows, text):
+    """``text`` (the translation of an area) with the line breaks of a printed list: when its ``rows`` start with marks that
+    count on (a, b, c or 1, 2, 3; a row without one belongs to the entry above) and the translation has each mark once,
+    in that order, every entry starts a line.  Anything else is returned as it is."""
+    marks = [m.group(1) for m in map(MARK.match, rows) if m]
+    code = [int(m) if m.isdigit() else ord(m) for m in marks]
+    if len(marks) < 2 or not MARK.match(rows[0]) or any(b - a != 1 for a, b in zip(code, code[1:])):
+        return text
+    at = []
+    for m in marks:
+        found = [x.start() for x in re.finditer(r'(?<!\S)\(?%s(?=[\s.):_])' % re.escape(m), text)]
+        if len(found) != 1 or at and found[0] <= at[-1]:
+            return text
+        at.append(found[0])
+    if text[:at[0]].strip():
+        return text
+    return '\n'.join(text[a:b].strip() for a, b in zip(at, at[1:] + [len(text)]))
+
+
+def marks_as_printed(rows, text):
+    """The marks of a list set in capitals as they were printed: ``a LOCH``, like the ``a`` in the drawing, not ``A LOCH``."""
+    marks = [m.group(1) for m in map(MARK.match, rows) if m]
+    lines = text.split('\n')
+    if len(lines) < 2 or len(lines) != len(marks):
+        return text
+    out = []
+    for m, line in zip(marks, lines):
+        own = MARK.match(line)
+        same = own and own.group(1).lower() == m.lower()
+        out.append(line[:own.start(1)] + m + line[own.end(1):] if same else line)
+    return '\n'.join(out)
 
 
 # ---------------------------------------------------------------- for the window

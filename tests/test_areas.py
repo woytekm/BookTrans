@@ -21,11 +21,12 @@ def _line(text, box, conf=90.0, h=10.0):
             'word_count': len(text.split()), 'words': []}
 
 
-def test_a_new_area_replaces_the_ones_it_crosses():
-    old = [{'kind': 'text', 'box': [0, 0, .2, .2]}, {'kind': 'picture', 'box': [.5, .5, .9, .9]}, {'kind': 'text', 'box': [.2, 0, .4, .2]}]
+def test_a_new_area_replaces_the_ones_of_its_kind_it_crosses():
+    old = [{'kind': 'text', 'box': [0, 0, .2, .2]}, {'kind': 'picture', 'box': [.1, .1, .9, .9]}, {'kind': 'text', 'box': [.2, 0, .4, .2]}]
     new = {'kind': 'text', 'box': [.1, .1, .2, .6]}
     assert A.add(old, new) == [old[1], old[2], new]              # touching edges do not cross
-    assert A.add(old, {'kind': 'picture', 'box': [0, 0, 1, 1]}) == [{'kind': 'picture', 'box': [0, 0, 1, 1]}]
+    pic = {'kind': 'picture', 'box': [0, 0, 1, 1]}
+    assert A.add(old, pic) == [old[0], old[2], pic]               # text may lie on a picture
 
 
 def test_settings_check_and_pass_the_areas_on():
@@ -62,9 +63,44 @@ def test_an_area_follows_the_straightened_page_and_stops_at_the_fold():
 
 def test_pictures_make_room():
     pics = [{'bbox': [0, 0, 200, 200], 'detector': 'tonal'}, {'bbox': [300, 0, 400, 100], 'detector': 'tonal'}]
-    got = A.cut_pictures(pics, [{'kind': 'text', 'box': [0, 170, 200, 220]}, {'kind': 'picture', 'box': [350, 50, 600, 90]}])
+    page = np.full((300, 600, 3), 230, np.uint8)
+    got = A.cut_pictures(pics, [{'kind': 'text', 'box': [0, 170, 200, 220]}, {'kind': 'picture', 'box': [350, 50, 600, 90]}], page)
     assert [r['bbox'] for r in got] == [[0, 0, 200, 170]]            # cut above the subtitle; replaced by the marked picture
-    assert A.cut_pictures(pics[:1], [{'kind': 'text', 'box': [0, 5, 200, 195]}]) == []
+    assert A.cut_pictures(pics[:1], [{'kind': 'text', 'box': [0, 5, 200, 195]}], page) == []
+    legend = [{'kind': 'text', 'box': [120, 150, 205, 205]}]
+    assert A.cut_pictures(pics[:1], legend, page)[0]['bbox'] == [0, 0, 200, 150]
+    page[160:190, 20:80] = 20                                        # something is drawn beside the text: the picture stays whole
+    assert A.cut_pictures(pics[:1], legend, page)[0]['bbox'] == [0, 0, 200, 200]
+
+
+def test_what_is_left_of_a_picture_around_its_holes():
+    parts = A.without([0, 0, 100, 100], [[60, 70, 120, 90], [0, 0, 10, 10]])
+    size = sum((x2 - x1) * (y2 - y1) for x1, y1, x2, y2 in parts)
+    assert size == 10000 - 40 * 20 - 100 and not any(A.crosses(p, [60, 70, 120, 90]) for p in parts)
+    crop = np.full((50, 50, 3), 200, np.uint8)
+    crop[10:12] = crop[30:32] = 10
+    out = A.blank(crop, [[-5, 5, 60, 20]])
+    assert out[:20].min() == 200 and out[30:32].max() == 10 and crop[10].max() == 10      # a copy, only the hole
+
+
+def test_a_marked_list_keeps_its_lines():
+    rows = ['a VERLIESS', 'b KÜCHE', 'c_ FAMILIE', 'UND GÄSTE', 'd) SAAL']
+    assert A.list_breaks(rows, 'a Loch b Kuchnia c Rodzina i goście d) Sala') == 'a Loch\nb Kuchnia\nc Rodzina i goście\nd) Sala'
+    assert A.list_breaks(['1 Tor', '2 Turm'], '1 Brama 2 Wieża') == '1 Brama\n2 Wieża'
+    for r, t in ((rows, 'a Loch b Kuchnia c Rodzina'), (rows, 'a Loch b Kuchnia a sala c Rodzina d Sala'), (rows, 'a Loch c Rodzina b Kuchnia d Sala'),
+                 (['Der Turm', 'a Tor', 'b Saal'], 'Wieża a Brama b Sala'), (['a Tor', 'c Saal'], 'a Brama c Sala')):
+        assert A.list_breaks(r, t) == t
+    assert A.marks_as_printed(rows, 'A LOCH\nB KUCHNIA\nC RODZINA\nD) SALA') == 'a LOCH\nb KUCHNIA\nc RODZINA\nd) SALA'
+    assert A.marks_as_printed(rows, 'A LOCH\nB KUCHNIA') == 'A LOCH\nB KUCHNIA'
+
+
+def test_a_marked_caption_counts_for_the_lines_beside_it():
+    title = dict(_line('75 SCHLOSSTURM', (90, 100, 200, 110)), type='heading_line', uppercase_ratio=1.0)
+    own = [dict(_line('e TURMWÄCHTER', (500, 100, 600, 110)), uppercase_ratio=1.0)]
+    A.captions_beside([title], [(own, 'heading')], [], 800, None, 10)
+    assert title['type'] == 'heading_line'
+    A.captions_beside([title], [(own, 'caption')], [], 800, None, 10)
+    assert title['type'] == 'caption_line' and 'type' not in own[0]
 
 
 def test_the_program_does_not_see_the_areas_but_still_finds_the_rest(monkeypatch):
@@ -144,3 +180,38 @@ def test_marked_areas_through_the_stages(tmp_path, monkeypatch):
     assert {(x['kind'], x['marked']) for x in f} == {('text', True), ('picture', False)}
     assert np.allclose([x for x in f if x['kind'] == 'picture'][0]['box'], marks[1]['box'], atol=.002)
     assert A.found(tmp_path / 'none') == []
+
+
+@pytest.mark.parametrize('found', [True, False])
+def test_text_on_a_drawing_is_a_hole_in_it(tmp_path, monkeypatch, found):
+    """A legend in the corner of a drawing: translated as a caption, gone from the picture, which is otherwise complete."""
+    import layout
+    a = np.full((700, 600, 3), 235, np.uint8)
+    a[100:104, 100:500] = a[100:390, 100:104] = a[380:400, 100:250] = 20        # the drawing
+    for k in range(5):
+        a[300 + 20 * k:308 + 20 * k, 320:420] = 20                              # the legend
+    Image.fromarray(a).save(tmp_path / 't.png')
+    pic = [98, 98, 502, 402]
+    monkeypatch.setattr(stage1, 'detect_illustrations', lambda *x: [{'bbox': list(pic), 'detector': 'line_art'}] if found else [])
+    monkeypatch.setattr(stage1, 'detect_text_regions', lambda *x, **k: [])
+    monkeypatch.setattr(stage1.contents, 'detect', lambda *x: None)
+    monkeypatch.setattr(stage2, 'ocr_lines', lambda page, box, *x, **k: [
+        _line('%s Wort' % m, (320, 300 + 20 * i, 420, 308 + 20 * i)) for i, m in enumerate('abcde')])
+    marks = [{'kind': 'text', 'role': 'caption', 'box': [310 / 600, 290 / 700, 430 / 600, 395 / 700]}]
+    if not found:
+        marks.append({'kind': 'picture', 'box': [v / s for v, s in zip(pic, (600, 700) * 2)]})
+    d = {n: tmp_path / n for n in ('s1', 's2', 's3', 's4')}
+    run = lambda mod, *args: (monkeypatch.setattr('sys.argv', ['x'] + [str(v) for v in args]), mod.main())
+    run(stage1, tmp_path / 't.png', '-o', d['s1'], '--scale', '1', '--layout', 'page', '--areas', json.dumps(marks))
+    run(stage2, tmp_path / 't.png', '--stage1-json', d['s1'] / 'page_structure.json', '-o', d['s2'])
+    run(stage3, d['s2'] / 'page_structure_stage2.json', '--stage1-json', d['s1'] / 'page_structure.json', '-o', d['s3'])
+    run(stage4, d['s3'] / 'page_structure_stage3.json', '-o', d['s4'])
+    doc = docmodel.build_document(json.loads((d['s4'] / 'units.json').read_text()), d['s1'], tmp_path / 'out', tmp_path / 't.png')
+    blocks = {b['kind']: b for b in doc['pages'][0]['blocks'] if b['kind'] in ('text', 'figure')}
+    fig, text = blocks['figure'], blocks['text']
+    assert fig['bbox'] == pic and fig['holes'] == [[310, 290, 430, 395]]
+    x, y = fig['crop_bbox'][:2]
+    img = np.asarray(Image.open(tmp_path / 'out' / fig['file']).convert('RGB'))
+    assert img[290 - y:395 - y, 310 - x:430 - x].min() > 200 and img[380 - y:399 - y, 110 - x:240 - x].max() < 60
+    assert text['role'] == 'caption' and text['set_apart'] and not layout.looks_like_body(dict(text, typography={'relative_size': 1.0}))
+    assert not any(A.crosses(p['bbox'], text['bbox']) for p in layout.solid_blocks(doc['pages'][0]) if p['kind'] == 'figure')

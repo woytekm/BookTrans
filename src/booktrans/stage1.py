@@ -229,7 +229,7 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
     elif margins != edge_margins(side):
         log.info('stage1', '  page %s: stacked page edges, ignore margins %s' % (side, list(margins)))
     image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(rgb, side, margins)]
-    image_regions = areas.cut_pictures(image_regions, marked)
+    image_regions = areas.cut_pictures(image_regions, marked, rgb)
     cont = contents.detect(rgb, side, margins, lang, full, f)
     if cont:
         image_regions = contents.share_with_pictures(cont, image_regions)
