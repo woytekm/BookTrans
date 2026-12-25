@@ -392,6 +392,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `pageindex.py` | yes | `replay`, `UnitMap`, `DocIndex`: page rows, the three JSON views, marks with their lines |
 | `macos/make_app.py`, `macos/launcher.c` | - | makes BookTrans.app; the starter loads Python into its own process (a started `python3.12` would be Python.app, with Python's name and icon) and runs `gui.py`; sets `PATH`, the log file and `BOOKTRANS_APP` |
 | `assets/BookTrans.icns` | - | the icon of BookTrans.app (`assets/make_icon.py`, needs `iconutil`) |
+| `assets/booktrans_icon_busy.png` | - | the same with a stopwatch, while something is running (`gui_widgets.show_busy`; `run_async(busy=True)` for long work in a thread) |
 | `assets/booktrans_icon.png` | - | the window / Dock icon (`assets/make_icon.py` draws it; `gui.set_app_icon`) |
 | `glossary_store.py`, `glossary_harvest.py` | yes | the central glossary (user folder, project layer, rejections, import) and the harvest of candidates from a translation |
 | `gui_glossary.py` | no | the glossary window |

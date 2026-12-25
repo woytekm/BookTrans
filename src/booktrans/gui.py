@@ -60,6 +60,7 @@ TAB_HELP = {
 
 
 ICON = HERE.parent.parent / 'assets' / 'booktrans_icon.png'
+ICON_BUSY = ICON.with_name('booktrans_icon_busy.png')
 
 
 def _mac_app_name(name='BookTrans'):
@@ -76,14 +77,30 @@ def _mac_app_name(name='BookTrans'):
         pass
 
 
+def _icon_image(root, path):
+    """Tk 8.6 reads the PNG.  In BookTrans.app the tile is brought to the size it has in BookTrans.icns (make_icon.make_icns),
+    or the icon would grow in the Dock when it changes."""
+    if not os.environ.get('BOOKTRANS_APP'):
+        return tk.PhotoImage(master=root, file=str(path))
+    from PIL import Image, ImageTk
+    with Image.open(path) as f:
+        im = f.convert('RGBA')
+    k = 824 / 864
+    small = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+    out = Image.new('RGBA', im.size, (0, 0, 0, 0))
+    out.paste(small, ((im.width - small.width) // 2, (im.height - small.height) // 2))
+    return ImageTk.PhotoImage(out, master=root)
+
+
 def set_app_icon(root):
-    """The BookTrans icon for every window (Tk 8.6 reads PNG; on macOS it is also the Dock icon).  -> the image or None."""
+    """The BookTrans icon for every window (on macOS it is also the Dock icon), and the one with a stopwatch for
+    ``gui_widgets.show_busy``.  -> the image or None."""
     try:
-        img = tk.PhotoImage(master=root, file=str(ICON))
+        icons = _icon_image(root, ICON), _icon_image(root, ICON_BUSY)
         if not os.environ.get('BOOKTRANS_APP'):       # BookTrans.app has its icon already, drawn by macOS
-            root.iconphoto(True, img)
-        root._app_icon = img                          # keep a reference: Tk forgets an image Python dropped
-        return img
+            root.iconphoto(True, icons[0])
+        root._app_icon, root._app_icons = icons[0], icons     # keep a reference: Tk forgets an image Python dropped
+        return icons[0]
     except (tk.TclError, OSError):                   # no file or an old Tk: the default icon
         return None
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.80 — progress of the OCR correction, a stopwatch on the icon
+
+- The OCR correction writes a line every 10 seconds: *unit 350 of 777 (44%), 1200 new words looked up*. It was silent until the end.
+- While something is running (pipeline, OCR correction, translation, rendering, *Claude Help!*) the app icon in the Dock has a
+  stopwatch. It goes when the last job has ended, also when it was stopped or failed.
+
 ## 0.79 — the OCR correction remembers the words it has looked up
 
 - Looking up unknown words is nearly all the time of the OCR correction. The results are now kept in `ocr_words.json` beside the

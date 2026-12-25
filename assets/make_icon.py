@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draws assets/booktrans_icon.png (the GUI's window / Dock icon): an open old book on a dark tile, grey type on the
 left page, warm type on the right one, a turning arrow above - a scanned book becoming its translation.
+booktrans_icon_busy.png is the same with a stopwatch, shown while something is running.
 Run again after changing it: python3 assets/make_icon.py"""
 import shutil
 import subprocess
@@ -78,6 +79,27 @@ def main():
     img.resize((512, 512), Image.LANCZOS).save(OUT)
     print('wrote', OUT)
     make_icns(img, m)
+    busy = OUT.with_name('booktrans_icon_busy.png')
+    stopwatch(img.copy()).resize((512, 512), Image.LANCZOS).save(busy)
+    print('wrote', busy)
+
+
+def stopwatch(img):
+    """A stopwatch over the lower right corner, large and plain: in the Dock the icon is often under 60 px."""
+    d = ImageDraw.Draw(img)
+    cx, cy, r = 735, 735, 205
+    dark, gold, face = (18, 24, 38), (255, 196, 92), (255, 255, 255)
+    disc = lambda q, col: d.ellipse([cx - q, cy - q, cx + q, cy + q], fill=col)
+    d.rounded_rectangle([cx - 78, cy - r - 100, cx + 78, cy - r - 8], radius=30, fill=dark)     # the button, with a dark rim
+    disc(r + 24, dark)
+    d.rounded_rectangle([cx - 56, cy - r - 80, cx + 56, cy - r - 30], radius=16, fill=gold)
+    d.rectangle([cx - 24, cy - r - 40, cx + 24, cy - r + 10], fill=gold)
+    disc(r, gold)
+    disc(r - 42, face)
+    d.pieslice([cx - 128, cy - 128, cx + 128, cy + 128], start=-90, end=30, fill=(196, 64, 52))    # the time gone by
+    d.line([(cx, cy), (cx, cy - 128)], fill=dark, width=26)
+    disc(24, dark)
+    return img
 
 
 def make_icns(img, m):
