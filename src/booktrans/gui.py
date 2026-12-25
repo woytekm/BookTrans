@@ -36,6 +36,7 @@ from gui_dialogs import AboutDialog, ClearDataDialog, CommandDialog, EnvWindow, 
 from gui_run import RunWindow, TranslateWindow                          # noqa: E402
 from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, apply_dark_theme, Legend, copy_to_clipboard,   # noqa: E402
                          human_bytes, reveal_in_file_manager, run_async)
+import carry                                           # noqa: E402
 import ocr_decisions                                   # noqa: E402
 import unit_edits                                      # noqa: E402
 import version                                         # noqa: E402
@@ -138,6 +139,7 @@ class MainWindow(tk.Tk):
         p.add_command(label='Change input folder…', command=self.change_input)
         p.add_command(label='Run pipeline…', accelerator='%s+Shift+R' % MOD_LABEL, command=self.run_pipeline)
         p.add_command(label='Re-run OCR correction…', accelerator='%s+Shift+O' % MOD_LABEL, command=self.rerun_ocrfix)
+        p.add_command(label='Corrections set aside…', command=self.show_set_aside)
         p.add_command(label='Run translation…', accelerator='%s+Shift+T' % MOD_LABEL, command=self.run_translation)
         p.add_command(label='Render pages…', accelerator='%s+Shift+P' % MOD_LABEL, command=self.open_render)
         p.add_command(label='Glossary…', accelerator='%s+Shift+G' % MOD_LABEL, command=self.open_glossary)
@@ -399,10 +401,23 @@ class MainWindow(tk.Tk):
             result = unit_edits.apply_edits(doc, edits)
             edits = unit_edits.rekey(edits, result)                              # likewise (written with the next edit)
             decisions, moved, stale_dec = ocr_decisions.remap(decisions, doc)    # unit numbers may have changed
+            texts = carry.load_texts(proj.ocr_texts_file)
+            c = carry.carry_edits(doc, edits, texts)                             # the scans were read again: see carry.py
+            found = carry.carry_decisions(decisions, doc, texts, stale_dec)
+            if c['carried']:
+                carry.keep_copy(proj.edits_file)
+                unit_edits.save_edits(proj.edits_file, edits)
             if moved or stale_dec:
+                if stale_dec:
+                    carry.keep_copy(proj.decisions_file)
                 ocr_decisions.save_decisions(proj.decisions_file, decisions)
+            kept = carry.keep_texts(texts, doc, edits, decisions)
+            if kept != texts:
+                carry.save_texts(proj.ocr_texts_file, kept)
+            stale = [k for k in edits['units'] if k.endswith('~stale')]
+            self._carried = (len(c['carried']), len(found))
             ix = DocIndex(doc, proj.load_review(), proj.book_dir(), decisions=decisions)
-            return which, ix, ix.page_rows(), edits, result['stale'], decisions
+            return which, ix, ix.page_rows(), edits, stale, decisions
 
         def done(res, err):
             if proj is not self.project:         # another project was opened while this one loaded
@@ -437,13 +452,57 @@ class MainWindow(tk.Tk):
                 w.load()
             self._menu_state()
             if self.stale_edits:
-                self.status('%d pages loaded. %d saved edit%s (%s) not applied: the OCR text changed under %s.' % (
-                    len(self.rows), len(self.stale_edits), '' if len(self.stale_edits) == 1 else 's',
-                    ', '.join(self.stale_edits[:5]), 'it' if len(self.stale_edits) == 1 else 'them'), 'warn')
+                n = len(self.stale_edits)
+                self.status('%d pages loaded.%s The edits of %d paragraph%s not (fully) applied, the OCR text changed: '
+                            'Project › Corrections set aside.' % (len(self.rows), self._carried_text(), n,
+                                                                  ' are' if n == 1 else 's are'), 'warn')
             else:
-                self.status('%d pages loaded.' % len(self.rows))
+                self.status('%d pages loaded.%s' % (len(self.rows), self._carried_text()))
 
         run_async(self, work, done)
+
+    def _carried_text(self):
+        e, d = self._carried
+        return ' Carried over to the new OCR text: the edits of %d paragraph%s, %d word decision%s.' % (
+            e, '' if e == 1 else 's', d, '' if d == 1 else 's') if e or d else ''
+
+    def show_set_aside(self):
+        """The corrections that are not applied because the OCR text changed; a double click selects the page."""
+        if self.project is None or self.index is None:
+            return None
+        rows = carry.set_aside(self.index.doc, self.edits, self.decisions, carry.load_texts(self.project.ocr_texts_file))
+        w = tk.Toplevel(self)
+        w.title('Corrections set aside: %s' % self.project.name)
+        w.geometry('980x460')
+        f = ttk.Frame(w, padding=10)
+        f.pack(fill='both', expand=True)
+        ttk.Label(f, text='These corrections found no certain place after the scans were read again. Often the new text is '
+                          'right already; where it is not, correct the word on its page. Double click: go to the page.'
+                  if rows else 'Nothing is set aside: every correction is applied.', wraplength=940, justify='left').pack(anchor='w')
+        box = ttk.Frame(f)
+        box.pack(fill='both', expand=True, pady=(8, 0))
+        cols = (('page', 'Page', 60), ('before', 'OCR read', 200), ('after', 'You wrote', 240), ('near', 'In the old text', 420))
+        t = ttk.Treeview(box, columns=[c[0] for c in cols], show='headings')
+        for name, label, width in cols:
+            t.heading(name, text=label)
+            t.column(name, width=width, stretch=name == 'near')
+        ys = ttk.Scrollbar(box, orient='vertical', command=t.yview)
+        t.configure(yscrollcommand=ys.set)
+        ys.pack(side='right', fill='y')
+        t.pack(side='left', fill='both', expand=True)
+        for r in rows:
+            pages = self.index.unit_pages(r['unit']) if r['unit'] else []
+            t.insert('', 'end', values=(pages[0] if pages else '?', r['before'] or '(missing)', r['after'] or '(taken out)', r['near']))
+
+        def go(_event=None):
+            page = str(t.set(t.focus(), 'page')) if t.focus() else ''
+            if self.tree.exists(page):
+                self.tree.selection_set(page)
+                self.tree.see(page)
+        t.bind('<Double-1>', go)
+        w.bind('<Escape>', lambda e: w.destroy())
+        w.tree, w.go = t, go
+        return w
 
     def commit_edits(self, changes, forward=None):
         """Store human texts (``{unit id: text}``) in ``review/unit_edits.json``, apply them to the loaded document and

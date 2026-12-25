@@ -4,8 +4,11 @@ A spec is a comma-separated list of scan names or numbers: ``0010``, ``10``, ``0
 ``0010.tif``, ``scan_0012-scan_0014``.  A name matches the scan's file stem; a number matches the number at the end of the stem
 (``scan_0010`` is 10).  ``spread_state`` says how far a scan got in a book folder.
 """
+import json
 import re
 from pathlib import Path
+
+import version
 
 
 class SpreadError(ValueError):
@@ -81,6 +84,27 @@ def compact(stems, all_stems):
         parts.append(chosen[i] if i == j else '%s-%s' % (chosen[i], chosen[j]))
         i = j + 1
     return ', '.join(parts)
+
+
+def stamp_reading(stage_dir):
+    """Note in a spread's finished stages which reading (``version.READING``) made them."""
+    (Path(stage_dir) / 'reading.json').write_text(json.dumps({'reading': version.READING, 'version': version.__version__}) + '\n',
+                                                  encoding='utf-8')
+
+
+def outdated(book_dir, stems):
+    """The finished spreads read by an older version than the present reading (no note: from before 0.72)."""
+    out = []
+    for stem in stems:
+        if spread_state(book_dir, stem) != 'done':
+            continue
+        try:
+            made = int(json.loads((Path(book_dir) / 'stages' / stem / 'reading.json').read_text(encoding='utf-8'))['reading'])
+        except (OSError, ValueError, KeyError, TypeError):
+            made = 0
+        if made < version.READING:
+            out.append(stem)
+    return out
 
 
 def spread_state(book_dir, stem):

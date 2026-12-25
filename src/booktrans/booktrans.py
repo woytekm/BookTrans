@@ -165,6 +165,7 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
                  '--lang', lang, '--ocr-scale', ocr_scale])
             step(3, 'classification and illustration association')
             run([HERE / 'stage3.py', s2 / 'page_structure_stage2.json', '--stage1-json', s1 / 'page_structure.json', '-o', s3])
+            spreads.stamp_reading(st)
         s3_files.append(s3 / 'page_structure_stage3.json')
     log.info('wrap', '=== stage 4: cross-page and cross-spread links, translation units ===')
     run([HERE / 'stage4.py'] + s3_files + ['-o', s4])

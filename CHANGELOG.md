@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.72 — corrections survive a new reading of the scans
+
+- **Corrections are carried over** (`carry.py`). An edit or a word decision was tied to the exact OCR text of its paragraph; when the
+  scans were read again and the paragraph gained a word or a line, or was joined to the next one, the correction was set aside.
+  Now it follows its word: old and new text are compared word by word, and a correction is placed only where the words around it are
+  the same. A line added by hand that the OCR now finds itself is not added twice. Before anything moves, a dated copy of
+  `unit_edits.json` and `ocr_decisions.json` is kept beside them.
+- **Project › Corrections set aside…** lists those that found no certain place, with the page; a double click goes to it.
+- To find the old places the GUI keeps the OCR texts in `review/ocr_texts.json`, written whenever a project is loaded. **Open a
+  project once with this version before running the pipeline again.** Edits set aside before 0.72 have no old text:
+  they are listed against what the passage reads now.
+- **The run window says when finished scans were read by an older version** and offers to redo them. *Keep finished spreads* keeps
+  their old text, so an improvement of the OCR did not reach a book already processed, without a word about it.
+  (`stages/<scan>/reading.json`, `version.READING`.)
+- Without OCR correction (`document.json` only), editing a paragraph twice tied the edit to the edited text, so it was lost
+  on the next load. Fixed (`unit_edits.raw_text`).
+
 ## 0.71 — render fixes: captions, headings, broken sentences, note numbers
 
 Found in the first complete render of *Deutsche Kulturdenkmäler in Oberschlesien* (214 pages).

@@ -58,6 +58,10 @@ def test_redo_runs_the_chosen_spreads_again_and_keeps_the_others(tmp_path, monke
         tiffs.append(t)
     out, _ = B.process_book(tiffs, tmp_path / 'o', 'book')
     assert calls.count('stage1.py') == 3
+    assert B.spreads.outdated(out, ['0009', '0010', '0011']) == []       # noted: read by the present version
+    (out / 'stages' / '0009' / 'reading.json').unlink()                 # as from before 0.72
+    (out / 'stages' / '0010' / 'reading.json').write_text('{"reading": 1}')
+    assert B.spreads.outdated(out, ['0009', '0010', '0011', '0012']) == ['0009', '0010']
     stale = out / 'stages' / '0010' / 's1' / 'stale.txt'
     stale.write_text('old result', encoding='utf-8')
     keep = out / 'stages' / '0009' / 's1' / 'keep.txt'
@@ -66,6 +70,7 @@ def test_redo_runs_the_chosen_spreads_again_and_keeps_the_others(tmp_path, monke
     B.process_book(tiffs, tmp_path / 'o', 'book', redo=['0010'])      # without resume=True: --redo implies it
     assert calls == ['stage1.py', 'stage2.py', 'stage3.py', 'stage4.py']
     assert not stale.exists() and keep.exists()
+    assert B.spreads.outdated(out, ['0009', '0010']) == ['0009']         # a kept spread stays marked as old
 
 
 def test_redo_with_an_unknown_scan_stops_before_anything_is_deleted(tmp_path, monkeypatch):

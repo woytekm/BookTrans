@@ -91,6 +91,7 @@ again raises it; closing the project closes them.
         document.json  document.corrected.json  ocr_corrections.json  ocr_review.json  pages/  figures/  stages/ ...
     review/                           human decisions                                          (written by the GUI, stage C onwards)
         unit_edits.json               edited unit texts (section 6)
+        ocr_texts.json                the OCR texts the corrections were made against (section 6, carry.py)
         page_status.json              per page: todo / reviewed                                (stage C)
         backup/                       copies of ocr_review.json before a destructive re-run    (stage E)
     translation/                      translate.py -o <project>/translation/translations.json (Run translation; outside pipeline/)
@@ -182,6 +183,14 @@ All three are shown read-only in the main window (stage A); the second is what s
   the text no longer has it: the mark is then `human`. Only *Write* does this, not typing in the JSON, nor
   *Replace with* in the right-click menu (a decision for the next run).
 * **Renumbered units** (`rekey`): on loading, edits get the present numbers of their units; a stale edit is kept under `<number>~stale`.
+* **Carried over** (since 0.72, `carry.py`): when the scans were read again, a stale edit or decision is placed on the new text word
+  by word. The GUI keeps the texts the corrections were made against in `review/ocr_texts.json` (fingerprint of the OCR text ->
+  `raw`, and `was` = the pipeline's text when it differs), rewritten at every load. Units that share enough word triples with the
+  old text are candidates; a change is placed only when at least three words around it are the same in both texts and the word still
+  reads as the human saw it. It counts as done when the new text already reads as the human wrote. `ocrfix.py run` does the
+  same for `document.corrected.json`; only the GUI writes the result to `review/` (with a dated copy `….before-<time>`). An
+  edit placed in part stays `~stale` with `left` = the changes without a place, and is not tried again. *Project › Corrections set
+  aside…* lists everything that is not applied.
 
 ## 7. From a character offset in a unit to a place on a page
 
@@ -252,9 +261,10 @@ kept - after a detection fix, or a setting such as the edge margin that only mat
 names or numbers with ranges (`0010, 0012-0014`, `10,12-14`, `scan_0012-scan_0014`; `spreads.select`); *Choose…* opens a
 checklist of the input folder's scans with their state, done / incomplete / new (`gui_run.SpreadChooser`,
 `spreads.spread_state`). The scan of the page selected in the main window is suggested in the field (the choice stays
-*Keep finished spreads*). The warning line names the spreads and what a redo can invalidate: where a block's German text
-comes out different, its OCR corrections and Block-tab text edits (keyed by that text) no longer apply and it is
-translated again; `review/` itself is not touched. A name that matches no scan is reported before the run starts.
+*Keep finished spreads*). The warning line names the spreads and what a redo can invalidate: where a paragraph's
+German text comes out different it is translated again, its corrections are carried over (section 6), and Block-tab text edits
+(keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
+`stages/<scan>/reading.json`, or one below `version.READING`) the window says so, and *Redo them* fills the field. A name that matches no scan is reported before the run starts.
 
 **Clear project data** (`gui_dialogs.ClearDataDialog`, Project menu; `Project.data_parts` / `Project.clear_data`): removes the
 results of processing for a fresh start; `project.json` (all settings) is always kept. Ticked by default: the pipeline output
