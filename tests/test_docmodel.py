@@ -104,3 +104,49 @@ def test_word_boxes_pass_through_and_lines_without_them_still_work(tmp_path):
     lines = m['blocks'][0]['lines']
     assert lines[0]['words'] == words
     assert all('words' not in ln for ln in lines[1:])
+
+
+def test_page_images_are_stored_once(tmp_path, monkeypatch):
+    import docmodel as D
+    src, dst = tmp_path / 'a.png', tmp_path / 'b.png'
+    src.write_bytes(b'one')
+    D.share_file(src, dst)
+    assert src.samefile(dst)
+    D.share_file(src, dst)                                      # again, as in every run
+    assert dst.read_bytes() == b'one'
+    src.unlink()                                                # the scan is read again: its stages are deleted
+    assert dst.read_bytes() == b'one'
+    keep = tmp_path / 'c.png'
+    D.share_file(dst, keep)
+    src.write_bytes(b'two')
+    D.share_file(src, dst)
+    assert dst.read_bytes() == b'two' and keep.read_bytes() == b'one'       # replaced, not written into
+
+    def no(*a, **k):
+        raise OSError('not on this disk')
+    monkeypatch.setattr(D.os, 'link', no)
+    D.share_file(src, dst)
+    assert dst.read_bytes() == b'two' and not src.samefile(dst)
+
+
+def test_unused_page_images_are_removed(tmp_path):
+    import docmodel as D
+    (tmp_path / 'pages').mkdir()
+    names = ['0005_page_01_P.png', '0005_page_01_P_full.png', '0005_page_01_L.png', '0005_page_02_R_full.png', 'mine.png', 'page_01.txt']
+    for n in names:
+        (tmp_path / 'pages' / n).write_bytes(b'')
+    doc = {'pages': [{'image': 'pages/' + names[0], 'image_full': 'pages/' + names[1]}]}
+    assert D.remove_old_page_images(doc, tmp_path) == names[2:4]
+    assert sorted(f.name for f in (tmp_path / 'pages').iterdir()) == sorted(names[:2] + names[4:])
+
+
+def test_debug_images_only_on_request(tmp_path, monkeypatch):
+    import booktrans as B
+    (tmp_path / 'st' / 's2').mkdir(parents=True)
+    (tmp_path / 'st' / 's2' / 'debug_stage2.png').write_bytes(b'x')
+    monkeypatch.delenv('BOOKTRANS_DEBUG_IMAGES', raising=False)
+    B.collect_debug_images(tmp_path, [(tmp_path / 'st', '0001_')])
+    assert not (tmp_path / 'debug').exists()
+    monkeypatch.setenv('BOOKTRANS_DEBUG_IMAGES', '1')
+    B.collect_debug_images(tmp_path, [(tmp_path / 'st', '0001_')])
+    assert [f.name for f in (tmp_path / 'debug').iterdir()] == ['0001_s2_debug_stage2.png']

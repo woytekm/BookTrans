@@ -98,8 +98,11 @@ Useful options: `--layout spread|page|crop`, `--scale auto|N`, `--ocr-scale`, `-
 
 Output folder `<out>/<tiff stem>/`: `document.json` (the page-recreation model), `pages/` (deskewed
 pages, the coordinate system of everything), `figures/` (every illustration and page mark cropped,
-from the full-resolution scan when there is one), `debug/` (overlays), `stages/s1..s4` (raw stage
+from the full-resolution scan when there is one), `debug/` (overlays, only with `--debug-images`), `stages/s1..s4` (raw stage
 JSON), and `render/` when translations were given (`page_NN_X.png`, `compare.png`, `report.json`).
+
+The page images in `pages/` are hard links to those of `stages/<scan>/s1` (`docmodel.share_file`): replace such a file, never
+write into it.
 
 ## 4. Repository map
 

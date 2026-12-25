@@ -38,6 +38,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import docmodel                        # noqa: E402
 from docmodel import build_document   # noqa: E402
 import log                             # noqa: E402
 import scan_settings                   # noqa: E402
@@ -135,10 +136,19 @@ def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spr
     doc = build_document(json.loads((s4 / 'units.json').read_text(encoding='utf-8')), s1, out, tiff)
     write_document(doc, face, out)
     log.info('wrap', 'wrote %s' % (out / 'document.json'))
-    dbg = out / 'debug'; dbg.mkdir(exist_ok=True)
-    for src in list(s1.glob('debug*.png')) + list(s2.glob('*debug*.png')) + list(s3.glob('debug*.png')):
-        shutil.copy(src, dbg / ('%s_%s' % (src.parent.name, src.name)))
+    docmodel.remove_old_page_images(doc, out)
+    collect_debug_images(out, [(st, '')])
     return out, doc
+
+
+def collect_debug_images(out, stages):
+    """The stages' overlays in one folder ``debug/`` (with ``--debug-images`` only).  ``stages``: (folder, name prefix)."""
+    if not log.debug_images():
+        return
+    (out / 'debug').mkdir(exist_ok=True)
+    for st, prefix in stages:
+        for src in [f for s in ('s1', 's2', 's3') for f in sorted((st / s).glob('debug*.png'))]:
+            docmodel.share_file(src, out / 'debug' / ('%s%s_%s' % (prefix, src.parent.name, src.name)))
 
 
 def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto', layout='spread', resume=False,
@@ -203,11 +213,8 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
     doc = build_document(units_doc, None, out, name, book=True)
     write_document(doc, face, out)
     log.info('wrap', 'wrote %s (%d pages, %d units)' % (out / 'document.json', len(doc['pages']), len(doc['units'])))
-    dbg = out / 'debug'; dbg.mkdir(exist_ok=True)
-    for _, t in book:
-        st = out / 'stages' / t.stem
-        for src in list((st / 's1').glob('debug*.png')) + list((st / 's2').glob('*debug*.png')) + list((st / 's3').glob('debug*.png')):
-            shutil.copy(src, dbg / ('%s_%s_%s' % (t.stem, src.parent.name, src.name)))
+    docmodel.remove_old_page_images(doc, out)
+    collect_debug_images(out, [(out / 'stages' / t.stem, t.stem + '_') for _, t in book])
     return out, doc
 
 
@@ -266,6 +273,7 @@ def main():
     ap.add_argument('--tracking', default='auto', help="letter-spacing for --translations: 'auto' fits it to the original line widths; a number in em fixes it; 0 = none")
     ap.add_argument('--size-scale', type=float, default=1.0, help='multiply the chosen font size')
     ap.add_argument('--word-space', type=float, default=1.0, help='multiply the natural word space')
+    ap.add_argument('--debug-images', action='store_true', help='also write pictures of what each stage found (debug/; about 25 MB per scan)')
     ap.add_argument('-v', '--verbose', action='store_true', help='also print every region and every OCR line with its confidence')
     a = ap.parse_args()
     if a.edge_margin != 'auto':
@@ -277,6 +285,8 @@ def main():
     os.environ.setdefault('BOOKTRANS_T0', str(__import__('time').time()))
     if a.verbose:
         os.environ['BOOKTRANS_VERBOSE'] = '1'
+    if a.debug_images:
+        os.environ['BOOKTRANS_DEBUG_IMAGES'] = '1'
     tiffs, folder = expand_inputs(a.inputs)
     try:
         redo = spreads.select(a.redo, tiffs) if a.redo.strip() else []

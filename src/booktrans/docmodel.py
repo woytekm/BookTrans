@@ -17,6 +17,8 @@ depends on translation or rendering; the renderer will place translated unit
 text into the block boxes and paste the figure files back.
 """
 import json
+import os
+import re
 import shutil
 from pathlib import Path
 
@@ -250,8 +252,36 @@ def _ignore_margins(s1_dir, page_no):
     return next((p.get('ignore_margins') for p in pages if p.get('page') == page_no), None)
 
 
+def share_file(src, dst):
+    """``dst`` becomes the same file as ``src`` (a hard link: one copy on the disk under two names, and deleting one name
+    keeps the other), or a copy where the disk cannot do that.  An old ``dst`` is removed first, never written into: it
+    may be another name of a stage's file.  Page images are never changed after stage 1, only replaced."""
+    dst = Path(dst)
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
+    try:
+        os.link(str(Path(src).resolve()), str(dst))
+    except (OSError, NotImplementedError, AttributeError):
+        shutil.copy(src, dst)
+
+
+PAGE_FILE = re.compile(r'(?:.*_)?page_\d\d_[LRPC](?:_full)?\.png')
+
+
+def remove_old_page_images(doc, out_dir):
+    """Delete images in ``pages/`` that no page of ``doc`` uses (a scan that became a single page or was left out).  Only
+    names this module gives.  -> their names."""
+    if not (Path(out_dir) / 'pages').is_dir():
+        return []
+    used = {Path(p[k]).name for p in doc['pages'] for k in ('image', 'image_full') if p.get(k)}
+    old = [f for f in sorted((Path(out_dir) / 'pages').iterdir()) if PAGE_FILE.fullmatch(f.name) and f.name not in used]
+    for f in old:
+        f.unlink()
+    return [f.name for f in old]
+
+
 def build_document(units_doc, stage1_dir, out_dir, source_file, book=False):
-    """Assemble ``document.json`` content; copies page images, writes figures.
+    """Assemble ``document.json`` content; puts the page images in ``pages/`` (``share_file``), writes figures.
 
     ``book=True``: the pages come from several spreads (Stage 4 run over all of them). Every page
     then carries ``stage1_dir`` and ``source_tiff`` (set by the wrapper); pages are numbered
@@ -270,11 +300,11 @@ def build_document(units_doc, stage1_dir, out_dir, source_file, book=False):
             page = dict(page, page=n)
         name = pre + page['page_image']
         arr = np.asarray(Image.open(s1 / page['page_image']).convert('RGB'))
-        Image.fromarray(arr).save(out_dir / 'pages' / name)
+        share_file(s1 / page['page_image'], out_dir / 'pages' / name)
         full_arr = full_rel = None
         if page.get('page_image_full') and (s1 / page['page_image_full']).exists():
             full_rel = 'pages/' + pre + page['page_image_full']
-            shutil.copy(s1 / page['page_image_full'], out_dir / full_rel)
+            share_file(s1 / page['page_image_full'], out_dir / full_rel)
             full_arr = np.asarray(Image.open(out_dir / full_rel).convert('RGB'))
         pg = build_page(page, 'pages/' + name, arr, out_dir / 'figures', unit_of, full_arr, full_rel, keep_prefix=book,
                         margins=_ignore_margins(s1, orig_no))

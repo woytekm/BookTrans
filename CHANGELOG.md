@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.82 — half the disk space for a book
+
+- Each page image was stored twice, in `stages/` and in `pages/`. Both names now stand for one file (a hard link); on a disk that
+  cannot do this, it is copied as before. A book of 107 scans needs about 7 GB less. The next *Run pipeline* does it for an existing book too.
+- The pictures of what each stage found (`debug/`, about 25 MB per scan) are written only with `booktrans.py --debug-images`. The
+  program never reads them; those of earlier runs can be deleted.
+- Images in `pages/` that no page of the book uses any more are removed.
+
 ## 0.81 — the last words of a justified line are not a drawing
 
 - A word cut off from its line by a wide word space (*gehören,¹³  sowie*) was too short to count as text. Together with a footnote
