@@ -1219,9 +1219,12 @@ def test_the_icon_has_a_stopwatch_while_something_runs(app, monkeypatch):
     two[0] = False
     pump(app, lambda: shown == [1, 0])
     go = threading.Event()
-    run_async(app, go.wait, lambda r, e: None)                      # short work does not change it
-    run_async(app, go.wait, lambda r, e: None, busy=True)
-    assert shown == [1, 0, 1]
+    done = []
+    run_async(app, lambda: None, lambda r, e: done.append(1))
+    pump(app, lambda: done)
+    run_async(app, go.wait, lambda r, e: None)                      # as opening the render window does
+    assert shown == [1, 0]                                          # short work does not change the icon
+    pump(app, lambda: shown == [1, 0, 1])
     go.set()
     pump(app, lambda: shown == [1, 0, 1, 0])
 

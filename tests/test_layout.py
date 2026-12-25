@@ -89,6 +89,37 @@ def test_text_of_and_line_words_round_trip():
         assert abs(sum(w for _, w in words) + ln['gap'] * (len(words) - 1) - (ln['width'] - (f.getlength('-') if ln['hyphen'] else 0))) < 1.0
 
 
+@pytest.mark.parametrize('justify', [True, False])
+@pytest.mark.parametrize('narrow', [0, 1, 3, 6])
+def test_sharing_equal_line_widths_does_not_change_the_breaks(narrow, justify):
+    """``same_from`` only saves work: lines beside a figure (narrow), then lines of one width."""
+    f = _fonts().get('regular', 8 * 16)
+    ws = [8 * (230 + 7 * k) for k in range(narrow)] + [8 * 400]
+    wf = lambda ln: ws[min(ln, len(ws) - 1)]
+    args = dict(widths=wf, uniform=False)
+    every, relaxed = typeset(PL * 3, f, None, 8 * 12.0, justify, **args)
+    shared, relaxed2 = typeset(PL * 3, f, None, 8 * 12.0, justify, same_from=len(ws) - 1, **args)
+    assert shared == every and relaxed == relaxed2 and len(every) > narrow + 2
+
+
+def test_a_second_layout_with_the_same_fonts_is_the_same(tmp_path):
+    """Broken paragraphs are kept with the fonts from one layout to the next; a changed setting is not served from them."""
+    blocks = [[_para('p1', 'u1', 20, 40, 560, 100), ], [_para('p2', 'u2', 20, 40, 560, 100)]]
+    doc = _doc(tmp_path, blocks)
+    trans = {'units': {'u1': {'pl': _pl(1300)}, 'u2': {'pl': '<h2>Tytuł</h2> ' + _pl(900)}}}
+    dump = lambda fonts, st=None: json.dumps(L.make_plan(doc, trans, fonts, st), sort_keys=True, default=float)
+    kept = _fonts()
+    first = dump(kept)
+    assert dump(kept) == first and kept.typeset_cache
+    wide = dump(_fonts(), {'word_space': 1.3})
+    assert wide != first and dump(kept, {'word_space': 1.3}) == wide and dump(kept) == first
+    big, scales = _fonts(), [2.4, 1.9, 1.3, 1.1]
+    big.set_heading_scale(scales); kept.set_heading_scale(scales)
+    assert dump(kept) == dump(big) != first
+    trans['units']['u1']['pl'] = _pl(1000)
+    assert dump(kept) == dump(big) and dump(kept) != first
+
+
 # ---------------------------------------------------------------- slots
 def test_body_never_runs_over_a_figure_in_the_column(tmp_path):
     p1 = _para('p1', 'u1', 6, 40, 560, 100)

@@ -889,8 +889,7 @@ class CorrectionWindow(tk.Toplevel):
                 self._asking = False
                 self.claude_btn.configure(state='normal', text='Claude Help!')
                 self._claude_answer(parts, sent, words, answer, error)
-        run_async(self.app, lambda: claude_page.ask(ix, n, parts, lang, model, timeout, words=words), done,
-                  busy=True)
+        run_async(self.app, lambda: claude_page.ask(ix, n, parts, lang, model, timeout, words=words), done)
 
     def _claude_answer(self, parts, sent, words, answer, error):
         now = self._editor_texts()

@@ -117,7 +117,7 @@ write into it.
 | `src/booktrans/contents.py` | tables of contents: finds the column of page numbers, builds entries, reads their lines |
 | `src/booktrans/typeface.py`, `tessdata/` | Fraktur or Antiqua (`--lang auto`), Tesseract data for Fraktur (`fetch`; the folder is git-ignored), cleaned Fraktur text |
 | `src/booktrans/marks.py` | page numbers, printer's marks, rules (kept as image crops) |
-| `src/booktrans/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model) |
+| `src/booktrans/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model). `Fonts.typeset_cache` keeps broken paragraphs from one layout to the next: whatever changes the line breaks must be in the key (`layout._Flow._typeset`) |
 | `src/booktrans/layout.py` | the layout plan of the book: line slots, page-synchronised body flow, per-page fit, fixed frames (`RENDERING.md`) |
 | `src/booktrans/render.py` | drawing a page from the plan (canvas, figures, kept text, lines), `render()`, the CLI |
 | `src/booktrans/fontcheck.py` | which font matches the scan: specimens and a score per candidate (`RENDERING.md`) |

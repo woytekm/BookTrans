@@ -28,7 +28,7 @@ import re
 
 import numpy as np
 
-from typeset import typeset, line_words, note_digits, text_of, upper_keep_tags
+from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags
 
 SCHEMA = 'booktrans.layout/1'
 M = 8                            # text is measured at M x the working size (sub-pixel precision)
@@ -102,7 +102,7 @@ def calibrated_size(block, fonts, style, upper, ratios, max_up=1.15):
         txt = ln['text'].strip()
         if not txt:
             continue
-        natural = f.getlength(txt) / 100.0                     # em widths
+        natural = text_width(f, txt) / 100.0                     # em widths
         width = ln['bbox'][2] - ln['bbox'][0]
         full = justified and i < len(lines) - 1
         num += width * (0.95 if full else 1.0)
@@ -125,7 +125,7 @@ def fit_track(blocks, font, scale, size, max_em=FIT_MAX_EM):
                 continue
             full = justified and i < len(lines) - 1
             target = (ln['bbox'][2] - ln['bbox'][0]) * (0.95 if full else 1.0)
-            gaps.append((target - font.getlength(t) / scale) / (n - 1))
+            gaps.append((target - text_width(font, t) / scale) / (n - 1))
     if not gaps:
         return 0.0
     return float(min(max(np.median(gaps), 0.0), max_em * size))
@@ -238,6 +238,9 @@ def columns_of(blocks, layout_cols):
 
 
 # ---------------------------------------------------------------- body text
+TYPESET_KEEP = 60000            # broken paragraphs kept from one layout to the next
+
+
 class _Flow:
     """The body text of the book: line slots per page and the page-by-page flow."""
 
@@ -349,7 +352,10 @@ class _Flow:
             self.cands = [c for c in PAGE_FIT if c[1] == 0.0]
         else:
             self.cands = PAGE_FIT
-        self._cache = {}
+        # kept with the fonts: the next layout of the same book (a change in the render window) finds most of it
+        self._cache = fonts.typeset_cache
+        if len(self._cache) > TYPESET_KEEP:
+            self._cache.clear()
 
     # -- sections: the text between two headings
     def _head_blocks(self, page, bl, cols, ci):
@@ -478,15 +484,17 @@ class _Flow:
         return FIT_UP if self.settings['tracking'] is None else 1.15
 
     def _typeset(self, text, size, track, widths, indent):
-        if widths and all(w == widths[0] for w in widths):
-            widths = widths[:1]                         # uniform slots: one cache entry wherever the text starts
-        key = (text, round(size, 3), round(track, 3), widths, round(indent, 2))
+        end = len(widths)                               # equal slots at the end count once (the last width goes on):
+        while end > 1 and widths[end - 2] == widths[end - 1]:      # one cache entry wherever the text starts
+            end -= 1
+        widths = widths[:end]
+        key = (text, round(size, 3), round(track, 3), widths, round(indent, 2), self.settings['word_space'])
         if key not in self._cache:
             font = self.fonts.get('regular', size * M)
             wf = lambda ln: (widths[ln] if ln < len(widths) else widths[-1]) * M
             self._cache[key] = typeset(text, font, None, indent * M, True, space_factor=self.settings['word_space'],
                                        track=track * M, widths=wf, fonts_for=lambda st: self.fonts.get(st, size * M),
-                                       uniform=len(widths) == 1)
+                                       uniform=len(widths) == 1, same_from=len(widths) - 1)
         return self._cache[key]
 
     def simulate(self, pi, cand, carry, pending, prev=None):
@@ -867,7 +875,7 @@ def caption_bases(doc, chains, tr, fonts, ratios, settings):
         for ln in b['lines']:
             n = len(ln['text'].strip())
             if n > 3:
-                gaps.append(((ln['bbox'][2] - ln['bbox'][0]) - font.getlength(ln['text'].strip()) / M) / (n - 1))
+                gaps.append(((ln['bbox'][2] - ln['bbox'][0]) - text_width(font, ln['text'].strip()) / M) / (n - 1))
         track_em = float(min(max(np.median(gaps) if gaps else 0.0, 0.0), 0.25 * size0)) / size0 if upper else \
             fit_track([b], font, M, size0) / size0
         cands.append((uid, b['typography'].get('glyph_height_px') or s_h, size0, track_em))
@@ -1086,7 +1094,7 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
             for ln in first['lines']:
                 n = len(ln['text'].strip())
                 if n > 3:
-                    gaps.append(((ln['bbox'][2] - ln['bbox'][0]) - font.getlength(ln['text'].strip()) / M) / (n - 1))
+                    gaps.append(((ln['bbox'][2] - ln['bbox'][0]) - text_width(font, ln['text'].strip()) / M) / (n - 1))
             track0 = float(min(max(np.median(gaps) if gaps else 0.0, 0.0), 0.25 * size))
         for tf in ((1.0, 0.5, 0.0) if track0 > 0 else (1.0,)):
             res = fit(size, track0 * tf, cps, wset)
