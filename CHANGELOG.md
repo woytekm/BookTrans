@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.83 — the render window lays out faster and shows that it works
+
+- The stopwatch on the app icon also appears while a window works by itself for more than about a second: opening the render window,
+  laying out the book after a change, drawing a page.
+- The layout of a long book is faster, above all after a change in the render window: a paragraph already broken into lines with the
+  same text, size and line widths is not worked out again. Nothing is skipped: the plan is the same, line by line.
+
 ## 0.82 — half the disk space for a book
 
 - Each page image was stored twice, in `stages/` and in `pages/`. Both names now stand for one file (a hard link); on a disk that

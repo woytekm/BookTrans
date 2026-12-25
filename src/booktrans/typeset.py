@@ -161,6 +161,7 @@ class Fonts:
         self._cache = {}
         self._ratios = {}
         self._lacks = {}
+        self.typeset_cache = {}                        # paragraphs already broken into lines (layout._Flow)
         self.heading_scale = dict(HEADING_SCALE)
 
     @property
@@ -190,6 +191,7 @@ class Fonts:
         if new != self.heading_scale:
             self.heading_scale = {k: float(v) for k, v in new.items()}
             self._cache.clear()
+            self.typeset_cache.clear()
 
     def lacks(self, chars, style='regular'):
         """The characters of ``chars`` the font of ``style`` has no glyph for (it draws them all as the same box)."""
@@ -217,6 +219,15 @@ class Fonts:
 _REF = 800.0                     # pieces are measured once per text at this size and scaled (fonts scale linearly)
 _PIECES = {}
 _REF_FONTS = {}
+
+
+def text_width(font, text):
+    """``font.getlength(text)``, measured once per font and text: every layout asks for the same lines again."""
+    known = font.__dict__.setdefault('bt_widths', {})
+    w = known.get(text)
+    if w is None:
+        w = known[text] = font.getlength(text)
+    return w
 
 
 def pieces_of(text, font, track=0.0):
@@ -424,7 +435,7 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
             for ri, (rt, t) in enumerate(runs):
                 st = _style_of(base_style, t)
                 tr = (track + (sp_track if 'sp' in t else 0.0)) * hs
-                ps.append({'t': rt, 'w': fonts_for(st).getlength(rt) + tr * len(rt), 'brk': 'join', 'track': tr})
+                ps.append({'t': rt, 'w': text_width(fonts_for(st), rt) + tr * len(rt), 'brk': 'join', 'track': tr})
                 ps[-1]['_t'] = t
             ps[-1]['brk'] = end
         if hs != 1.0:                         # the word space of a heading line is the heading's: carried in the word
@@ -446,9 +457,10 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
     return out
 
 
-def break_lines(pieces, widths, space, hyph_w, justify, rmin=RMIN, rmax=RMAX, uniform=False):
+def break_lines(pieces, widths, space, hyph_w, justify, rmin=RMIN, rmax=RMAX, uniform=False, same_from=None):
     """Optimum-fit line breaking. ``widths(line_no)`` gives each line's width; ``uniform``: every line after the
-    first has the same width (the memo then ignores the line number, which keeps long ragged texts fast).
+    first has the same width (the memo then ignores the line number, which keeps long ragged texts fast);
+    ``same_from``: the same from this line number on.
 
     Returns a list of (first_piece, last_piece) or None if impossible.
     """
@@ -456,27 +468,31 @@ def break_lines(pieces, widths, space, hyph_w, justify, rmin=RMIN, rmax=RMAX, un
     if n == 0:
         return []
     INF = float('inf')
-    pw = np.concatenate([[0.0], np.cumsum([p['w'] for p in pieces])])
-    gapflag = np.concatenate([[0], np.cumsum([1 if p['brk'] in ('space', 'glue') else 0 for p in pieces])])
+    # plain lists: reading single numbers out of numpy arrays made this loop several times slower
+    brks = [p['brk'] for p in pieces]
+    pw = [0.0] + np.cumsum([p['w'] for p in pieces]).tolist()
+    gapflag = [0] + np.cumsum([1 if b in ('space', 'glue') else 0 for b in brks]).tolist()
     # best[(a, line_no)] memo over start piece and line index (line index only matters through widths)
     memo = {}
+
+    top = 1 if uniform else (max(1, same_from) if same_from is not None else n + 1)
 
     def solve(a, ln):
         if a >= n:
             return 0.0, None
-        W = widths(ln)
-        k = (a, min(ln, 1) if uniform else ln)
+        k = (a, ln if ln < top else top)
         if k in memo:
             return memo[k]
+        W = widths(ln)
         best = (INF, None)
         for b in range(a, n):
-            brk = pieces[b]['brk']
+            brk = brks[b]
             forced = brk == 'newline'                 # a line break typed by a human: the line ends here
             last = b == n - 1 or forced
             if not last and brk not in ('space', 'hard', 'soft'):
                 continue
             w_pieces = pw[b + 1] - pw[a]
-            gaps = int(gapflag[b] - gapflag[a])      # gaps strictly inside the line
+            gaps = gapflag[b] - gapflag[a]      # gaps strictly inside the line
             hw = hyph_w if (not last and brk == 'soft') else 0.0
             if w_pieces + hw + gaps * space * rmin > W + 0.01:
                 break
@@ -535,29 +551,29 @@ def _merge_soft(pieces):
 
 
 def typeset(text, font, W, indent, justify, space_factor=1.0, track=0.0, widths=None, fonts_for=None, style='regular',
-            uniform=None, hyphenate=True):
+            uniform=None, hyphenate=True, same_from=None):
     """Lines for ``text``; each line is a dict with pieces, gap, hyphen flag and justification.
 
     ``widths``: optional callable ``line_no -> width`` (line slots of different widths, e.g. beside a
     figure); the first-line ``indent`` is subtracted from it.  Without it every line is ``W`` wide.
     ``fonts_for(style)`` (fonts at the measuring size) enables ``<i>``/``<b>``/``<sp>`` runs in ``text``; without it
-    tags are dropped.  ``hyphenate=False``: no word is split (captions, headings)."""
+    tags are dropped.  ``same_from``: every line from this number on has the same width.  ``hyphenate=False``: no word is split (captions, headings)."""
     if has_tags(text) and fonts_for is not None:
         pieces = styled_pieces(text, fonts_for, style, track, SP_EM * font.size)
     else:
         pieces = pieces_of(strip_tags(text), font, track)
     if not hyphenate:                                 # captions and headings: words are never split
         pieces = _merge_soft(pieces)
-    space = font.getlength(' ') * space_factor + track
-    hyph_w = font.getlength('-')
+    space = text_width(font, ' ') * space_factor + track
+    hyph_w = text_width(font, '-')
     base_widths = widths
     base = widths if widths is not None else (lambda ln: W)
     widths = lambda ln: base(ln) - (indent if ln == 0 else 0.0)
     uni = (base_widths is None) if uniform is None else uniform
-    lines = break_lines(pieces, widths, space, hyph_w, justify, uniform=uni)
+    lines = break_lines(pieces, widths, space, hyph_w, justify, uniform=uni, same_from=same_from)
     relaxed = False
     if lines is None:
-        lines = break_lines(pieces, widths, space, hyph_w, justify, rmin=0.5, rmax=4.0, uniform=uni)
+        lines = break_lines(pieces, widths, space, hyph_w, justify, rmin=0.5, rmax=4.0, uniform=uni, same_from=same_from)
         relaxed = True
     if lines is None:                       # last resort: greedy, ragged
         lines = []; a = 0
