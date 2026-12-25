@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.79 — the OCR correction remembers the words it has looked up
+
+- Looking up unknown words is nearly all the time of the OCR correction. The results are now kept in `ocr_words.json` beside the
+  document, so the next run looks up only words that are new: after a few scans were read again, or for *Re-run OCR correction*.
+- The result is the same as without: names, your decisions and everything that depends on the text around a word are worked out
+  afresh in every run. New dictionaries, glossary files, options or a new version of the program start a new list.
+- A stopped run keeps the words it has looked up so far.
+
 ## 0.78 — paging through the scans, no old pages in the render folder
 
 - *Scan settings* has **◀ Prev** and **Next ▶** (also PageUp / PageDown) and shows *scan 3 of 108*. Zoom and marking tool stay, and the
