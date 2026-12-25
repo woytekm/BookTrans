@@ -44,6 +44,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import glossary as G   # noqa: E402
 import log             # noqa: E402
+import wordstore       # noqa: E402
 
 ROOT = HERE.parent.parent
 DICT_DIR = ROOT / 'dictionaries'
@@ -516,8 +517,9 @@ class Checker:
 
 # ---------------------------------------------------------------- text
 class Fixer:
-    def __init__(self, lex, suggest=True, accepted=(), aggressive=False, book=None, first_names=None):
+    def __init__(self, lex, suggest=True, accepted=(), aggressive=False, book=None, first_names=None, store=None):
         self.lex = lex
+        self.store = store or wordstore.WordStore()
         self.book = book or BookWords()
         self.first_names = load_first_names() if first_names is None else {w.lower() for w in first_names}
         self.aggressive = aggressive
@@ -537,7 +539,7 @@ class Fixer:
                 parts.append((pos, part))
                 pos += len(part) + 1
             joined = ''.join(t for _, t in parts)
-            if len(parts) > 1 and self.lex.known(joined) and all(len(t) > 1 for _, t in parts):
+            if len(parts) > 1 and self.store.get('-' + joined, lambda: self.lex.known(joined)) and all(len(t) > 1 for _, t in parts):
                 continue    # a hyphenated spelling of a known word
             for k, (start, tok) in enumerate(parts):
                 end = start + len(tok)
@@ -616,7 +618,22 @@ class Fixer:
         return '' if attested >= ATTESTED * n else 'unsure'
 
     def _classify(self, tok, followed_by_dot):
-        """None (fine) | ('fix', cand, cands) | (reason, None, cands)."""
+        """``_look_up`` through the store.  What follows matters for single characters only, which cost nothing."""
+        if len(tok) == 1:
+            return self._look_up(tok, followed_by_dot)
+
+        def work():
+            r = self._look_up(tok, followed_by_dot)
+            return r and [r[0], [[c.text, c.cost, c.rule, c.count] for c in r[2]]]
+        r = self.store.get(tok, work)
+        if r is None:
+            return None
+        cands = [Cand(*c) for c in r[1]]
+        return r[0], cands[0] if r[0] == 'fix' else None, cands       # ``decide`` takes the first one or none
+
+    def _look_up(self, tok, followed_by_dot):
+        """None (fine) | ('fix', cand, cands) | (reason, None, cands).  Must depend on nothing but the word, the
+        dictionaries and the options in ``store_signature``."""
         lex, ck = self.lex, self.ck
         has_digit = any(c.isdigit() for c in tok)
         if tok.isdigit() or ROMAN.match(tok) or len(tok) == 1 and followed_by_dot:
@@ -719,6 +736,18 @@ def apply_human_edits(doc, path):
     return r
 
 
+def store_signature(glossary_files, **options):
+    """Identifies all that ``Fixer._look_up`` depends on besides the word."""
+    from importlib import metadata
+    for name in ('spylls', 'symspellpy'):
+        try:
+            options[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            options[name] = None
+    return wordstore.signature([Path(DICT_DIR) / n for n in SOURCES] + [VOCAB] + list(glossary_files)
+                               + [HERE / 'ocrfix.py', HERE / 'glossary.py'], **options)
+
+
 def cmd_run(a):
     log.info('ocrfix', 'loading dictionaries')
     gl = a.glossary or ([str(p) for p in sorted((ROOT / 'glossary').glob('*.csv'))])
@@ -739,10 +768,14 @@ def cmd_run(a):
             '; %d carried over to a new OCR text' % len(found) if found else '',
             '; %d set aside (their text changed)' % len(stale) if stale else ''))
     proposals = load_proposals(review_path)
-    fixer = Fixer(lex, suggest=not a.no_suggest, accepted=accepted, aggressive=a.aggressive,
+    store = wordstore.WordStore(out.with_name(wordstore.NAME), store_signature(
+        gl, suggest=not a.no_suggest, aggressive=a.aggressive, hunspell=not a.no_hunspell))
+    fixer = Fixer(lex, suggest=not a.no_suggest, accepted=accepted, aggressive=a.aggressive, store=store,
                   book=BookWords(u['text'] for u in doc['units']))
     log.info('ocrfix', '%d units' % len(doc['units']))
     cors, flags = run(doc, fixer, res)
+    store.save()
+    log.info('ocrfix', '%d different words: %d known from the last run, %d looked up' % (store.reused + store.new, store.reused, store.new))
     for f in flags:                      # proposals of ocrreview.py survive a new run
         if f['key'] in proposals:
             f['llm'] = proposals[f['key']]

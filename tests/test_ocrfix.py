@@ -228,3 +228,74 @@ def test_a_glossary_name_with_an_ending_is_known():
 
 def test_first_names_file_is_read():
     assert {'august', 'johann', 'wilhelm'} <= O.load_first_names() and '#' not in ''.join(O.load_first_names())
+
+
+TEXTS = ['Die Binfassung ist so enistellt, nichtmehr im Zustand.', 'Der Xqzwerty und die Binfassung bei Kirchen-Fenster.',
+         'O8 und Niederschlesten, der Pestzustand; a. b Fin 15a 3x4']
+
+
+def _book(tmp_path, texts=TEXTS):
+    p = tmp_path / 'document.json'
+    p.write_text(json.dumps({'pages': [], 'units': [{'unit_id': 'u%d' % i, 'text': t} for i, t in enumerate(texts)]}), encoding='utf-8')
+    return p
+
+
+def _run(monkeypatch, lex, *args):
+    """``ocrfix.py run`` with the small lexicon -> (the three results, the words looked up)."""
+    looked = []
+    real = O.Fixer._look_up
+    monkeypatch.setattr(O, 'Lexicon', lambda **k: lex)
+    monkeypatch.setattr(O.Fixer, '_look_up', lambda self, tok, dot: looked.append(tok) or real(self, tok, dot))
+    monkeypatch.setattr('sys.argv', ['ocrfix.py', 'run'] + [str(x) for x in args])
+    O.main()
+    monkeypatch.setattr(O.Fixer, '_look_up', real)
+    d = args[0].parent
+    return [(d / n).read_text(encoding='utf-8') for n in ('document.corrected.json', 'ocr_corrections.json', 'ocr_review.json')], \
+        [w for w in looked if len(w) > 1]
+
+
+def test_a_second_run_looks_up_only_new_words_and_gives_the_same(tmp_path, monkeypatch, lex):
+    doc = _book(tmp_path)
+    first, looked = _run(monkeypatch, lex, doc)
+    assert len(looked) == len(set(looked)) and 'Binfassung' in looked      # a word that comes twice is looked up once
+    second, looked = _run(monkeypatch, lex, doc)
+    assert second == first and looked == [] and 'enistellt' in first[1] and 'Xqzwerty' in first[2]
+    _book(tmp_path, ['Der Sockcl.'] + TEXTS)                               # a scan read again
+    third, looked = _run(monkeypatch, lex, doc)
+    assert looked == ['Sockcl']
+    (tmp_path / O.wordstore.NAME).unlink()
+    (tmp_path / 'ocr_review.json').unlink()
+    assert _run(monkeypatch, lex, doc)[0] == third                         # as without a store
+
+
+def test_names_and_decisions_are_worked_out_afresh(tmp_path, monkeypatch, lex):
+    doc = _book(tmp_path, ['Die Binfassung.'])
+    assert 'Einfassung' in _run(monkeypatch, lex, doc)[0][0]
+    doc = _book(tmp_path, ['Die Binfassung.', 'Joseph Binfassung.', 'Herr Binfassung.'])    # now the book says it is a name
+    (d, _, review), looked = _run(monkeypatch, lex, doc)
+    assert 'Einfassung' not in d and 'Binfassung' in review and 'Binfassung' not in looked
+
+
+def test_other_dictionaries_options_or_programs_start_a_new_store(tmp_path, monkeypatch, lex):
+    doc = _book(tmp_path)
+    _run(monkeypatch, lex, doc)
+    assert _run(monkeypatch, lex, doc, '--aggressive')[1]
+    g = tmp_path / 'g.csv'
+    g.write_text('de,pl\nBreslau,Wrocław\n', encoding='utf-8')
+    assert _run(monkeypatch, lex, doc, '--glossary', g)[1] and not _run(monkeypatch, lex, doc, '--glossary', g)[1]
+    g.write_text('de,pl\nOppeln,Opole\n', encoding='utf-8')
+    assert _run(monkeypatch, lex, doc, '--glossary', g)[1]
+    for broken in ('{', '[]', '{"signature": 1}'):
+        (tmp_path / O.wordstore.NAME).write_text(broken)
+        assert _run(monkeypatch, lex, doc, '--glossary', g)[1]
+
+
+def test_a_stopped_run_keeps_its_words(tmp_path, monkeypatch):
+    monkeypatch.setattr(O.wordstore, 'SAVE_EVERY', -1)
+    s = O.wordstore.WordStore(tmp_path / 'w.json', 'x')
+    s.get('a', lambda: None)
+    s.get('b', lambda: ['fix', []])
+    t = O.wordstore.WordStore(tmp_path / 'w.json', 'x')                    # never saved at the end
+    assert t.get('a', lambda: 1 / 0) is None and t.get('b', lambda: 1 / 0) == ['fix', []] and (t.reused, t.new) == (2, 0)
+    assert O.wordstore.WordStore(tmp_path / 'w.json', 'y').words == {}
+    O.wordstore.WordStore(tmp_path / 'no' / 'w.json', 'x').save()          # cannot be written: no error
