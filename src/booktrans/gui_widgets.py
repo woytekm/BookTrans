@@ -40,7 +40,7 @@ FIND_BG, FIND_CUR_BG = '#6b5a12', '#a35d10'                                # sea
 CHECK_COLORS = {'collision': '#ff4d4d', 'overflow': '#ff8c1a', 'drift': '#c792ea', 'blank': '#6cb6ff',
                 'loose': '#e6c229', 'tight': '#e6c229'}
 AREA_COLORS = {'text': '#ffb02e', 'picture': '#c792ea'}                    # scan settings: areas marked by hand
-STEP_NEXT, STEP_HOVER = '#6ea8fe', '#383b40'                               # main window: frame of the next step, mouse over a step
+STEP_BG, STEP_HOVER, STEP_NEXT = '#35383c', '#41454a', '#6ea8fe'           # main window: a step, mouse over it, frame of the next one
 BLOCK_OUTLINE, SELECT_OUTLINE, ADJUSTED_OUTLINE = '#5a6f8a', '#33d17a', '#2fa8d6'
 
 JSON_TOKEN = re.compile(r'(?P<key>"(?:[^"\\]|\\.)*"(?=\s*:))|(?P<str>"(?:[^"\\]|\\.)*")'
@@ -299,17 +299,16 @@ def apply_dark_theme(root):
     return st
 
 
-class StepButton(tk.Frame):
+class StepButton(tk.Canvas):
     """One step of the workflow row: its number and name, below them a mark and a short note.  The size never depends on the
     texts, so that a row of them (equal columns) looks even.  Works like a button: click, Tab with Return or space,
-    ``invoke``, ``state``."""
+    ``invoke``, ``state``.  A canvas, for the rounded corners."""
+    RADIUS = 5
     MARKS = {'done': '\u2713', 'todo': '\u25cf'}
 
     def __init__(self, master, number, text, command):
-        super().__init__(master, background=PANEL, highlightthickness=2, highlightbackground=BORDER, highlightcolor=FG,
-                         takefocus=1, height=50, width=150)
-        self.command, self._state, self._step = command, 'normal', ''
-        self.pack_propagate(False)
+        super().__init__(master, background=BG, highlightthickness=0, borderwidth=0, takefocus=1, height=54, width=150)
+        self.command, self._state, self._step, self._over = command, 'normal', '', False
         self.grid_propagate(False)
         small = tkfont.nametofont('TkDefaultFont').copy()
         small.configure(size=11 if MAC else 9)
@@ -317,16 +316,20 @@ class StepButton(tk.Frame):
         self.columnconfigure(1, weight=1)
         for r in (0, 1):
             self.rowconfigure(r, weight=1, uniform='line')
-        self.number = tk.Label(self, text=str(number), background=PANEL, foreground=MUTED, width=2, borderwidth=0)
-        self.title = tk.Label(self, text=text, background=PANEL, foreground=FG, anchor='w', borderwidth=0)
-        self.mark = tk.Label(self, background=PANEL, font=small, width=2, borderwidth=0)
-        self.note = tk.Label(self, background=PANEL, foreground=MUTED, font=small, anchor='w', borderwidth=0)
+        self.number = tk.Label(self, text=str(number), background=STEP_BG, foreground=MUTED, width=2, borderwidth=0)
+        self.title = tk.Label(self, text=text, background=STEP_BG, foreground=FG, anchor='w', borderwidth=0)
+        self.mark = tk.Label(self, background=STEP_BG, font=small, width=2, borderwidth=0)
+        self.note = tk.Label(self, background=STEP_BG, foreground=MUTED, font=small, anchor='w', borderwidth=0)
         for w, r, c in ((self.number, 0, 0), (self.title, 0, 1), (self.mark, 1, 0), (self.note, 1, 1)):
-            w.grid(row=r, column=c, sticky='sw' if r == 0 else 'nw', padx=(5, 0) if c == 0 else (2, 4))
+            w.grid(row=r, column=c, sticky='sw' if r == 0 else 'nw',
+                   padx=(7, 0) if c == 0 else (2, 7), pady=(5, 0) if r == 0 else (0, 5))      # clear of the frame
         for w in (self, self.number, self.title, self.mark, self.note):
             w.bind('<ButtonRelease-1>', self._released)
         self.bind('<Enter>', lambda _e: self._paint(True))
-        self.bind('<Leave>', lambda _e: self._paint(False))
+        self.bind('<Leave>', lambda e: e.detail == 'NotifyInferior' or self._paint(False))   # not over its own texts
+        self.bind('<Configure>', lambda _e: self._draw())
+        self.bind('<FocusIn>', lambda _e: self._draw())
+        self.bind('<FocusOut>', lambda _e: self._draw())
         self.bind('<Return>', lambda _e: self.invoke())
         self.bind('<space>', lambda _e: self.invoke())
 
@@ -344,13 +347,28 @@ class StepButton(tk.Frame):
         self._step = step
         self.mark.configure(text=self.MARKS.get(step, ''), foreground=STATUS_COLORS['ok'] if step == 'done' else STEP_NEXT)
         self.note.configure(text=note)
-        super().configure(highlightbackground=STEP_NEXT if step == 'todo' else BORDER)
+        self._draw()
+
+    def _colour(self):
+        return BG if self._state == 'disabled' else STEP_HOVER if self._over else STEP_BG
+
+    def _draw(self):
+        """The rounded frame, as large as the widget is now."""
+        self.delete('frame')
+        framed = self._step == 'todo'
+        line = 2 if framed or self.focus_get() is self else 1
+        x, r = line / 2, self.RADIUS
+        X, Y = self.winfo_width() - 1 - x, self.winfo_height() - 1 - x
+        pts = [x + r, x, X - r, x, X, x, X, x + r, X, Y - r, X, Y, X - r, Y, x + r, Y, x, Y, x, Y - r, x, x + r, x, x]
+        pts = [v for k in range(0, len(pts), 2) for v in pts[k:k + 2] * (1 if (pts[k] in (x, X) and pts[k + 1] in (x, Y)) else 2)]
+        self.create_polygon(pts, smooth=True, fill=self._colour(), width=line, tags='frame',
+                            outline=FG if self.focus_get() is self else STEP_NEXT if framed else BORDER)
 
     def _paint(self, over):
-        bg = BG if self._state == 'disabled' else STEP_HOVER if over else PANEL
-        super().configure(background=bg)
+        self._over = over
         for w in (self.number, self.title, self.mark, self.note):
-            w.configure(background=bg)
+            w.configure(background=self._colour())
+        self._draw()
 
     def set_state(self, state):
         self._state = state

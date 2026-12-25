@@ -448,6 +448,24 @@ class Project:
                 'processed': f['document'].exists(), 'corrected': f['corrected'].exists(),
                 'review': f['review'].exists(), 'book_dir': self.book_dir()}
 
+    def data_bytes(self):
+        """Size of everything in the project folder.  Scans kept inside it are not counted, nor what a link points to."""
+        scans = os.path.realpath(self.input_dir)
+        total, seen = 0, set()                         # a file with several names (hard links) takes its space once
+        for d, dirs, names in os.walk(str(self.root)):
+            dirs[:] = [x for x in dirs if os.path.realpath(os.path.join(d, x)) != scans]
+            for n in names:
+                try:
+                    st = os.lstat(os.path.join(d, n))
+                except OSError:                        # removed meanwhile by a run
+                    continue
+                if st.st_nlink > 1:
+                    if (st.st_dev, st.st_ino) in seen:
+                        continue
+                    seen.add((st.st_dev, st.st_ino))
+                total += st.st_size
+        return total
+
     # ------------------------------------------------------------ clearing the project's data
     def data_parts(self):
         """What *Clear project data* can remove, in processing order: ``[{key, label, paths, bytes, default, note}]``

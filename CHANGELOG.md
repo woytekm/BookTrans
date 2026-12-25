@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.86 — size of the project data, rounded step buttons
+
+- The main window shows how much disk space the project's own data takes, beside the size of the scans: *Scans: … (107 TIFF files,
+  … GB) · project data: … GB*. *Project › Clear project data…* lists the parts.
+- The five step buttons have slightly rounded corners like the other buttons, and are a little lighter.
+
 ## 0.85 — the steps of a book as a row of buttons, a split title line with adjustments
 
 The main window shows the work as five equal buttons joined by arrows: *1 Run pipeline → 2 Correct words → 3 Apply to text →

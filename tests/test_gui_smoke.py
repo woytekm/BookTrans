@@ -1278,3 +1278,10 @@ def test_the_correct_words_step_opens_a_page_with_uncertain_words(app):
     app.windows[want].withdraw()
     app.close_project()
     assert all(t.state == 'disabled' and not t.note.cget('text') for t in app.steps.values())
+
+
+def test_the_header_shows_the_size_of_the_project_data(app):
+    pump(app, lambda: 'project data: ' in app.info_lbl.cget('text'))
+    text = app.info_lbl.cget('text')
+    assert text.startswith('Scans: ') and '2 TIFF files' in text
+    assert 'project data: ' + gui.human_bytes(app.project.data_bytes()) in text

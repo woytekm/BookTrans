@@ -215,7 +215,7 @@ the demo (real `ocrfix.run` output) that the fragments of every mark spell exact
 ## 8. Windows
 
 **Main window** (`gui.py`): menu (File: new/open/recent/close; Project: environment check, pipeline command, reload, show
-folder; Page: OCR correction, find); header with project name, input summary, pipeline state and the colour legend; the row of steps; left the page
+folder; Page: OCR correction, find); header with project name, the scans (folder, number, size), the size of the project's own data (`Project.data_bytes`, scans not counted), pipeline state and the colour legend; the row of steps; left the page
 list (page, side, source TIFF, text blocks, figures, then counts per class; sortable; rows tinted red when a page has uncertain
 words, amber when only watch words); right the three JSON views with a search box (Find: highlights all matches, Return = next,
 Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens its correction window.
