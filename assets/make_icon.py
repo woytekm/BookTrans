@@ -2,6 +2,9 @@
 """Draws assets/booktrans_icon.png (the GUI's window / Dock icon): an open old book on a dark tile, grey type on the
 left page, warm type on the right one, a turning arrow above - a scanned book becoming its translation.
 Run again after changing it: python3 assets/make_icon.py"""
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -74,6 +77,26 @@ def main():
 
     img.resize((512, 512), Image.LANCZOS).save(OUT)
     print('wrote', OUT)
+    make_icns(img, m)
+
+
+def make_icns(img, m):
+    """assets/BookTrans.icns, the icon of the macOS app (macos/make_app.py): the tile in Apple's grid, 824 of 1024 px (another
+    shape gets a grey frame since macOS 26).  Needs ``iconutil`` (macOS)."""
+    if not shutil.which('iconutil'):
+        return
+    k = 824 / (S - 2 * m)
+    big = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    big.paste(img.crop((m, m, S - m, S - m)).resize((round((S - 2 * m) * k),) * 2, Image.LANCZOS), (100, 100))
+    icns = OUT.with_name('BookTrans.icns')
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t) / 'BookTrans.iconset'
+        d.mkdir()
+        for n in (16, 32, 128, 256, 512):
+            big.resize((n, n), Image.LANCZOS).save(d / ('icon_%dx%d.png' % (n, n)))
+            big.resize((2 * n, 2 * n), Image.LANCZOS).save(d / ('icon_%dx%d@2x.png' % (n, n)))
+        subprocess.run(['iconutil', '-c', 'icns', str(d), '-o', str(icns)], check=True)
+    print('wrote', icns)
 
 
 if __name__ == '__main__':

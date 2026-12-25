@@ -109,6 +109,15 @@ python envcheck.py
 python gui.py --demo /tmp/demo
 ```
 
+On macOS, make an application with its own icon (once; needs the command line tools, `xcode-select --install`):
+
+```bash
+python3.12 macos/make_app.py        # -> ~/Applications/BookTrans.app
+```
+
+It runs the program in this folder with that Python. Run it again after moving the folder or replacing Python. Variables set in
+the shell, such as `ANTHROPIC_API_KEY`, do not reach an app started from the Finder.
+
 ## Development principles
 
 1. Preserve source scans; never destructively modify them.

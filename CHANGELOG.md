@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.74 — BookTrans.app for macOS
+
+- `python3.12 macos/make_app.py` makes **BookTrans.app** (in `~/Applications`, or `--to FOLDER`): the program with its own icon and name in
+  the Finder, the Dock, Spotlight and the menu bar, instead of "Python". It runs `gui.py` of this folder with the Python the
+  script was started with, so `git pull` updates the app too.
+- The app finds Tesseract and `claude` without a terminal, writes messages to `~/Library/Logs/BookTrans.log`, and says in a window
+  when it cannot start (the folder was moved, Python was replaced, no access to the folder).
+- `assets/BookTrans.icns`, drawn by `assets/make_icon.py` in Apple's icon grid.
+
 ## 0.73 — Run pipeline asks about scans read by an older version
 
 - When finished scans were read by an older version, *Run pipeline* now opens with a question: it says what that means for the
