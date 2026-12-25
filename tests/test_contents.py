@@ -183,3 +183,98 @@ def test_fewer_lines_keep_the_row_of_the_number(tmp_path):
     plan = layout.make_plan(doc, {'units': {'u': {'source': 'x', 'pl': 'Krótki tytuł'}}}, render.Fonts())
     ln, = plan['pages'][0]['lines']
     assert 138 <= ln['baseline'] <= 150
+
+
+DESCRIBED = [(100, 'Erste Tour', '56'), (150, 'Von Schreiberhau über den Kamm und', None), (110, 'weiter bis zur Koppe, von dort nach', None),
+             (110, 'Krummhübel.', None), (100, 'Zweite Tour', '57'), (100, 'Dritte Tour', '58'), (100, 'Vierte Tour', '59'), (100, 'Fünfte Tour', '60')]
+
+
+def test_a_description_is_one_entry(read):
+    f = render.Fonts().get('regular', 20)
+    first, second = DESCRIBED[1][1], DESCRIBED[2][1]
+    rows = list(DESCRIBED)
+    rows[1] = (int(110 + f.getlength(second) - f.getlength(first)) if f.getlength(second) - f.getlength(first) >= 8 else 150, first, None)
+    while rows[1][0] + f.getlength(first) > 110 + f.getlength(rows[2][1]) + 8:      # justified: both end at the same edge
+        rows[2] = (110, rows[2][1] + 'n', None)
+    _, c = _detect(rows, read)
+    got = [(e['kind'], len(e['lines']), e['number'] and e['number']['text']) for e in c['entries']][1:]
+    assert got == [('entry', 1, '56'), ('entry', 3, None)] + [('entry', 1, n) for n in ('57', '58', '59', '60')]
+
+
+def test_a_number_that_cannot_be_read_is_still_one(read):
+    rows = [(100, t, n) for t, n in ENTRIES]
+    page, where = _page(rows)
+    faint = next(y for y, n in where.items() if n == '67')
+    read({**where, faint: ''})
+    c = C.detect(page, 'P', (65, 65, 65, 65))
+    assert len(c['numbers']) == 6 and sum(e['number'] is not None for e in c['entries']) == 6
+
+
+def test_a_line_in_between_parts_two_entries(read):
+    rows = [(100, 'An der Bahn von Ruhbank bis', None), (72, 'oder von Königgrätz', '40'), (110, 'Johannisberg', '41')] + [(100, t, n) for t, n in ENTRIES[3:]]
+    _, c = _detect(rows, read)
+    assert [e['number'] and e['number']['text'] for e in c['entries'][1:4]] == [None, '40', '41']
+
+
+def _with_marks(size, every=1):
+    page, where = _page([(100, 'Die Adolfbaude', '52')] + [(140, t, n) for t, n in ENTRIES[1:]])
+    img = Image.fromarray(page)
+    d = ImageDraw.Draw(img)
+    for i in range(0, 5, every):
+        y = 180 + 34 * (i + 1)
+        d.rectangle((108, y - size, 108 + size, y - 1), fill=(30, 30, 30))
+    return np.array(img), where
+
+
+def test_ditto_marks(read):
+    page, where = _with_marks(6)
+    read(where)
+    c = C.detect(page, 'P', (65, 65, 65, 65))
+    ents = [e for e in c['entries'] if e['number']]
+    assert [bool(e.get('ditto')) for e in ents] == [False] + [True] * 5 and ents[1]['lines'][0][0] >= 138
+    regs, _ = C.read_entries(c, lambda b, psm: [{'bbox': b, 'text': 'Baude', 'glyph_height': 4.0, 'words': [{'text': 'Baude', 'bbox': b, 'conf': 90.0}]}])
+    marked = [r for r in regs if r.get('page_ref')][1]
+    assert marked['text'] == '\u201e Baude' and marked['bbox'][0] <= 109 and len(marked['lines'][0]['words']) == 2
+    assert marked['lines'][0]['glyph_height'] > 10                          # not the 4 px the OCR reported
+    for page, where in (_with_marks(1), _with_marks(6, every=3)):           # dirt; two marks are no column
+        read(where)
+        assert not any(e.get('ditto') for e in C.detect(page, 'P', (65, 65, 65, 65))['entries'])
+
+
+def test_a_line_that_gives_nothing_is_read_again_with_more_paper():
+    cont = {'entries': [{'kind': 'entry', 'lines': [[100, 100, 200, 120]], 'number': None, 'leader': None, 'centred': False, 'right': False}]}
+    ocr = lambda b, psm: [] if b[0] == 100 else [{'bbox': b, 'text': 'Hofbaude', 'glyph_height': 18.0, 'words': [{'text': 'Hofbaude', 'bbox': b, 'conf': 90.0}]}]
+    assert C.read_entries(cont, ocr)[0][0]['text'] == 'Hofbaude'
+
+
+def test_page_type_set_by_hand(read, monkeypatch):
+    import stage1
+    page, where = _page([(100, t, n) for t, n in ENTRIES[:2]])               # two numbers prove nothing
+    read(where)
+    margins = (65, 65, 65, 65)
+    assert C.detect(page, 'P', margins) is None
+    assert sum(e['number'] is not None for e in C.detect(page, 'P', margins, sure=True)['entries']) == 2
+    monkeypatch.setattr(stage1, 'detect_text_regions', lambda *a, **k: [])
+    kind = lambda k, img=page: stage1.process_page(img, 'P', 0, 'deu', kind=k)[2]
+    assert kind('') is None and kind('contents')
+    page, where = _page([(100, t, n) for t, n in ENTRIES])
+    read(where)
+    assert kind('', page) and kind('text', page) is None
+    assert kind('contents', np.full((1000, 700, 3), 235, np.uint8)) is None  # nothing there: read as text, no crash
+
+
+def test_entries_marked_by_hand(read):
+    import stage1
+    rows = [(100, 'Erster Teil', None), (300, 'ganz woanders', '7')] + [(100, t, n) for t, n in ENTRIES[1:]]
+    page, where = _page(rows)
+    read(where)
+    area = lambda role, *box: {'kind': 'text', 'role': role, 'box': list(box)}
+    marked = [area('entry', 90, 160, 570, 220), area('heading', 90, 230, 330, 252)]
+    regions, _, c = stage1.process_page(page, 'P', 0, 'deu', marked=marked, kind='contents')
+    ents = [e for e in c['entries'] if e.get('marked')]
+    assert [(e['kind'], len(e['lines']), e['number']['text']) for e in ents] == [('entry', 2, '7'), ('heading', 1, '9')]
+    assert not regions and len(c['entries']) == 7                            # no region of its own, the rest as always
+    blob = page.copy()
+    blob[600:640, 100:400] = 30                                              # print that is not taken for text
+    c = C.detect(blob, 'P', (65, 65, 65, 65), sure=True, groups=[area('entry', 90, 590, 410, 650)])
+    assert [e['lines'] for e in c['entries'] if e.get('marked')] == [[[100, 600, 400, 640]]]

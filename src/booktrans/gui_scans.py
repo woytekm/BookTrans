@@ -25,12 +25,15 @@ LAYOUT_TEXT = {'spread': 'spread', 'page': 'single page', 'crop': 'crop'}
 PICTURE_TEXT = {'': 'no: read the text', 'all': 'yes, the whole scan', 'left': 'the left page', 'right': 'the right page'}
 SIDE_TEXT = {'L': 'Left page', 'R': 'Right page', 'P': 'Page'}
 MIXED = '(different)'
-ROLE_TEXT = {'': 'decide by itself', 'heading': 'heading', 'caption': 'caption', 'paragraph': 'paragraph', 'footnote': 'footnote'}
+TYPE_TEXT = {'': 'automatic', 'text': 'text', 'contents': 'contents'}
+ROLE_TEXT = {'': 'decide by itself', 'entry': 'entry', 'heading': 'heading', 'caption': 'caption', 'paragraph': 'paragraph', 'footnote': 'footnote'}
 MODES = [('tilt', 'Measure tilt'), ('text', 'Mark text area'), ('picture', 'Mark picture area')]
 MODE_HELP = {'tilt': 'Drag along a line of text to straighten the page.',
              'text': 'Drag a rectangle around one paragraph, heading or caption: it becomes one block. On a drawing it cuts a hole: '
                      'the text is translated and gone from the drawing. Click an area to select it.',
              'picture': 'Drag a rectangle around a picture or drawing: nothing in it is read. Click an area to select it.'}
+CONTENTS_HELP = 'Drag a rectangle around one entry (all its lines, with or without the page number) or around a heading: what is in it ' \
+                'stays together. Only entries the program divides wrongly need it. Click an area to select it.'
 ZOOMS = (1, 1.5, 2, 3, 4)
 PREVIEW = 2600                     # px: the longer side of the copy the preview is drawn from
 CLICK = 5                          # px on screen: less than this in both directions is a click, not a drag
@@ -94,6 +97,7 @@ class ScanSettingsWindow(tk.Toplevel):
         self.scans = copy.deepcopy(project.scans)
         self._saved = copy.deepcopy(self.scans)  # what is in project.json
         self.default = project.params['layout']
+        self._current = []                       # the selected scans
         self._shown = None                       # (stem, image, fold) of the preview
         self._cache = {}
         self._loading = None
@@ -178,19 +182,25 @@ class ScanSettingsWindow(tk.Toplevel):
         self.picture_box.bind('<<ComboboxSelected>>', lambda _e: self._set_picture())
         self.out_box = ttk.Checkbutton(g, text='Leave this scan out of the book', variable=self.v_out, command=self._set_out)
         self.out_box.grid(row=2, column=0, columnspan=2, sticky='w', pady=2)
-        t = ttk.LabelFrame(g, text='Straighten (degrees)', padding=(8, 4))
-        t.grid(row=0, column=2, rowspan=3, sticky='nw')
-        self.tilt_rows = {}
+        t = ttk.LabelFrame(g, text='Pages', padding=(8, 4))
+        t.grid(row=0, column=2, rowspan=4, sticky='nw')
+        self.tilt_rows, self.type_boxes = {}, {}
+        self.v_type = {k: tk.StringVar() for k in S.SIDES}
+        for col, text in ((1, 'Page type'), (2, 'Straighten (degrees)')):
+            ttk.Label(t, text=text, foreground=MUTED).grid(row=0, column=col, sticky='w', padx=(8, 0))
         for i, side in enumerate(S.SIDES):
             lab = ttk.Label(t, text=SIDE_TEXT[side])
             e = ttk.Entry(t, textvariable=self.v_tilt[side], width=8)
-            lab.grid(row=i, column=0, sticky='w')
-            e.grid(row=i, column=1, sticky='w', padx=(8, 0), pady=1)
+            box = self.type_boxes[side] = ttk.Combobox(t, textvariable=self.v_type[side], state='readonly', width=11, values=list(TYPE_TEXT.values()))
+            box.bind('<<ComboboxSelected>>', lambda _e, s=side: self._set_type(s))
+            lab.grid(row=i + 1, column=0, sticky='w')
+            box.grid(row=i + 1, column=1, sticky='w', padx=(8, 0), pady=1)
+            e.grid(row=i + 1, column=2, sticky='w', padx=(8, 0), pady=1)
             e.bind('<Return>', lambda _e, s=side: self._set_tilt(s))
             e.bind('<FocusOut>', lambda _e, s=side: self._set_tilt(s))
             self.tilt_rows[side] = (lab, e)
-        ttk.Label(t, text='Empty: measured by the pipeline. For a very crooked page use\n"Measure tilt" and drag along a line of text: a rough value is\nenough, the pipeline adjusts it. 0: leave the page as it is.',
-                  foreground=MUTED, justify='left').grid(row=0, column=2, rowspan=3, sticky='w', padx=(12, 0))
+        ttk.Label(t, text='Degrees: empty is measured by the pipeline; a rough\nvalue is enough, it is adjusted; 0 leaves the page as it is.',
+                  foreground=MUTED, justify='left').grid(row=4, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self.reset_btn = ttk.Button(g, text='As the project', command=self._reset)
         self.reset_btn.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
         self._build_tools(rf)
@@ -267,7 +277,7 @@ class ScanSettingsWindow(tk.Toplevel):
         self._commit_tilt()
         self._area = self._shown = None
         self._current = self.selected()
-        self.read_lbl.configure(text=MODE_HELP[self.v_mode.get()], foreground=MUTED)
+        self.read_lbl.configure(text=self._help(), foreground=MUTED)
         self._fill()
         self._load()
 
@@ -313,9 +323,15 @@ class ScanSettingsWindow(tk.Toplevel):
         self.out_box.configure(state='normal' if n else 'disabled')
         self.reset_btn.configure(state='normal' if any(s in self.scans for s in sel) else 'disabled')
         sides = S.sides_of(self.layout_of(sel[0])) if n == 1 else ()
+        alike = {S.sides_of(self.layout_of(s)) for s in sel}
+        shown = next(iter(alike)) if len(alike) == 1 else ('P',)          # a page type can be set for many scans at once
         for side, (lab, e) in self.tilt_rows.items():
-            show = side in sides or n != 1 and side == 'P'
-            for w in (lab, e):
+            show, box = side in shown, self.type_boxes[side]
+            types = {((self.scans.get(s) or {}).get('page_type') or {}).get(side, '') for s in sel}
+            self.v_type[side].set('' if len(alike) != 1 else MIXED if len(types) > 1 else TYPE_TEXT[next(iter(types))])
+            free = len(alike) == 1 and show and not gone and not any(S.picture_of(self.scans.get(s), side) for s in sel)
+            box.configure(state='readonly' if free else 'disabled')
+            for w in (lab, box, e):
                 w.grid() if show else w.grid_remove()
             e.configure(state='normal' if side in sides and not gone else 'disabled')
             v = (self.scans.get(sel[0], {}).get('straighten') or {}).get(side) if n == 1 else None
@@ -373,6 +389,30 @@ class ScanSettingsWindow(tk.Toplevel):
         self._fill()
         self._draw()
 
+    def _set_type(self, side):
+        value = {v: k for k, v in TYPE_TEXT.items()}.get(self.v_type[side].get())
+        if value is None:
+            return
+        if len(self._current) == 1:
+            self._remember()
+        for stem in self._current:
+            types = dict((self.scans.get(stem) or {}).get('page_type') or {})
+            types.pop(side, None)
+            self._change('page_type', dict(types, **{side: value}) if value else types, [stem])
+        self._refresh()
+        self._mode_changed()
+
+    def _type_at(self, box):
+        """The page type set for the page an area lies on."""
+        types = (self.scans.get(self._shown[0]) or {}).get('page_type') or {}
+        side = next(k for k in S.sides_of(self.layout_of(self._shown[0])) if self._on_side({'box': box}, k, self._shown[2]))
+        return types.get(side, '')
+
+    def _help(self):
+        """What the chosen tool does, on the pages of the scan selected."""
+        types = (self.scans.get(self._current[0]) or {}).get('page_type') or {} if len(self._current) == 1 else {}
+        return CONTENTS_HELP if self.v_mode.get() == 'text' and 'contents' in types.values() else MODE_HELP[self.v_mode.get()]
+
     def _set_tilt(self, side):
         """Take the degrees from the entry.  -> False when they are not usable (said in the note)."""
         cur = getattr(self, '_current', []) if self.winfo_exists() else []
@@ -402,7 +442,7 @@ class ScanSettingsWindow(tk.Toplevel):
         return (self.scans.get(self._shown[0]) or {}).get('areas') or [] if self._shown else []
 
     def _mode_changed(self):
-        self.read_lbl.configure(text=MODE_HELP[self.v_mode.get()], foreground=MUTED)
+        self.read_lbl.configure(text=self._help(), foreground=MUTED)
 
     def _fill_area(self):
         items = self._areas()
@@ -414,7 +454,8 @@ class ScanSettingsWindow(tk.Toplevel):
                                 '%d text, %d picture area%s' % (n[0], n[1], '' if n[1] == 1 else 's') if items else 'No areas marked')
         text = a is not None and a['kind'] == 'text'
         self.v_role.set(ROLE_TEXT[a.get('role') or ''] if text else '')
-        self.role_box.configure(state='readonly' if text else 'disabled')
+        roles = A.PAGE_TYPES[self._type_at(a['box']) or 'text'] if text else ()
+        self.role_box.configure(state='readonly' if text else 'disabled', values=[ROLE_TEXT[r] for r in ('',) + tuple(roles)])
         self.read_btn.configure(state='normal' if text else 'disabled')
         self.del_btn.configure(state='normal' if a else 'disabled')
         self.claude_btn.configure(state='normal' if self._shown and not self._asking and self._pages_to_ask() else 'disabled')
@@ -486,7 +527,7 @@ class ScanSettingsWindow(tk.Toplevel):
         gone = len(old) + 1 - len(items)
         self.read_lbl.configure(foreground=MUTED, text='%d older area%s crossed the new one and %s replaced (Undo brings %s back).' % (
             gone, '' if gone == 1 else 's', 'was' if gone == 1 else 'were', 'it' if gone == 1 else 'them') if gone else
-            MODE_HELP[self.v_mode.get()])
+            self._help())
 
     # ------------------------------------------------------------------ Claude looks at the scan (claude_areas.py)
     def _pages_to_ask(self):
@@ -542,7 +583,7 @@ class ScanSettingsWindow(tk.Toplevel):
                                     foreground=STATUS_COLORS['warn'])
             return
         new = copy.deepcopy(sent)
-        tilt = dict(new.get('straighten') or {})
+        tilt, types = dict(new.get('straighten') or {}), dict(new.get('page_type') or {})
         items = [a for a in new.get('areas') or [] if not any(self._on_side(a, k, fold) for k, _ in pages)]
         said, count = [], {'text': 0, 'picture': 0}
         for (side, part), r in zip(pages, res):
@@ -550,18 +591,25 @@ class ScanSettingsWindow(tk.Toplevel):
             if r['tilt'] is not None:
                 tilt[side] = r['tilt']
                 said.append('%sstraightened by %g\u00b0' % (where, r['tilt']))
-            if r['page'] in claude_areas.LISTS:
-                said.append('%sis a table of contents or an index: its text is left to the program' % (where or 'this '))
-            elif not r['areas']:
+            found = [a for a in r['areas'] if a['kind'] == 'picture' or types.get(side) != 'contents']      # a type set by hand stays
+            if side not in types and (r['page'] == 'contents' or found and r['page'] not in claude_areas.LISTS):
+                types[side] = 'contents' if r['page'] == 'contents' else 'text'
+                said.append('%spage type: %s' % (where, types[side]))
+            if types.get(side) == 'contents':
+                said.append('%sthe program divides the contents into entries; mark only those it gets wrong' % (where and where + '\u2013 '))
+            elif r['page'] in claude_areas.LISTS:
+                said.append('%sis %s; it is read as ordinary text%s' % (where or 'this ', 'an index' if r['page'] == 'index' else 'a table of contents',
+                                                                        ' for now' if r['page'] == 'index' else ', as set'))
+            elif not found:
                 said.append('%snothing to mark' % where)
             w, h = part.size
-            for a in r['areas']:
+            for a in found:
                 b = a['box']
                 b = page_to_scan(side, fold, w, h, tilt.get(side) or 0, b[0] * w, b[1] * h, b[2] * w, b[3] * h)
                 if b[2] > b[0] and b[3] > b[1]:
                     items.append(dict(a, box=b))
                     count[a['kind']] += 1
-        for key, value in (('straighten', tilt), ('areas', items)):
+        for key, value in (('straighten', tilt), ('page_type', types), ('areas', items)):
             new.pop(key, None)
             if value:
                 new[key] = value
@@ -576,9 +624,10 @@ class ScanSettingsWindow(tk.Toplevel):
             self._area = None
             self._fill()
             self._draw()
-        self.read_lbl.configure(foreground=FG, text='%s: Claude suggests %d text and %d picture area%s%s. Check them; nothing is stored before OK, '
-                                'Undo takes all of it back.' % (stem, count['text'], count['picture'], '' if count['picture'] == 1 else 's',
-                                                                ''.join('; ' + x for x in said)))
+        self.read_lbl.configure(foreground=FG, text='%s: %s. %s' % (
+            stem, '; '.join((['Claude suggests %d text and %d picture area%s' % (count['text'], count['picture'], '' if count['picture'] == 1 else 's')]
+                             if any(count.values()) else []) + said),
+            'Check it; nothing is stored before OK, Undo takes all of it back.' if new != sent else 'Nothing was changed.'))
 
     def _lang(self):
         """The OCR language of the book: the project's, or what the pipeline found."""

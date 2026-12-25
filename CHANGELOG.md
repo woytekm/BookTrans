@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.93 — page types in Scan settings, better contents pages
+
+- **Page type** in *Scan settings*, for each page: *automatic* (as before), *text* or *contents*. The pipeline follows it on the next run, also where it
+  would not have recognised a table of contents by itself, or took a page for one that is not. It can be set for several scans at once.
+- **What can be marked follows the page type.** On a *contents* page a text area is an *entry* or a *heading*: what is in it stays together and gets
+  the page number on its line. Only entries that are divided wrongly need one. Other pages offer the types they had.
+- ***Claude Help!*** fills in the page type; one set by hand stays. An index is named as such, but still read as ordinary text.
+- Contents pages are divided better: page numbers that are faint or stand beside the column are no longer lost or taken for text; a description under an entry is
+  one block instead of a heading and pieces; an entry is not joined to a line further down across another one; ditto marks („) are kept and no longer
+  shift a line or shrink it; a line the OCR gives nothing for is tried again with more paper around it.
+- Contents pages that are already processed change when they are read again: set their page type, or choose *redo* for them.
+- Fixed: an error message in the terminal when *Scan settings* opened (0.92).
+
 ## 0.92 — Claude Help! in sight
 
 - The *Claude Help!* button of *Scan settings* was outside the window unless that was made wider. It is now at the top right, and all

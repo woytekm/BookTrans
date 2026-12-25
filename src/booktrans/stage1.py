@@ -212,10 +212,14 @@ def detect_text_regions(rgb, lang='deu', side='L', exclude=(), margins=None):
                         'ocr_confidence':round(avg_conf,1),'ocr_line_height':round(avg_h,1),'text':text})
     return regions
 
-def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0, marked=()):
+def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0, marked=(), kind=''):
     """-> (regions, ignore margins, contents): ``contents`` is ``None`` or what ``contents.detect`` found; such a page has
     no text regions, stage 2 reads its entries.  ``full``: a function giving the full-resolution page (``f`` x this one).
-    ``marked``: areas marked by hand (``areas.on_page``): the analysis does not see them, they are added as they are."""
+    ``marked``: areas marked by hand (``areas.on_page``): the analysis does not see them, they are added as they are.
+    ``kind``: the page type set by hand; on a ``contents`` page areas can say what belongs to one entry."""
+    seen, every = (rgb, full), marked
+    groups = [a for a in marked if a['kind'] == 'text' and a.get('role', '') in ('', 'entry', 'heading')] if kind == 'contents' else []
+    marked = [dict(a, role='') if a.get('role') == 'entry' else a for a in marked if a not in groups]
     if marked:
         rgb = areas.paint_over(rgb, marked)
         if full:
@@ -230,7 +234,10 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
         log.info('stage1', '  page %s: stacked page edges, ignore margins %s' % (side, list(margins)))
     image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(rgb, side, margins)]
     image_regions = areas.cut_pictures(image_regions, marked, rgb)
-    cont = contents.detect(rgb, side, margins, lang, full, f)
+    cont = None if kind == 'text' else contents.detect(rgb, side, margins, lang, full, f, kind == 'contents', groups)
+    if kind == 'contents' and not cont:
+        log.info('stage1', '  WARNING: set to be a table of contents, but no page numbers were found: read as text')
+        return process_page(*seen[:1], side, x_offset, lang, edge_margin, seen[1], f, every, 'text')
     if cont:
         image_regions = contents.share_with_pictures(cont, image_regions)
         text_regions = []
@@ -288,6 +295,8 @@ def main():
     ap.add_argument('--straighten', default='', metavar='SIDE=DEGREES',
                     help='tilt set by hand instead of measured, e.g. R=1.3 or L=0,R=-0.5 (P: a scan that is one page); '
                          'positive: the text lines run down to the right')
+    ap.add_argument('--page-type', default='', metavar='SIDE=TYPE',
+                    help='what a page is instead of deciding it: text or contents, e.g. L=contents (P: a scan that is one page)')
     ap.add_argument('--areas', default='[]', metavar='JSON',
                     help='areas of the scan marked by hand as text or picture, see areas.py')
     args=ap.parse_args()
@@ -299,6 +308,10 @@ def main():
         tilt=scan_settings.parse_straighten(args.straighten)
     except scan_settings.ScanSettingsError as e:
         ap.error('--straighten: %s' % e)
+    try:
+        types=scan_settings.parse_page_type(args.page_type)
+    except scan_settings.ScanSettingsError as e:
+        ap.error('--page-type: %s' % e)
     typeface.use(args.lang)
     args.output.mkdir(parents=True,exist_ok=True)
     log.info('stage1','loading %s' % args.input)
@@ -342,7 +355,7 @@ def main():
             log.info('stage1','  detecting illustrations and text regions...')
             here=areas.on_page(marked,(rgb.shape[1],rgb.shape[0]),offset,(page.shape[1],page.shape[0]),skew['matrix_src_to_dst'])
             if here: log.info('stage1','  %d area(s) marked by hand' % len(here))
-            regions,margins,cont=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f,here)
+            regions,margins,cont=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f,here,types.get('P' if side=='C' else side,''))
         nimg=sum('image' in r['type'] or 'drawing' in r['type'] for r in regions)
         log.info('stage1','  found %d illustrations, %d text regions' % (nimg,len(regions)-nimg))
         for r in regions: log.debug('stage1','%s %s %s' % (r['id'],r['type'],[int(v) for v in r['bbox']]))

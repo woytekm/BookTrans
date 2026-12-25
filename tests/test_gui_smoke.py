@@ -1280,8 +1280,14 @@ def test_claude_suggests_the_areas_of_a_scan(tmp_path, demo_dir, monkeypatch):
         reply['R'] = {'page': 'contents', 'tilt': None, 'areas': []}
         calls.clear()
         press()
-        assert sorted(calls, key=str) == [1.5, None] and w.scans['demo_0001'] == {'straighten': {'L': 1.5}}
-        assert 'table of contents' in w.read_lbl.cget('text')
+        both = {'straighten': {'L': 1.5}, 'page_type': {'L': 'contents', 'R': 'contents'}}
+        assert sorted(calls, key=str) == [1.5, None] and w.scans['demo_0001'] == both
+        assert 'page type: contents' in w.read_lbl.cget('text') and '0 text' not in w.read_lbl.cget('text')
+        w.v_type['L'].set('text')                                    # set by hand: it stays, whatever Claude says
+        w.type_boxes['L'].event_generate('<<ComboboxSelected>>')
+        press()
+        assert w.scans['demo_0001']['page_type'] == {'L': 'text', 'R': 'contents'} and 'as set' in w.read_lbl.cget('text')
+        w._change('page_type', {})
         reply['error'] = 'not logged in'
         press()
         assert 'did not work: not logged in' in w.read_lbl.cget('text')
@@ -1319,6 +1325,40 @@ def test_all_buttons_of_the_scan_settings_are_in_sight(tmp_path, demo_dir):
                     name = '%s at %s' % (b.cget('text') if 'text' in b.keys() else b, size)
                     assert b.winfo_ismapped() and b.winfo_width() >= b.winfo_reqwidth() and 0 <= x <= size[0] - b.winfo_width(), name
     finally:
+        a.quit_app()
+
+
+def test_page_type_decides_what_can_be_marked(tmp_path, demo_dir, capsys):
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.open_scans()
+        w = a.scans_window
+        pump(a, lambda: w._shown and w._geo)
+
+        def choose(side, text):
+            w.v_type[side].set(text)
+            w.type_boxes[side].event_generate('<<ComboboxSelected>>')
+        choose('R', 'contents')
+        assert w.scans['demo_0001'] == {'page_type': {'R': 'contents'}}
+        fold = w._shown[2]
+        w._set_areas([{'kind': 'text', 'box': [.05, .1, fold - .05, .2]}, {'kind': 'text', 'box': [fold + .05, .1, .9, .2]}], 0)
+        assert 'caption' in w.role_box.cget('values') and 'entry' not in w.role_box.cget('values')
+        w._area = 1
+        w._fill_area()
+        assert 'entry' in w.role_box.cget('values') and 'caption' not in w.role_box.cget('values')
+        w.v_role.set('entry')
+        w.role_box.event_generate('<<ComboboxSelected>>')
+        assert w._areas()[1]['role'] == 'entry'
+        w.mode_btns['text'].invoke()
+        assert 'one entry' in w.read_lbl.cget('text')
+        choose('R', 'automatic')
+        assert 'page_type' not in w.scans['demo_0001']
+        w._change('picture', 'right')
+        w._refresh()
+        assert str(w.type_boxes['R'].cget('state')) == 'disabled' and str(w.type_boxes['L'].cget('state')) == 'readonly'
+        assert 'Traceback' not in capsys.readouterr().err            # the window drew itself before it knew the selection (0.92)
+    finally:
+        w._saved = w.scans
         a.quit_app()
 
 
