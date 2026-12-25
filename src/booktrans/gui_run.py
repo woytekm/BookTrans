@@ -492,7 +492,8 @@ class TranslateWindow(ProcessWindow):
     WHAT = 'translation'
     mode = 'translate'
 
-    def __init__(self, master, project, on_done=None, unsaved=None, pages='', harvest=False):
+    def __init__(self, master, project, on_done=None, unsaved=None, pages='', harvest=False, edit_prompt=None):
+        self._edit_prompt = edit_prompt
         self._pages0 = pages
         self._harvest0 = harvest
         super().__init__(master, project, 'Run translation: %s' % project.name, on_done=on_done, unsaved=unsaved)
@@ -536,7 +537,12 @@ class TranslateWindow(ProcessWindow):
         gb.grid(row=2, column=3, sticky='w', padx=(6, 0))
         ttk.Label(e, text="CSV files separated by ';'  (blank = this project's own glossary layer + the central glossary)",
                   foreground=MUTED).grid(row=3, column=1, columnspan=3, sticky='w', pady=(0, 6))
-        self.controls += [self.endpoint_entry, self.no_think_btn, ge, gb]
+        ttk.Label(e, text='Prompt').grid(row=4, column=0, sticky='w', padx=(0, 10))
+        self.prompt_lbl = ttk.Label(e, text='', foreground=MUTED)
+        self.prompt_lbl.grid(row=4, column=1, columnspan=2, sticky='w')
+        self.prompt_btn = ttk.Button(e, text='Edit…', command=lambda: self._edit_prompt and self._edit_prompt())
+        self.prompt_btn.grid(row=4, column=3, sticky='w', padx=(6, 0), pady=(0, 6))
+        self.controls += [self.endpoint_entry, self.no_think_btn, ge, gb, self.prompt_btn]
 
         r = ttk.Frame(f)
         r.pack(fill='x', pady=(2, 0))
@@ -565,6 +571,7 @@ class TranslateWindow(ProcessWindow):
         self.v['provider'].trace_add('write', lambda *_: self._provider_changed())
         self.v['source'].trace_add('write', lambda *_: self._warn())
         self._provider_changed()
+        self._show_prompt()
 
     def _provider_changed(self):
         pr = self.v['provider'].get()
@@ -599,10 +606,23 @@ class TranslateWindow(ProcessWindow):
         saved = dict(self.project.translation)
         self.project.translation['source'] = self.v['source'].get()          # warnings for what is chosen, not yet saved
         try:
-            self.warn.configure(text='\n'.join(self.project.translation_warnings()))
+            self.warn.configure(text='\n'.join(self.project.translation_warnings() + self._prompt_note()))
         finally:
             self.project.translation.clear()
             self.project.translation.update(saved)
+
+    def prompt_changed(self):
+        """The prompt was saved: show whose it is and what a run would do."""
+        self._show_prompt()
+        self._warn()
+
+    def _show_prompt(self):
+        self.prompt_lbl.configure(text='this book\'s own' if self.project.prompt_mark() else 'BookTrans\'s default')
+
+    def _prompt_note(self):
+        n = self.project.translated_otherwise()
+        return ['The translation prompt changed: %d text%s translated with another one. A run of the whole book sends them to the '
+                'model again (answers it already gave for this prompt are reused).' % (n, ' was' if n == 1 else 's were')] if n else []
 
     def _prepare(self):
         try:
@@ -627,11 +647,16 @@ class TranslateWindow(ProcessWindow):
                 'Re-translate the whole book?', 'No pages are given, so every unit of the book is sent to the model again '
                                                  '(cached answers are ignored and replaced).\n\nContinue?', icon='warning', parent=self):
             return None
+        w = getattr(self.master, 'prompt_window', None)
+        if w is not None and w.winfo_exists() and w.dirty and not w.close():      # asks to save: the run reads the saved text
+            return None
         if not self._check_unsaved():
             return None
         self.project.translation.update(t)
         self.project.save()
         warnings = self.project.translation_warnings()
+        if not pages and not self.v['harvest'].get():                   # a few pages: a trial, nothing to ask
+            warnings += self._prompt_note()
         if warnings and not self.v['dry_run'].get() and not messagebox.askyesno(
                 'Translate anyway?', '\n\n'.join(warnings) + '\n\nTranslate anyway?', icon='warning', parent=self):
             return None

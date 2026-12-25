@@ -643,6 +643,9 @@ class Project:
             cmd += ['--glossary'] + [str(x) for x in g]
         if t['source'] == 'raw':
             cmd.append('--raw')
+        for k, flag in (('prompt', '--prompt'), ('rules', '--rules')):
+            if self.prompt_file(k).exists():
+                cmd += [flag, str(self.prompt_file(k))]
         cmd += ['--timeout', str(t['timeout']), '--retries', str(t['retries'])]
         if t['provider'] == 'openai' and t.get('no_think'):
             cmd.append('--no-think')
@@ -657,6 +660,44 @@ class Project:
         if dry_run:
             cmd.append('--dry-run')
         return cmd
+
+    # the translation prompt of this book: kind 'prompt' or 'rules'
+    def prompt_file(self, kind):
+        """Where the project keeps its own text; there is no file while it uses BookTrans's."""
+        import translate
+        return self.root / 'prompts' / translate.PROMPT_FILES[kind].name
+
+    def default_prompt(self, kind):
+        import translate
+        return translate.read(translate.PROMPT_FILES[kind])
+
+    def prompt_text(self, kind):
+        f = self.prompt_file(kind)
+        return f.read_text(encoding='utf-8').strip() if f.exists() else self.default_prompt(kind)
+
+    def save_prompt(self, kind, text):
+        """Keep ``text`` as this book's own; the default text removes the file, so that the project follows BookTrans's."""
+        f, text = self.prompt_file(kind), text.strip()
+        if not text:
+            raise ValueError('the %s cannot be empty' % kind)
+        if text == self.default_prompt(kind):
+            if f.exists():
+                f.unlink()
+            return
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f.name + '.tmp')
+        tmp.write_text(text + '\n', encoding='utf-8')
+        os.replace(str(tmp), str(f))
+
+    def prompt_mark(self):
+        import translate
+        return translate.own_mark(self.prompt_text('prompt'), self.prompt_text('rules'))
+
+    def translated_otherwise(self):
+        """Number of texts translated with another prompt than the project has now."""
+        mark = self.prompt_mark()
+        return sum(1 for u in self.load_translations().values()
+                   if str(u.get('pl', '')).strip() and u.get('own_prompt', '') != mark)
 
     @property
     def candidates_file(self):

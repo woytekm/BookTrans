@@ -164,6 +164,7 @@ class MainWindow(tk.Tk):
         p.add_command(label='Corrections set aside…', command=self.show_set_aside)
         p.add_command(label='Run translation…', accelerator='%s+Shift+T' % MOD_LABEL, command=self.run_translation)
         p.add_command(label='Render pages…', accelerator='%s+Shift+P' % MOD_LABEL, command=self.open_render)
+        p.add_command(label='Translation prompt…', command=self.edit_prompt)
         p.add_command(label='Glossary…', accelerator='%s+Shift+G' % MOD_LABEL, command=self.open_glossary)
         p.add_command(label='Pipeline command…', command=self.show_command)
         p.add_command(label='Reload from disk', accelerator='%s+R' % MOD_LABEL, command=self.reload)
@@ -592,6 +593,9 @@ class MainWindow(tk.Tk):
 
     def _can_close_windows(self):
         """False when the user cancels because a correction window has unsaved changes."""
+        w = getattr(self, 'prompt_window', None)
+        if w is not None and w.winfo_exists() and not w.close():
+            return False
         dirty = [w for w in self.windows.values() if w.dirty]
         if not dirty:
             return True
@@ -617,9 +621,10 @@ class MainWindow(tk.Tk):
                 rw.run.stop()
             w.destroy()
         self.render_window = None
-        for w in (getattr(self, 'glossary_window', None), getattr(self, 'scans_window', None)):
+        for w in (getattr(self, 'glossary_window', None), getattr(self, 'scans_window', None), getattr(self, 'prompt_window', None)):
             if w is not None and w.winfo_exists():
                 w.destroy()
+        self.prompt_window = None
         self.scans_window = None
         self.glossary_window = None
 
@@ -811,6 +816,24 @@ class MainWindow(tk.Tk):
         window opens with "collect glossary candidates" ticked."""
         self._open_run_window('translate', harvest=harvest)
 
+    def edit_prompt(self):
+        """The translation prompt and rules of this project (one window)."""
+        if not self.project:
+            return
+        w = getattr(self, 'prompt_window', None)
+        if w is not None and w.winfo_exists():
+            w.deiconify()
+            w.lift()
+            return
+        from gui_prompt import PromptWindow
+        self.prompt_window = PromptWindow(self, self.project, on_saved=self._prompt_saved)
+
+    def _prompt_saved(self):
+        self._fill_steps()
+        w = getattr(self, 'run_window', None)
+        if w is not None and w.winfo_exists() and w.mode == 'translate':
+            w.prompt_changed()
+
     def open_glossary(self):
         """The glossary window (one per project): central glossary, this book's layer, harvested candidates."""
         if not self.project:
@@ -845,7 +868,8 @@ class MainWindow(tk.Tk):
             w.destroy()
         unsaved = lambda: sorted(n for n, cw in self.windows.items() if cw.dirty)
         if mode == 'translate':
-            self.run_window = TranslateWindow(self, self.project, on_done=self._pipeline_done, unsaved=unsaved, harvest=harvest)
+            self.run_window = TranslateWindow(self, self.project, on_done=self._pipeline_done, unsaved=unsaved, harvest=harvest,
+                                              edit_prompt=self.edit_prompt)
         else:
             self.run_window = RunWindow(self, self.project, on_done=self._pipeline_done, mode=mode, unsaved=unsaved,
                                         redo=self._selected_scan() if mode == 'pipeline' else '')

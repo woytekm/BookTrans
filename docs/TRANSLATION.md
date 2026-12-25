@@ -122,6 +122,11 @@ text", ...; a `NOTE` at the start when the prompt, rules or model changed; a sum
 made before that, `cache_explain.py <project>` tries the prompt, rules and glossary versions of the git history and
 reports which one the cached answers were made with.
 
+**A prompt for one book** (since 0.87; *Project › Translation prompt…*, `gui_prompt.py`): `<project>/prompts/translate_pl.txt` and
+`translate_rules_pl.txt`, when they exist, are passed with `--prompt` and `--rules`. A text equal to the default is not stored. Units
+translated with an own prompt carry `own_prompt`, a short hash of both texts; units made with BookTrans's own have no such field, so an
+update of the default texts does not mark finished books as out of date.
+
 Settings: `--temperature` (0.2), `--max-tokens` (4096), `--timeout` (600 s per request), `--glossary`
 (default: the central glossary), `--prompt`, `--rules`.
 

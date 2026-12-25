@@ -97,6 +97,7 @@ again raises it; closing the project closes them.
     translation/                      translate.py -o <project>/translation/translations.json (Run translation; outside pipeline/)
         translations.json             the translation render.py reads (+ glossary and flags per unit)
         translations.cache.json       translate.py's answer cache (a repeated run only translates what changed)
+    prompts/                          this book's own translation prompt and rules, only when changed (Translation prompt…)
     review/render_overrides.json      human adjustments of the rebuilt pages, per block and per page (render window)
     review/figure_edits.json          illustrations removed or turned into text by hand (render window, figure_edits.py)
     render/                           render.py -o <project>/render (Render book: page PNGs, comparisons, layout, report, book.pdf)
@@ -226,7 +227,7 @@ what the files show: a check mark for a finished step, a dot and a blue frame fo
 wait for it, and nothing when it cannot be told. Out of date are: scans that are new or have new settings (1); edits or
 decisions newer than `document.corrected.json` (3); texts without a translation or translated from another wording (4); missing page
 images, or older than the document, the translation or the adjustments, or made with other settings (5; `render.py` notes its options
-in `report.json`). Not looked at: changes of the glossary, prompts or translation model. *Correct words* opens the
+in `report.json`). A changed prompt of the book counts for 4 as well. Not looked at: changes of the glossary or the translation model. *Correct words* opens the
 selected page, or the first one with uncertain words when the selected page has none. *Apply to text* was called *Re-run OCR
 correction* before 0.85.
 
@@ -253,6 +254,10 @@ Before starting it says, in the window and again in a question, when the transla
 first); and it asks about unsaved correction windows like the other runs. Live log, Stop; at the end the header shows
 "translation: N of M units, K flagged". A page run keeps the other pages' translations (translate.py merges, section 7 of
 `TRANSLATION.md`). One run window per project: pipeline, OCR correction and translation never run at the same time.
+
+**Translation prompt** (`gui_prompt.PromptWindow`; Project menu, *Edit…* in the translation window): the prompt and the rules of
+this book, each on a tab with *Back to the default text*. Says how many texts were made with another prompt; the translation window repeats it
+and asks before a run of the whole book. Unsaved changes are asked about on closing, on changing the project and before a run.
 
 **Input folder** of an existing project: shown in the header (path, TIFF count and size, or "folder not found") and at the top
 of *Run pipeline*; changed with Project > *Change input folder…* or *Change…* in the run window (`gui_dialogs.change_input_dir`,
@@ -414,6 +419,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui.py` | no | main window, menu, page list, JSON tabs, recent projects |
 | `workflow.py` | yes | the state of the five steps: done, next, waiting |
 | `gui_dialogs.py` | no | new project, environment window, command dialog |
+| `gui_prompt.py` | no | the translation prompt and rules of one book |
 | `gui_word.py` | no | the word window: correct the marked words of a page one after another |
 | `gui_correction.py` | no | the OCR correction window: page image with marks (editor in stage C); `compose_marks` needs only PIL |
 | `forward.py` | yes | forward autocorrect: the later flags with the same OCR word get a human's correction |

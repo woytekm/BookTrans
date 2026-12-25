@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.87 — a translation prompt for each book
+
+- *Project › Translation prompt…* (also *Edit…* in the translation window) shows the prompt and the rules that go in front of every
+  translation request, and lets you change them for this book only: its region or subject, say. They are kept in the project
+  (`prompts/`); *Back to the default text* returns to BookTrans's own.
+- A changed prompt means that the whole book is translated again. The step row says *prompt changed*, and the translation window says how many
+  texts that concerns and asks before it starts. A run of a few pages is a trial and does not ask. Going back to an earlier
+  wording takes the answers from the cache.
+
 ## 0.86 — size of the project data, rounded step buttons
 
 - The main window shows how much disk space the project's own data takes, beside the size of the scans: *Scans: … (107 TIFF files,

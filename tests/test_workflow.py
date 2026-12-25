@@ -87,3 +87,10 @@ def test_changed_render_settings(book):
 def test_a_broken_file_makes_no_claim(book, monkeypatch):
     monkeypatch.setattr(W, '_translate', lambda p, d: {}['x'])
     assert _states(book)[3] == ('', '')
+
+
+def test_a_changed_prompt_asks_for_a_new_translation(book):
+    book.save_prompt('prompt', 'Another prompt:')
+    assert _states(book)[3:] == [('todo', 'prompt changed'), ('wait', 'after step 4')]
+    book.save_prompt('prompt', book.default_prompt('prompt'))
+    assert _states(book)[3][0] == 'done'

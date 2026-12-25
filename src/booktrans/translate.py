@@ -58,6 +58,17 @@ def read(path):
     return Path(path).read_text(encoding='utf-8').strip()
 
 
+PROMPT_FILES = {'prompt': ROOT / 'prompts' / 'translate_pl.txt', 'rules': ROOT / 'prompts' / 'translate_rules_pl.txt'}
+
+
+def own_mark(base, rules):
+    """'' for BookTrans's own prompt and rules, else a short hash of the two.  Kept with every translated unit, so that a
+    project can tell which texts were made with another prompt."""
+    if (base, rules) == (read(PROMPT_FILES['prompt']), read(PROMPT_FILES['rules'])):
+        return ''
+    return hashlib.sha1((base + '\x1f' + rules).encode('utf-8')).hexdigest()[:10]
+
+
 def last_sentence(text, limit=300):
     t = text.strip()
     parts = re.split(r'(?<=[.!?])\s+', t)
@@ -510,6 +521,9 @@ def harvest(doc, a, call=None):
 
 def run(doc, a, call=None):
     base, rules = read(a.prompt), read(a.rules)
+    mark = own_mark(base, rules)
+    if mark:
+        log.info('translate', 'own prompt or rules: %s, %s' % (a.prompt, a.rules))
     gfiles = glossary_paths(a)
     matcher = G.Matcher(G.load(gfiles))
     log.info('translate', 'glossary: %d entries from %s' % (len(matcher.entries), ', '.join(str(f) for f in gfiles) or '-'))
@@ -577,6 +591,8 @@ def run(doc, a, call=None):
         prompt = build_prompt(base, rules, block, role, upper, text, ctx)
         entry = {'source': text, 'pl': '', 'glossary': [e['de'] + ' = ' + e['pl'] for e, _ in hits if e['status'] in G.USABLE],
                  'flags': []}
+        if mark:
+            entry['own_prompt'] = mark
         review = [e['de'] + ' (' + e['status'] + ')' for e, _ in hits if e['status'] not in G.USABLE]
         if review:
             entry['flags'].append('glossary entries not given to the model: ' + ', '.join(review))
@@ -688,8 +704,8 @@ def main():
     ap.add_argument('--price-in', type=float, help='price per million input tokens, to report a cost')
     ap.add_argument('--price-out', type=float, help='price per million output tokens')
     ap.add_argument('--glossary', nargs='*', type=Path, help='glossary CSV files, first wins (default: the central glossary, glossary_store.central_dir())')
-    ap.add_argument('--prompt', type=Path, default=ROOT / 'prompts' / 'translate_pl.txt')
-    ap.add_argument('--rules', type=Path, default=ROOT / 'prompts' / 'translate_rules_pl.txt')
+    ap.add_argument('--prompt', type=Path, default=PROMPT_FILES['prompt'])
+    ap.add_argument('--rules', type=Path, default=PROMPT_FILES['rules'])
     ap.add_argument('--temperature', type=float, default=0.2)
     ap.add_argument('--max-tokens', type=int, default=4096)
     ap.add_argument('--timeout', type=float, default=600, help='seconds per request')
