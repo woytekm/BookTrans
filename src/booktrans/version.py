@@ -12,11 +12,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = '0.80'
+__version__ = '0.81'
 
 # The last pull request that changed what stages 1-3 make of a scan (lines, regions, OCR text).  Raise it with such a
 # change: the run window then says that the finished scans of a book were read by an older version.
-READING = 71
+READING = 81
 
 REPO_URL = 'https://github.com/woytekm/booktrans'
 HERE = Path(__file__).resolve().parent
