@@ -286,9 +286,12 @@ except that a layout it already has is no change.
 
 **Marked areas** (since 0.77, `areas.py`): a drag on the preview does what the selected tool says: *Measure tilt*, *Mark text area* or
 *Mark picture area*. A click selects an area; *Delete area* (or the Delete key), *Undo*, and for a text area its type and *Read now* act on
-it. A new area replaces all older ones it crosses. Automatic detection stays on for the rest of the page: it works on a copy with the
-areas painted over; a picture it finds across a text area is cut back to its largest part beside the area, one that crosses a picture area is
-dropped. Text beside an area stays automatic. One text area is one block and is not joined to a neighbour on the page; a paragraph
+it. A new area replaces the older ones of its kind it crosses; text and picture may overlap (since 0.89). Automatic detection stays on for the rest of the page: it works on a copy with the
+areas painted over; a picture it finds across a picture area is dropped. A text area on a picture, found or marked, is a hole in it: the
+text is read, and that rectangle of the picture's crop gets the paper tone found there (`docmodel`, `areas.blank`; block fields `holes`
+and `solid`, the parts of the picture with something drawn, which the layout keeps other text off). Only when nothing is drawn beyond the text does
+a found picture end at it, as before. The type chosen for an area is final (`set_apart`: never body text), and a marked list keeps one entry a
+line (`areas.list_breaks`; a translation that lost or repeated a mark is set as running text). Text beside an area stays automatic. One text area is one block and is not joined to a neighbour on the page; a paragraph
 at the end of a page can still go on on the next page. Boxes are stored as fractions of the scan before it is divided and straightened.
 *◀ Prev* / *Next ▶* or PageUp / PageDown go through the scans.
 Zoom with +, − or Ctrl/Cmd and the wheel; dashed outlines show what the last run found.

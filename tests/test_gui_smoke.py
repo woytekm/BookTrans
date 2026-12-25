@@ -1143,8 +1143,16 @@ def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
         drag(.2, .7, .9, .9, side=1)                               # on the right page
         assert [x['kind'] for x in got()] == ['text', 'text', 'picture'] and got()[2]['box'][0] > w._shown[2]
         assert w.area_lbl.cget('text') == 'Area 3 of 3: picture' and str(w.read_btn.cget('state')) == 'disabled'
-        drag(.3, .15, .7, .55)                                     # crosses both text areas
-        assert [x['kind'] for x in got()] == ['picture', 'picture'] and '2 older areas' in w.read_lbl.cget('text')
+        drag(.3, .15, .7, .55)                                     # over both text areas: they stay, holes in the picture
+        assert [x['kind'] for x in got()] == ['text', 'text', 'picture', 'picture'] and 'older' not in w.read_lbl.cget('text')
+        drag(.4, .3, .4, .3)
+        assert w.area_lbl.cget('text') == 'Area 4 of 4: picture'
+        drag(.4, .18, .4, .18)                                     # the text on the picture, not the picture
+        assert w.area_lbl.cget('text') == 'Area 1 of 4: text'
+        w.mode_btns['text'].invoke()
+        drag(.05, .05, .55, .65)                                   # crosses both text areas
+        assert [x['kind'] for x in got()] == ['picture', 'picture', 'text'] and '2 older areas' in w.read_lbl.cget('text')
+        w.undo_btn.invoke()
         w.undo_btn.invoke()
         assert [x['kind'] for x in got()] == ['text', 'text', 'picture']
         drag(.3, .15, .3, .15)                                     # a click selects
