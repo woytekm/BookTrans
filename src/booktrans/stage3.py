@@ -162,6 +162,27 @@ def classify(data, stage1, threshold):
     return data
 
 
+def draw_debug(stage1,data,stage1_dir,path):
+    # Diagnostic overlay on the original spread: illustration geometry is
+    # emphasized, and OCR lines are coloured by translation eligibility.
+    try:
+        src=np.hstack(load_pages(stage1,stage1_dir,data['source_file']))
+        dbg=cv2.cvtColor(src,cv2.COLOR_RGB2BGR).copy()
+        for p in data['pages']:
+            ox=p['x_offset']
+            for im in p.get('illustrations',[]):
+                x1,y1,x2,y2=im['bbox']; x1+=ox; x2+=ox
+                cv2.rectangle(dbg,(x1,y1),(x2,y2),(0,0,255),4)
+                cv2.putText(dbg,im['object_id'],(x1+4,max(18,y1-6)),cv2.FONT_HERSHEY_SIMPLEX,.55,(0,0,255),2,cv2.LINE_AA)
+            for r in p.get('regions',[]):
+                for ln in r.get('lines',[]):
+                    x1,y1,x2,y2=ln['bbox']; x1+=ox; x2+=ox
+                    c=(0,0,255) if ln.get('content_context')=='illustration_text' else (0,150,0)
+                    cv2.rectangle(dbg,(x1,y1),(x2,y2),c,1)
+        cv2.imwrite(str(path),dbg)
+    except Exception as exc:
+        print(f'warning: could not create debug overlay: {exc}')
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('stage2_json',type=Path)
@@ -183,32 +204,14 @@ def main():
     a.output.mkdir(parents=True,exist_ok=True)
     out=a.output/'page_structure_stage3.json'
     out.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
-    # Diagnostic overlay on the original spread: illustration geometry is
-    # emphasized, and OCR lines are coloured by translation eligibility.
-    try:
-        src=np.hstack(load_pages(stage1,a.stage1_json.parent,data['source_file']))
-        dbg=cv2.cvtColor(src,cv2.COLOR_RGB2BGR).copy()
-        for p in data['pages']:
-            ox=p['x_offset']
-            for im in p.get('illustrations',[]):
-                x1,y1,x2,y2=im['bbox']; x1+=ox; x2+=ox
-                cv2.rectangle(dbg,(x1,y1),(x2,y2),(0,0,255),4)
-                cv2.putText(dbg,im['object_id'],(x1+4,max(18,y1-6)),cv2.FONT_HERSHEY_SIMPLEX,.55,(0,0,255),2,cv2.LINE_AA)
-            for r in p.get('regions',[]):
-                for ln in r.get('lines',[]):
-                    x1,y1,x2,y2=ln['bbox']; x1+=ox; x2+=ox
-                    c=(0,0,255) if ln.get('content_context')=='illustration_text' else (0,150,0)
-                    cv2.rectangle(dbg,(x1,y1),(x2,y2),c,1)
-        cv2.imwrite(str(a.output/'debug_stage3.png'),dbg)
-    except Exception as exc:
-        print(f'warning: could not create debug overlay: {exc}')
+    if log.debug_images(): draw_debug(stage1,data,a.stage1_json.parent,a.output/'debug_stage3.png')
 
     summary={'pages':len(data.get('pages',[])),'illustrations':sum(p['classification']['illustration_count'] for p in data['pages']),
              'page_text_lines':sum(p['classification']['line_counts']['page_text'] for p in data['pages']),
              'caption_lines':sum(p['classification']['line_counts']['caption'] for p in data['pages']),
              'illustration_text_lines':sum(p['classification']['line_counts']['illustration_text'] for p in data['pages']),
              'mixed_regions':sum(r.get('content_context')=='mixed' for p in data['pages'] for r in p.get('regions',[])),
-             'output':str(out),'debug':str(a.output/'debug_stage3.png')}
+             'output':str(out)}
     print(json.dumps(summary,indent=2))
 
 if __name__=='__main__': main()

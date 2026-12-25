@@ -360,9 +360,9 @@ def main():
             Image.fromarray(fp).save(args.output/fname,compress_level=1)
             rec.update({'page_image_full':fname,'full_width':fp.shape[1],'full_height':fp.shape[0]})
         spread['pages'].append(rec)
-    # Debug overlay on the deskewed spread (same geometry as the original).
     all_regions=[r for p in spread['pages'] for r in p['regions']]
-    draw_debug(np.hstack(deskewed),all_regions,args.output/'debug_layout.png')
+    if log.debug_images():        # overlay on the deskewed spread (same geometry as the original)
+        draw_debug(np.hstack(deskewed),all_regions,args.output/'debug_layout.png')
     with open(args.output/'page_structure.json','w',encoding='utf-8') as f:
         json.dump(spread,f,ensure_ascii=False,indent=2,default=lambda o: o.item() if hasattr(o, 'item') else str(o))
     print(json.dumps({'input':str(args.input),'pages':len(spread['pages']),'regions':len(all_regions),'output':str(args.output/'page_structure.json')},indent=2))

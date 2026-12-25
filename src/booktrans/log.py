@@ -16,6 +16,11 @@ def verbose():
     return os.environ.get('BOOKTRANS_VERBOSE') == '1'
 
 
+def debug_images():
+    """Whether the stages write overlays of what they found (``booktrans.py --debug-images``); nothing reads them."""
+    return os.environ.get('BOOKTRANS_DEBUG_IMAGES') == '1'
+
+
 def _out(tag, msg):
     sys.stderr.write('[%6.1fs] %-7s %s\n' % (time.time() - _T0, tag, msg))
     sys.stderr.flush()

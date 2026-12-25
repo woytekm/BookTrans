@@ -546,6 +546,19 @@ def build_regions(lines, body):
     return regs
 
 
+def draw_debug(src,result,base,path):
+    dbg=cv2.cvtColor(src,cv2.COLOR_RGB2BGR).copy()
+    colors={'heading':(0,140,255),'paragraph':(0,180,0),'caption':(200,0,200),'footnote_or_footer':(180,100,0),'author_byline_candidate':(255,120,0),'contents_entry':(0,160,160)}
+    for p in result['pages']:
+        for r in p['regions']:
+            x1,y1,x2,y2=r['bbox']; x1+=p['x_offset']; x2+=p['x_offset']; c=colors.get(r['type'],(0,180,0))
+            cv2.rectangle(dbg,(x1,y1),(x2,y2),c,2); cv2.putText(dbg,f"{p['page']}:{r['id']} {r['type']}",(x1,max(14,y1-5)),cv2.FONT_HERSHEY_SIMPLEX,.4,c,1,cv2.LINE_AA)
+    for p in base['pages']:
+        for r in p['regions']:
+            if 'image' in r['type'] or 'drawing' in r['type']:
+                x1,y1,x2,y2=r['bbox_global']; cv2.rectangle(dbg,(x1,y1),(x2,y2),(200,0,200),3)
+    cv2.imwrite(str(path),dbg)
+
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument('input',type=Path); ap.add_argument('--stage1-json',type=Path,default=Path('out1/page_structure.json'))
     ap.add_argument('-o','--output',type=Path,default=Path('stage2_out')); ap.add_argument('--lang',default='deu')
@@ -649,19 +662,9 @@ def main():
                                 'scale':f,'page_image_full':p.get('page_image_full'),
                                 'estimated_body_glyph_height':round(body,1),'regions':regs,'line_count':len(lines),**page_extra})
     (a.output/'page_structure_stage2.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf8')
-    dbg=cv2.cvtColor(src,cv2.COLOR_RGB2BGR).copy()
-    colors={'heading':(0,140,255),'paragraph':(0,180,0),'caption':(200,0,200),'footnote_or_footer':(180,100,0),'author_byline_candidate':(255,120,0),'contents_entry':(0,160,160)}
-    for p in result['pages']:
-        for r in p['regions']:
-            x1,y1,x2,y2=r['bbox']; x1+=p['x_offset']; x2+=p['x_offset']; c=colors.get(r['type'],(0,180,0))
-            cv2.rectangle(dbg,(x1,y1),(x2,y2),c,2); cv2.putText(dbg,f"{p['page']}:{r['id']} {r['type']}",(x1,max(14,y1-5)),cv2.FONT_HERSHEY_SIMPLEX,.4,c,1,cv2.LINE_AA)
-    for p in base['pages']:
-        for r in p['regions']:
-            if 'image' in r['type'] or 'drawing' in r['type']:
-                x1,y1,x2,y2=r['bbox_global']; cv2.rectangle(dbg,(x1,y1),(x2,y2),(200,0,200),3)
-    cv2.imwrite(str(a.output/'debug_stage2.png'),dbg)
+    if log.debug_images(): draw_debug(src,result,base,a.output/'debug_stage2.png')
     summary={'pages':len(result['pages']),'lines':sum(x['line_count'] for x in result['pages']),
              'regions':sum(len(x['regions']) for x in result['pages']),'paragraphs':sum(sum(r['type']=='paragraph' for r in x['regions']) for x in result['pages']),
-             'json':str(a.output/'page_structure_stage2.json'),'debug':str(a.output/'debug_stage2.png')}
+             'json':str(a.output/'page_structure_stage2.json')}
     print(json.dumps(summary,indent=2))
 if __name__=='__main__': main()
