@@ -264,7 +264,8 @@ checklist of the input folder's scans with their state, done / incomplete / new 
 *Keep finished spreads*). The warning line names the spreads and what a redo can invalidate: where a paragraph's
 German text comes out different it is translated again, its corrections are carried over (section 6), and Block-tab text edits
 (keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
-`stages/<scan>/reading.json`, or one below `version.READING`) the window says so, and *Redo them* fills the field. A name that matches no scan is reported before the run starts.
+`stages/<scan>/reading.json`, or one below `version.READING`) the window opens with a question
+(`gui_run.OutdatedDialog`): *Redo them* fills the field, *Cancel* leaves it; the same offer stays as a line in the window. A name that matches no scan is reported before the run starts.
 
 **Clear project data** (`gui_dialogs.ClearDataDialog`, Project menu; `Project.data_parts` / `Project.clear_data`): removes the
 results of processing for a fresh start; `project.json` (all settings) is always kept. Ticked by default: the pipeline output
