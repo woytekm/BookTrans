@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.88 — the facts of the project in a bar with fields
+
+- The line with folder, sizes and counts in the main window is now a lighter bar across the window with one value per field: scans folder,
+  TIFF files, their size, project data, text, translated, flagged. It no longer wraps: a long folder is shortened in the
+  middle, and a click on it opens the folder.
+
 ## 0.87 — a translation prompt for each book
 
 - *Project › Translation prompt…* (also *Edit…* in the translation window) shows the prompt and the rules that go in front of every

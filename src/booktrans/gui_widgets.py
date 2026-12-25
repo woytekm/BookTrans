@@ -40,6 +40,7 @@ FIND_BG, FIND_CUR_BG = '#6b5a12', '#a35d10'                                # sea
 CHECK_COLORS = {'collision': '#ff4d4d', 'overflow': '#ff8c1a', 'drift': '#c792ea', 'blank': '#6cb6ff',
                 'loose': '#e6c229', 'tight': '#e6c229'}
 AREA_COLORS = {'text': '#ffb02e', 'picture': '#c792ea'}                    # scan settings: areas marked by hand
+INFO_BG = '#35383c'                                                        # main window: the bar with the facts of the project
 STEP_BG, STEP_HOVER, STEP_NEXT = '#35383c', '#41454a', '#6ea8fe'           # main window: a step, mouse over it, frame of the next one
 BLOCK_OUTLINE, SELECT_OUTLINE, ADJUSTED_OUTLINE = '#5a6f8a', '#33d17a', '#2fa8d6'
 
@@ -297,6 +298,70 @@ def apply_dark_theme(root):
     st.configure('TLabelframe', background=BG, bordercolor=BORDER)
     st.configure('TLabelframe.Label', background=BG, foreground=FG)
     return st
+
+
+def shorten_middle(text, width, measure):
+    """``text`` cut in the middle (…) to at most ``width`` pixels; the end, which tells folders apart, gets the larger part."""
+    if measure(text) <= width:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:                                     # the most characters that fit
+        n = (lo + hi + 1) // 2
+        head = n // 4
+        if measure(text[:head] + '\u2026' + text[len(text) - (n - head):]) <= width:
+            lo = n
+        else:
+            hi = n - 1
+    head = lo // 4
+    return text[:head] + '\u2026' + text[len(text) - (lo - head):] if lo else '\u2026'
+
+
+class InfoBar(tk.Frame):
+    """One line of fields, each with a caption and one value.  The first field takes the room that is left and shortens its
+    value in the middle; the others are as wide as their text, so that nothing ever wraps."""
+
+    def __init__(self, master, on_first=None):
+        super().__init__(master, background=INFO_BG)
+        self.on_first = on_first                       # called on a click on the first value
+        self.fields, self._full = {}, ''
+        self._font = tkfont.nametofont('TkDefaultFont').copy()
+        self._font.configure(size=11 if MAC else 9)
+
+    def show(self, fields):
+        """``fields``: [(key, caption, value, colour or None)]."""
+        for w in self.winfo_children():
+            w.destroy()
+        self.fields = {}
+        self._full = fields[0][2] if fields else ''
+        # the last fields are packed first, from the right: in a narrow window it is the first one that gives way
+        for k in range(len(fields) - 1, -1, -1):
+            key, caption, value, colour = fields[k]
+            f = tk.Frame(self, background=INFO_BG)
+            f.pack(side='right' if k else 'left', fill='both' if not k else 'y', expand=not k)
+            if k:
+                tk.Frame(f, background=BG, width=2).pack(side='left', fill='y')
+            tk.Label(f, text=caption, font=self._font, background=INFO_BG, foreground=MUTED, borderwidth=0).pack(side='left', padx=(8, 4), pady=6)
+            v = tk.Label(f, text=value, font=self._font, background=INFO_BG, foreground=colour or FG, borderwidth=0, anchor='w')
+            v.pack(side='left', padx=(0, 8), fill='x', expand=not k)
+            if not k:
+                v.configure(width=1)                   # its size comes from the bar, not from the text
+                v.bind('<Configure>', lambda e: self._fit(e.width))
+                if self.on_first:
+                    v.configure(cursor='pointinghand' if MAC else 'hand2')
+                    v.bind('<ButtonRelease-1>', lambda _e: self.on_first())
+            self.fields[key] = v
+
+    def _fit(self, width):
+        v = next(reversed(self.fields.values()))       # the first field is made last
+        text = shorten_middle(self._full, width - 2, self._font.measure)
+        if v.cget('text') != text:
+            v.configure(text=text)
+
+    def value(self, key):
+        """The whole value of a field ('' when there is no such field)."""
+        if key not in self.fields:
+            return ''
+        return self._full if key == list(self.fields)[-1] else self.fields[key].cget('text')
 
 
 class StepButton(tk.Canvas):

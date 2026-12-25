@@ -1,6 +1,7 @@
 """The render window under a display: builds, lays out the demo, navigates, selects blocks, applies adjustments and
 settings, runs a full render.  Skipped without tkinter or a display."""
 import json
+from pathlib import Path
 import sys
 import time
 
@@ -191,7 +192,7 @@ def test_input_folder_is_shown_and_can_be_changed(win, monkeypatch, tmp_path):
     from PIL import Image
     import gui_dialogs
     old = app.project.input_dir
-    assert old in app.info_lbl.cget('text')
+    assert old == app.info.value('folder').replace('~', str(Path.home()))
     new = tmp_path / 'scans2'
     new.mkdir()
     Image.new('L', (4, 3)).save(str(new / 'x.tif'))
@@ -204,7 +205,7 @@ def test_input_folder_is_shown_and_can_be_changed(win, monkeypatch, tmp_path):
     rw._change_input()
     assert app.project.input_dir == str(new) and 'x.tif' in asked[-1] and 'without --resume' in asked[-1]
     assert str(new) in rw.input_lbl.cget('text') and '1 TIFF file' in rw.input_lbl.cget('text')
-    assert rw.what.get() == 'scratch' and str(new) in app.info_lbl.cget('text')
+    assert rw.what.get() == 'scratch' and str(new) == app.info.value('folder').replace('~', str(Path.home()))
     assert json.loads(app.project.file.read_text(encoding='utf-8'))['input_dir'] == str(new)
     monkeypatch.setattr(gui_dialogs.filedialog, 'askdirectory', lambda **k: '')  # cancelled: nothing changes
     app.change_input()
