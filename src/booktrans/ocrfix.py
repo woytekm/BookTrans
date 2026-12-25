@@ -37,6 +37,7 @@ import math
 import re
 import sys
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -47,6 +48,7 @@ import log             # noqa: E402
 ROOT = HERE.parent.parent
 DICT_DIR = ROOT / 'dictionaries'
 VOCAB = ROOT / 'glossary' / 'vocabulary.txt'
+FIRST_NAMES = ROOT / 'glossary' / 'first_names.txt'
 SOURCES = {
     'de-100k.txt': 'https://raw.githubusercontent.com/wolfgarbe/SymSpell/master/SymSpell.FrequencyDictionary/de-100k.txt',
     'de_DE_frami.dic': 'https://raw.githubusercontent.com/LibreOffice/dictionaries/master/de/de_DE_frami.dic',
@@ -56,6 +58,7 @@ SOURCES = {
 MIN_AUTO_LEN = 5       # shorter unknown words are only flagged (too little evidence)
 NAME_RISK_COST = 0.6   # a capitalised word may be a name: above this cost it is changed only if the candidate is a common word
 NAME_RISK_COUNT = 10000
+ATTESTED = 5           # a one-letter change of a capitalised word needs the replacement this many times in the book per misprint
 AUTO_MAX = 1.0         # highest candidate cost that may be applied without a human
 MARGIN = 0.29          # the best candidate must be this much cheaper than the runner-up ...
 COMPOUND_PENALTY = 0.5  # a candidate known only as a compound of known words costs this much more
@@ -96,6 +99,11 @@ SEG_STOP = STOP - {'er', 'es', 'du', 'ab', 'je', 'ob', 'ihr', 'sie', 'wir', 'uns
 ABBREV_GLUE = re.compile(r'(?<![A-Za-zÄÖÜäöüß])([A-Z])\.(?=[a-zäöüß]{2,})')
 TOKEN = re.compile(r"[^\W_]+(?:-[^\W_]+)*", re.U)
 ROMAN = re.compile(r'^[IVXLCDM]+$')
+# what stands right before a name: an initial (not "z. B."), a shortened first name or title, a title or a kind of place
+BEFORE_NAME = re.compile(r'''(?:(?<![\w.])(?<!z\.)(?<!z\.\s)[A-ZÄÖÜ]\.|\b(?:Dr|Prof|Frhr|Wilh|Joh|Jos|Friedr|Heinr|Chr|Ph|Th|Aug|Ferd|Herm|Ludw)\.
+    |\b(?:Herrn?|Frau|Bischofs?|Herzogs?|Herzogin|Grafen?|Gräfin|Fürst|Freiherr|Pfarrer|Baurat|Professor|Architekt|Kunstmaler|Bildhauer|Kreis))
+    [\s-]*(?:(?:von|v\.)\s*)?$''', re.X | re.I)
+ENDINGS = ('s', 'es', 'n', 'en', 'r', 'er', 'ern', 'ers')      # Neisse -> Neisser, Neisses
 
 
 def dl_distance(a, b):
@@ -131,6 +139,43 @@ def fetch(dest=DICT_DIR):
         with urllib.request.urlopen(url, timeout=120) as r:
             (dest / name).write_bytes(r.read())
     log.info('fetch', 'done: %s' % dest)
+
+
+def ss_as_sz(tok):
+    """The spellings with ß of a word in capitals, which have none: GROSSES -> großes."""
+    if not tok.isupper() or 'SS' not in tok:
+        return []
+    parts = tok.lower().split('ss')
+    return [''.join(p + j for p, j in zip(parts, js + ('',))) for js in itertools.product(('ss', 'ß'), repeat=min(len(parts) - 1, 4))
+            if 'ß' in js] if len(parts) <= 5 else []
+
+
+def load_first_names(path=FIRST_NAMES):
+    if not Path(path).exists():
+        return set()
+    return {w.lower() for ln in Path(path).read_text(encoding='utf-8').splitlines() for w in ln.split('#')[0].split()}
+
+
+class BookWords:
+    """How often a word is printed in the book (raw OCR): what a real misreading and a rare name differ in."""
+
+    def __init__(self, texts=()):
+        self.all, self.capital = Counter(), Counter()
+        self._own = None
+        for t in texts:
+            for m in TOKEN.finditer(t):
+                for w in m.group(0).split('-'):
+                    self.all[w.lower()] += 1
+                    if w[:1].isupper():
+                        self.capital[w.lower()] += 1
+        sz, ss = (sum(n for w, n in self.all.items() if x in w) for x in ('ß', 'ss'))
+        self.prints_sz = sz * 4 >= ss                 # False: the book writes Strasse, so "ss" is no sign of a name
+
+    def own_part(self, lw, new):
+        """A word the book prints on its own again and again, at the end of ``lw`` but not of ``new`` (Hof|baude)."""
+        if self._own is None:
+            self._own = {w for w, n in self.all.items() if n >= 3 and len(w) >= 5}
+        return any(lw[i:] in self._own and not new.endswith(lw[i:]) for i in range(1, len(lw) - 4))
 
 
 class Lexicon:
@@ -231,10 +276,16 @@ class Lexicon:
     def _part(self, p):
         return len(p) >= 4 and p not in STOP and (p in self.freq or p in self.names or self._hs(p))
 
+    def inflected_name(self, w):
+        """A name of the glossary with an ending: Neisser, Kreuzburger."""
+        lw = w.lower()
+        return w[:1].isupper() and any(lw.endswith(e) and len(w) - len(e) >= 5 and self.cased.get(lw[:-len(e)], '')[:1].isupper()
+                                       for e in ENDINGS)
+
     def known(self, w):
         k = self._known.get(w)
         if k is None:
-            k = self.known_word(w) or self.is_compound(w.lower())
+            k = self.known_word(w) or self.is_compound(w.lower()) or any(self._word(v) or self.is_compound(v) for v in ss_as_sz(w)) or self.inflected_name(w)
             self._known[w] = k
         return k
 
@@ -430,7 +481,7 @@ class Checker:
             return None, 'weak_candidate'
         if len(tok) < pol['min_len'] and b.text not in self.lex.cased.values():
             return None, 'short_word'     # (a project/glossary name is evidence enough)
-        if pol['name_risk'] and tok[:1].isupper() and not tok.isupper() and b.cost > NAME_RISK_COST \
+        if pol['name_risk'] and tok[:1].isupper() and b.cost > NAME_RISK_COST \
                 and b.count < NAME_RISK_COUNT and b.rule != 'lost_space':
             return None, 'name_risk'
         if len(cands) > 1:
@@ -444,7 +495,7 @@ class Checker:
         lex = self.lex
         lw = tok.lower()
         c = lex.count(lw)
-        if len(lw) < 3 or c > SUSPECT_MAX_FREQ or tok in lex.names or lw in lex.names:
+        if len(lw) < 3 or c > SUSPECT_MAX_FREQ or tok in lex.names or lw in lex.names or lex.inflected_name(tok):
             return []
         out = []
         for key, reps in CONF_BY_KEY.items():
@@ -465,8 +516,10 @@ class Checker:
 
 # ---------------------------------------------------------------- text
 class Fixer:
-    def __init__(self, lex, suggest=True, accepted=(), aggressive=False):
+    def __init__(self, lex, suggest=True, accepted=(), aggressive=False, book=None, first_names=None):
         self.lex = lex
+        self.book = book or BookWords()
+        self.first_names = load_first_names() if first_names is None else {w.lower() for w in first_names}
         self.aggressive = aggressive
         self.ck = Checker(lex, suggest, 'aggressive' if aggressive else 'strict')
         self.accepted = {w.lower() for w in accepted}
@@ -502,10 +555,17 @@ class Fixer:
                 if tok.lower() in self.accepted:
                     continue
                 kind, cand, cands = res
+                sure = False
+                if kind == 'fix' and self.ck.pol['name_risk'] and tok[:1].isupper() and tok.isalpha():
+                    why = self._maybe_name(tok, cand, text, start, end)
+                    if why:
+                        kind, sure = 'name_risk', why == 'name'
                 if kind == 'fix':
                     edits.append((start, end, cand.text, cand.rule, cand.cost, tok, cand.text))
                 else:
                     flags.append(self._flag(unit_id, tok, start, kind, cands, text, key))
+                    if sure:
+                        flags[-1]['severity'] = 'low'
         edits.sort(key=lambda e: (e[0], e[1]))
         out, last = [], 0
         for s, e, rep, rule, cost, before, after in edits:
@@ -517,6 +577,43 @@ class Fixer:
             corrections.append({'unit': unit_id, 'offset': s, 'before': before, 'after': after, 'rule': rule, 'cost': cost})
         out.append(text[last:])
         return ''.join(out), corrections, flags
+
+    def _beside_name(self, text, start, end):
+        """The words around say it is a name: ``F. Eitner``, ``Johann von Sitsch``, ``KASTNER, AUGUST``, ``Kreis Grottk``."""
+        before = text[max(0, start - 40):start]
+        if BEFORE_NAME.search(before):
+            return True
+        m = re.search(r'([^\W\d_]+)[\s-]+(?:(?:von|v\.)\s*)?$', before)
+        if m and m.group(1)[:1].isupper() and m.group(1).lower() in self.first_names:
+            return True
+        m = re.match(r',\s*([^\W\d_]+)', text[end:end + 30])
+        return bool(m and m.group(1).lower() in self.first_names)
+
+    def _maybe_name(self, tok, cand, text, start, end):
+        """Why a capitalised word keeps its spelling although there is a candidate: 'name' (the book says so), 'unsure'
+        (nothing speaks for the candidate), '' (correct it).  A wrong name goes into the translation unseen, a flag is seen."""
+        if cand.rule == 'lost_space':
+            if re.search(r'[a-zäöüß][A-ZÄÖÜ]', tok):
+                return ''
+            if self.book.own_part(tok.lower(), cand.text.lower()):
+                return 'name'
+            parts = cand.text.lower().split()            # Museum in, Portal mit einer; not Rath manns dorf, Chor in ski
+            return '' if parts[0] in STOP or parts[-1] in STOP or any(p in STOP and len(p) > 2 for p in parts) else 'unsure'
+        lw, new = tok.lower(), cand.text.lower()
+        n, attested = max(self.book.all[lw], 1), self.book.capital[new]
+        if new.strip('.') == lw:                        # only the dot of an abbreviation is added
+            return ''
+        beside = self._beside_name(text, start, end)
+        if cand.rule == 'ocr_confusion' or new in self.lex.cased:       # a typical slip, or a name of the glossary
+            if attested or new in self.lex.cased:
+                return ''
+            again = n >= 2 and (self.book.prints_sz or lw != new.replace('ß', 'ss'))
+            if beside or again or self.book.own_part(lw, new):
+                return 'name'
+            return 'unsure' if len(tok) < 9 and cand.count < NAME_RISK_COUNT else ''
+        if beside or n >= 3 or self.book.own_part(lw, new):
+            return 'name'
+        return '' if attested >= ATTESTED * n else 'unsure'
 
     def _classify(self, tok, followed_by_dot):
         """None (fine) | ('fix', cand, cands) | (reason, None, cands)."""
@@ -642,7 +739,8 @@ def cmd_run(a):
             '; %d carried over to a new OCR text' % len(found) if found else '',
             '; %d set aside (their text changed)' % len(stale) if stale else ''))
     proposals = load_proposals(review_path)
-    fixer = Fixer(lex, suggest=not a.no_suggest, accepted=accepted, aggressive=a.aggressive)
+    fixer = Fixer(lex, suggest=not a.no_suggest, accepted=accepted, aggressive=a.aggressive,
+                  book=BookWords(u['text'] for u in doc['units']))
     log.info('ocrfix', '%d units' % len(doc['units']))
     cors, flags = run(doc, fixer, res)
     for f in flags:                      # proposals of ocrreview.py survive a new run

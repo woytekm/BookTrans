@@ -1,0 +1,13 @@
+# First names as printed in German books (with Latin, Polish and Czech ones common in Silesia).  ocrfix.py: an unknown
+# word next to one of them is taken for a surname and never corrected without a human.  Any number per line, # is a comment.
+Adalbert Adam Adolf Adolph Agnes Albert Albrecht Alexander Alfred Alfons Alois Andreas Anna Anton Antonius Arnold Artur Arthur August
+Augustin Balthasar Barbara Bartholomäus Benedikt Benno Bernhard Bernhardt Berthold Boleslaus Bruno Carl Casimir Caspar Charlotte
+Christian Christina Christine Christoph Clemens Conrad Cornelius Cyriakus Daniel David Dietrich Dorothea Eberhard Eduard Elisabeth Emil
+Erasmus Erhard Erich Ernst Erwin Eugen Eva Ewald Felix Ferdinand Florian Franz Franziskus Friedrich Fritz Gabriel Georg Gerhard Gertrud
+Gottfried Gotthard Gottlieb Gregor Günther Gustav Hans Hedwig Heinrich Heinz Helena Helene Hermann Herbert Hieronymus Hubert Hugo Ignatz
+Ignaz Jakob Jacob Jan Joachim Johann Johanna Johannes Josef Joseph Julius Karl Kasimir Kaspar Katharina Klara Konrad Kunigunde Kurt
+Ladislaus Laurentius Leo Leonhard Leopold Lorenz Lothar Louis Ludwig Lukas Magdalena Margarete Margarethe Maria Marie Martha Martin Mathias
+Matthäus Matthias Max Maximilian Melchior Michael Moritz Nikolaus Nicolaus Oskar Oswald Otto Paul Paulus Peter Petrus Philipp Rainer
+Reinhard Reinhold Richard Robert Rochus Rudolf Rudolph Sebastian Siegfried Siegmund Sigismund Simon Sophie Stanislaus Stefan Stephan
+Susanna Theodor Theodora Thomas Tobias Ulrich Urban Ursula Valentin Veit Viktor Vinzenz Walter Walther Wenzel Wenzeslaus Werner Wilhelm
+Wilhelmine Wladislaus Wolf Wolfgang Zacharias

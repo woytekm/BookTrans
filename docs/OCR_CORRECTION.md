@@ -66,6 +66,21 @@ least `MARGIN` (0.29) more, or the best is `FREQ_RATIO` (50) times more frequent
 a name) is changed above cost 0.6 only if the candidate is a common word. All constants are at the top of
 `ocrfix.py`.
 
+**Names** (since 0.76, `Fixer._maybe_name`). A capitalised word, in capitals or not, also needs evidence from the book, because a wrong
+name reaches the translation unseen while a flag is seen. `BookWords` counts the raw OCR words of the whole document.
+
+- `edit_distance` candidate: applied only if the book prints the replacement with a capital at least `ATTESTED` (5) times per
+  occurrence of the misprint, and nothing says "name".
+- `ocr_confusion` or glossary candidate: applied if the book prints the replacement or the glossary has it; otherwise not when
+  something says "name", or when a short word would become a rare one.
+- `lost_space`: applied if a function word is split off (`Museumin`), not for parts like `Rath manns dorf`.
+- What says "name": an initial, shortened or full first name (`glossary/first_names.txt`), title or `Kreis` before the word, a first name
+  after a comma (`KASTNER, AUGUST`), the word itself recurring, or a recurring word of the book at its end (`Hofbaude`). A recurring
+  `ss` for `ß` does not count in a book that hardly prints `ß`.
+
+The flag is `name_risk`: severity low (watch) when something says "name", medium when there is no evidence either way. Not every wrong
+change is caught: `Ritschen` (a place) still becomes the glossary's `Pitschen`.
+
 **Aggressive mode** (`ocrfix.py run --aggressive`, or `booktrans.py --aggressive-ocr-fix`): the same candidates, a
 looser decision (`POLICIES['aggressive']` at the top of `ocrfix.py`): cost up to 1.5 (two substitutions, a
 compound-only result, an edit plus a bit, a lost space between rarer words), the runner-up only needs to be 0.1
@@ -104,8 +119,8 @@ number, so it stays valid as long as the unit text does not change.
   needs Java and ~200 MB): ambiguous cases are flagged instead of decided by context.
 - A real word produced by a slip (`Fin`, `Sie` for `Die`) is only caught by the `suspect` heuristic.
 - Candidates from the frequency list are lower case; a split-off noun is not capitalised (`der mitte`).
-- Names that are neither in the glossary nor in the vocabulary are flagged (low severity), never changed above
-  cost 0.6. Fill the glossary/vocabulary to reduce flags.
+- Names that are neither in the glossary nor in the vocabulary are flagged (low severity), never changed
+  without evidence from the book. Fill the glossary/vocabulary to reduce flags.
 - Digits misread as digits (3/5) are not detected.
 
 ## LLM-assisted review (stage 5b, `ocrreview.py`)
