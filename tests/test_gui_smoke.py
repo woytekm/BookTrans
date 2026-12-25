@@ -1233,6 +1233,71 @@ def test_scan_settings_ask_before_changes_are_lost(tmp_path, demo_dir, monkeypat
         a.quit_app()
 
 
+def test_claude_suggests_the_areas_of_a_scan(tmp_path, demo_dir, monkeypatch):
+    import gui_scans
+    asked, calls, reply = [], [], {}
+    monkeypatch.setattr(gui_scans.messagebox, 'askyesno', lambda title, msg, **k: (asked.append(msg), len(asked) > 1)[1])
+
+    def suggest(img, tilt, model, timeout):
+        calls.append(tilt)
+        if 'error' in reply:
+            raise RuntimeError(reply['error'])
+        return reply['L' if len(calls) % 2 else 'R'] if tilt != 1.5 else reply['R']
+    monkeypatch.setattr(gui_scans.claude_areas, 'suggest', suggest)
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.open_scans()
+        w = a.scans_window
+        assert str(w.claude_btn.cget('state')) == 'disabled'
+        pump(a, lambda: w._shown and w._geo)
+
+        def press():
+            w.claude_btn.invoke()
+            assert str(w.claude_btn.cget('state')) == 'disabled'
+            pump(a, lambda: not w._asking)
+        same = {'page': 'text', 'tilt': 2.0, 'areas': [{'kind': 'text', 'role': 'heading', 'box': [.4, .45, .6, .55]},
+                                                       {'kind': 'picture', 'box': [.1, .7, .2, .8]}]}
+        reply.update(L=same, R=same)
+        press()
+        s = w.scans['demo_0001']
+        fold = w._shown[2]
+        assert s['straighten'] == {'L': 2.0, 'R': 2.0} and [x['kind'] for x in s['areas']] == ['text', 'picture'] * 2
+        x1, y1, x2, y2 = s['areas'][0]['box']                        # in the middle of the page a tilt moves nothing
+        assert abs(x1 - .4 * fold) < .001 and abs(x2 - .6 * fold) < .001 and abs(y1 - .45) < .001 and abs(y2 - .55) < .001
+        assert s['areas'][2]['box'][0] > fold and s['areas'][1]['box'][1] != .7
+        side, bx1, by1, *_ = w._to_screen(s['areas'][1]['box'])       # on the straightened page it is where Claude saw it
+        _, gx, gy, gw, gh = w._geo[0]
+        assert side == 'L' and abs((bx1 - gx) / gw - .1) < .003 and abs((by1 - gy) / gh - .7) < .003
+        assert '2 text and 2 picture areas' in w.read_lbl.cget('text') and 'left page straightened by 2' in w.read_lbl.cget('text')
+        assert a.project.scans == {} and w.unsaved()
+        w.claude_btn.invoke()                                        # there are areas: asked, declined
+        assert '4 marked areas' in asked[0] and not w._asking
+        w.undo_btn.invoke()                                          # one step takes back the tilt and the areas
+        assert 'demo_0001' not in w.scans
+
+        w._change('straighten', {'L': 1.5})                          # a value set by hand is passed on and stays
+        w._refresh()
+        reply['R'] = {'page': 'contents', 'tilt': None, 'areas': []}
+        calls.clear()
+        press()
+        assert sorted(calls, key=str) == [1.5, None] and w.scans['demo_0001'] == {'straighten': {'L': 1.5}}
+        assert 'table of contents' in w.read_lbl.cget('text')
+        reply['error'] = 'not logged in'
+        press()
+        assert 'did not work: not logged in' in w.read_lbl.cget('text')
+        del reply['error']
+        w.claude_btn.invoke()
+        w._change('straighten', {'L': 1.0})                          # changed while Claude looks
+        pump(a, lambda: not w._asking)
+        assert w.scans['demo_0001'] == {'straighten': {'L': 1.0}} and 'dropped' in w.read_lbl.cget('text')
+        w.v_out.set(True)
+        w._set_out()
+        assert str(w.claude_btn.cget('state')) == 'disabled'
+    finally:
+        w._saved = w.scans                                           # nothing to ask when the test ends
+        a.quit_app()
+
+
 def test_scan_settings_prev_and_next(tmp_path, demo_dir):
     a = _fresh(tmp_path, demo_dir)
     try:

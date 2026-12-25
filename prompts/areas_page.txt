@@ -1,0 +1,20 @@
+The image is one page of an old printed book, {width} x {height} pixels. It may be set in Antiqua or in a blackletter type such as Fraktur or Schwabacher. Divide the page into areas, in reading order, for an OCR program that reads each text area alone and keeps each picture as it is.
+
+"page" says what kind of page it is: "text", "title" (title page, imprint, half-title), "contents" (a table of contents), "index", "picture" (only pictures and their captions) or "blank". For "contents" and "index" return only the pictures and ornaments, no text areas; for "blank" nothing.
+
+Text areas ("kind": "text"):
+- One area for each paragraph, heading, caption or footnote: all of its lines and nothing of its neighbours. "role" says which it is.
+- On a title page lines in different type sizes, or set apart by space, are areas of their own.
+- Large, bold or decorative lettering is text, never a picture.
+- When a rule or ornament stands beside a line, that line is an area of its own, so that no text rectangle holds the ornament.
+- A list or legend that belongs to a drawing is one text area with the role "caption", also when it stands inside the outline of the drawing.
+
+Pictures ("kind": "picture", "role": "none"):
+- Every photograph, drawing, plan, map, coat of arms or printer's mark, whole, with the lettering and measures drawn into it. Two pictures side by side are two areas.
+- Small ornaments too: vignettes, tailpieces, decorated or double rules, a short rule between two parts of a title page. An ornament on both sides of a line is two areas.
+- Not the thin plain rule above footnotes or under a running head.
+
+"box" is [left, top, right, bottom] in pixels of the image, close around the print, with no letter or stroke cut off. Rectangles of the same kind do not overlap.
+"starts" is the first two or three words as printed ("" for a picture).
+
+Leave out page numbers, running heads, sheet signatures, library stamps, handwriting, dirt, and the edge of the page and what lies beyond it.

@@ -295,6 +295,14 @@ a found picture end at it, as before. The type chosen for an area is final (`set
 line (`areas.list_breaks`; a translation that lost or repeated a mark is set as running text). Text beside an area stays automatic. One text area is one block and is not joined to a neighbour on the page; a paragraph
 at the end of a page can still go on on the next page. Boxes are stored as fractions of the scan before it is divided and straightened.
 *◀ Prev* / *Next ▶* or PageUp / PageDown go through the scans.
+
+**Claude Help! in Scan settings** (since 0.91; `claude_areas.py`, prompt `prompts/areas_page.txt`): suggests the areas of the scan shown, each page of a
+spread on its own. `page_tilt` measures the tilt from the feet of the letters (a line or two is enough; within 0.4° of the pipeline's value on 84 pages
+of two books) and fills *Straighten* from 0.5° on, unless there is a value. The straightened page (1568 px, the size Claude sees without reducing it) goes to
+Claude Code; the answer names the kind of page and the areas. `snap` draws them to the ink: text before the drawing it stands in, pictures only
+grow, ornaments (up to 4 % of the page's height) are drawn close; `apart` parts areas of a kind that overlap. No text areas on a table of contents or an
+index; on a title page every paragraph is a heading, else the lines would be set as running text. The answer is dropped when the scan's settings were changed meanwhile.
+
 Zoom with +, − or Ctrl/Cmd and the wheel; dashed outlines show what the last run found.
 
 **What to process** (*Run pipeline*, since 2026-11-20): *Everything from scratch* (deletes the result folder first),
@@ -417,6 +425,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `glossary_store.py`, `glossary_harvest.py` | yes | the central glossary (user folder, project layer, rejections, import) and the harvest of candidates from a translation |
 | `gui_glossary.py` | no | the glossary window |
 | `text_edits.py` | yes | human corrections of the translation, keyed by the German text, set over `translations.json` |
+| `claude_areas.py` | yes | the areas of a page suggested by Claude: measuring the tilt, the question, drawing the rectangles to the print |
 | `claude_page.py` | yes | a page read by Claude: what is sent, the checked answer, merging it into the paragraphs |
 | `caption_tools.py` | yes | the correction window's caption helper: caption units of a page, the enlarged row, read again, join, apply to the review JSON |
 | `gui_demo.py` | yes | synthetic demo project (real stage 4 units, real `ocrfix.run`) |

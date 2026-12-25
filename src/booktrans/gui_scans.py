@@ -14,6 +14,7 @@ from tkinter import messagebox, ttk
 from PIL import Image
 
 import areas as A
+import claude_areas
 import scan_settings as S
 import spreads
 from gui_widgets import (AREA_COLORS, BLOCK_OUTLINE, CANVAS_BG, FG, MOD, MUTED, SELECT_OUTLINE, STATUS_COLORS, TREE_FG, SafePhoto,
@@ -47,6 +48,26 @@ def read_preview(path):
     small.thumbnail((1800, 1800), Image.BOX)
     fold = detect_gutter(np.asarray(small)) / small.width if small.width > 60 and small.height > 60 else 0.5
     return im, fold
+
+
+def page_to_scan(side, fold, w, h, tilt, x1, y1, x2, y2):
+    """A rectangle on a straightened page of ``w`` x ``h`` px as a box of the scan (fractions), cut at the page's edges."""
+    lo, hi = {'L': (0, fold), 'R': (fold, 1)}.get(side, (0, 1))
+    x1, x2 = sorted((min(max(x1, 0), w), min(max(x2, 0), w)))
+    y1, y2 = sorted((min(max(y1, 0), h), min(max(y2, 0), h)))
+    cx, cy = turned((x1 + x2) / 2, (y1 + y2) / 2, w, h, -tilt)
+    bw, bh = x2 - x1, y2 - y1
+    fx = lambda v: round(min(max(lo + v / w * (hi - lo), lo), hi), 5)
+    fy = lambda v: round(min(max(v / h, 0), 1), 5)
+    return [fx(cx - bw / 2), fy(cy - bh / 2), fx(cx + bw / 2), fy(cy + bh / 2)]
+
+
+def page_parts(im, fold, spread):
+    """The pages of a preview: [(side, image)]."""
+    if not spread:
+        return [('P', im)]
+    cut = int(round(im.width * fold))
+    return [('L', im.crop((0, 0, cut, im.height))), ('R', im.crop((cut, 0, im.width, im.height)))]
 
 
 def tilt_of(x0, y0, x1, y1):
@@ -85,6 +106,7 @@ class ScanSettingsWindow(tk.Toplevel):
         self._found = {}                         # stem -> what the program found (areas.found)
         self._pages = {}                         # drawn pages by (stem, side, tilt, size)
         self._zoom = 0
+        self._asking = False                     # Claude is looking at a scan
         self._build()
         for stem in self.tiffs:
             self.tree.insert('', 'end', iid=stem)
@@ -215,6 +237,8 @@ class ScanSettingsWindow(tk.Toplevel):
         self.undo_btn = ttk.Button(a, text='Undo', command=self._undo_area)
         for b in (self.read_btn, self.del_btn, self.undo_btn):
             b.pack(side='left', padx=(0, 6))
+        self.claude_btn = ttk.Button(a, text='Claude Help!', command=self.claude_help)
+        self.claude_btn.pack(side='right')
         self.read_lbl = ttk.Label(rf, text=MODE_HELP['tilt'], foreground=MUTED, wraplength=880, justify='left')
         self.read_lbl.pack(fill='x', pady=(0, 4))
 
@@ -392,6 +416,7 @@ class ScanSettingsWindow(tk.Toplevel):
         self.role_box.configure(state='readonly' if text else 'disabled')
         self.read_btn.configure(state='normal' if text else 'disabled')
         self.del_btn.configure(state='normal' if a else 'disabled')
+        self.claude_btn.configure(state='normal' if self._shown and not self._asking and self._pages_to_ask() else 'disabled')
         self.undo_btn.configure(state='normal' if self._undo and self._current == [self._undo[-1][0]] else 'disabled')
 
     def _remember(self):
@@ -445,15 +470,7 @@ class ScanSettingsWindow(tk.Toplevel):
     def _to_scan(self, side, x1, y1, x2, y2):
         """The opposite: a rectangle on a page of the canvas as a box of the scan, cut at the page's edges."""
         gx, gy, w, h = next(g[1:] for g in self._geo if g[0] == side)
-        fold = self._shown[2]
-        lo, hi = {'L': (0, fold), 'R': (fold, 1)}.get(side, (0, 1))
-        x1, x2 = sorted((min(max(x1 - gx, 0), w), min(max(x2 - gx, 0), w)))
-        y1, y2 = sorted((min(max(y1 - gy, 0), h), min(max(y2 - gy, 0), h)))
-        cx, cy = turned((x1 + x2) / 2, (y1 + y2) / 2, w, h, -self._tilt(side))
-        bw, bh = x2 - x1, y2 - y1
-        fx = lambda v: round(min(max(lo + v / w * (hi - lo), lo), hi), 5)
-        fy = lambda v: round(min(max(v / h, 0), 1), 5)
-        return [fx(cx - bw / 2), fy(cy - bh / 2), fx(cx + bw / 2), fy(cy + bh / 2)]
+        return page_to_scan(side, self._shown[2], w, h, self._tilt(side), x1 - gx, y1 - gy, x2 - gx, y2 - gy)
 
     def _add_area(self, side, x1, y1, x2, y2):
         if S.picture_of(self.scans.get(self._shown[0]), side):
@@ -469,6 +486,98 @@ class ScanSettingsWindow(tk.Toplevel):
         self.read_lbl.configure(foreground=MUTED, text='%d older area%s crossed the new one and %s replaced (Undo brings %s back).' % (
             gone, '' if gone == 1 else 's', 'was' if gone == 1 else 'were', 'it' if gone == 1 else 'them') if gone else
             MODE_HELP[self.v_mode.get()])
+
+    # ------------------------------------------------------------------ Claude looks at the scan (claude_areas.py)
+    def _pages_to_ask(self):
+        """The pages of the scan shown that are read at all."""
+        s = self.scans.get(self._shown[0]) or {}
+        return [] if s.get('leave_out') else [k for k in S.sides_of(self.layout_of(self._shown[0])) if not S.picture_of(s, k)]
+
+    def _on_side(self, area, side, fold):
+        mid = (area['box'][0] + area['box'][2]) / 2
+        return side == 'P' or (side == 'L') == (mid < fold)
+
+    def claude_help(self):
+        """Straighten the pages of the scan shown and let Claude suggest their areas; they become marked areas, not stored yet."""
+        if self._asking or not self._shown or not self._commit_tilt():
+            return
+        stem, im, fold = self._shown
+        sides = self._pages_to_ask()
+        old = [a for a in self._areas() if any(self._on_side(a, k, fold) for k in sides)]
+        if not sides or old and not messagebox.askyesno(
+                'Claude Help!', 'This scan has %d marked area%s. Replace %s with what Claude suggests?\n\nUndo brings %s back.' % (
+                    len(old), '' if len(old) == 1 else 's', *(('it', 'it') if len(old) == 1 else ('them', 'them'))), parent=self):
+            return
+        sent = copy.deepcopy(self.scans.get(stem) or {})
+        layout = self.layout_of(stem)
+        pages = [(k, p) for k, p in page_parts(im, fold, layout == 'spread') if k in sides]
+        t = self.project.translation
+        model = str(t.get('model') or '').strip() if t.get('provider') == 'claude-code' else ''
+        timeout = float(t.get('timeout') or 600)
+        self._asking = True
+        self.claude_btn.configure(state='disabled', text='Claude looks\u2026')
+        self.read_lbl.configure(text='%s was sent to Claude; the answer usually takes a few seconds.' % stem, foreground=MUTED)
+
+        def work():
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(2) as ex:
+                return list(ex.map(lambda p: claude_areas.suggest(p[1], (sent.get('straighten') or {}).get(p[0]), model, timeout), pages))
+
+        def done(res, err):
+            if not self.winfo_exists():
+                return
+            self._asking = False
+            self.claude_btn.configure(text='Claude Help!')
+            self._fill_area()
+            self._claude_answer(stem, fold, layout, sent, pages, res, err)
+        run_async(self.master, work, done)
+
+    def _claude_answer(self, stem, fold, layout, sent, pages, res, err):
+        if err:
+            self.read_lbl.configure(text='Claude Help! did not work: %s' % err, foreground=STATUS_COLORS['fail'])
+            return
+        if (self.scans.get(stem) or {}) != sent or self.layout_of(stem) != layout:
+            self.read_lbl.configure(text='Claude\u2019s answer for %s was dropped: its settings were changed meanwhile.' % stem,
+                                    foreground=STATUS_COLORS['warn'])
+            return
+        new = copy.deepcopy(sent)
+        tilt = dict(new.get('straighten') or {})
+        items = [a for a in new.get('areas') or [] if not any(self._on_side(a, k, fold) for k, _ in pages)]
+        said, count = [], {'text': 0, 'picture': 0}
+        for (side, part), r in zip(pages, res):
+            where = '' if side == 'P' else SIDE_TEXT[side].lower() + ' '
+            if r['tilt'] is not None:
+                tilt[side] = r['tilt']
+                said.append('%sstraightened by %g\u00b0' % (where, r['tilt']))
+            if r['page'] in claude_areas.LISTS:
+                said.append('%sis a table of contents or an index: its text is left to the program' % (where or 'this '))
+            elif not r['areas']:
+                said.append('%snothing to mark' % where)
+            w, h = part.size
+            for a in r['areas']:
+                b = a['box']
+                b = page_to_scan(side, fold, w, h, tilt.get(side) or 0, b[0] * w, b[1] * h, b[2] * w, b[3] * h)
+                if b[2] > b[0] and b[3] > b[1]:
+                    items.append(dict(a, box=b))
+                    count[a['kind']] += 1
+        for key, value in (('straighten', tilt), ('areas', items)):
+            new.pop(key, None)
+            if value:
+                new[key] = value
+        if new != sent:
+            self._undo.append((stem, sent))
+            if new:
+                self.scans[stem] = new
+            else:
+                self.scans.pop(stem, None)
+            self._row(stem)
+        if self._current == [stem]:
+            self._area = None
+            self._fill()
+            self._draw()
+        self.read_lbl.configure(foreground=FG, text='%s: Claude suggests %d text and %d picture area%s%s. Check them; nothing is stored before OK, '
+                                'Undo takes all of it back.' % (stem, count['text'], count['picture'], '' if count['picture'] == 1 else 's',
+                                                                ''.join('; ' + x for x in said)))
 
     def _lang(self):
         """The OCR language of the book: the project's, or what the pipeline found."""
@@ -597,9 +706,7 @@ class ScanSettingsWindow(tk.Toplevel):
         gap = 6 if spread else 0
         k = min((W - 16 - gap) / im.width, (H - 30) / im.height)
         x, y = (W - im.width * k - gap) / 2, 4
-        cut = int(round(im.width * fold))
-        parts = [('L', im.crop((0, 0, cut, im.height))), ('R', im.crop((cut, 0, im.width, im.height)))] if spread else [('P', im)]
-        for side, part in parts:
+        for side, part in page_parts(im, fold, spread):
             tilt = (s.get('straighten') or {}).get(side) or 0
             size = (max(1, int(part.width * k)), max(1, int(part.height * k)))
             key = (stem, side, spread, tilt, size)
