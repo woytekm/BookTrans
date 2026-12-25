@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.91 — Claude Help! in Scan settings
+
+- **Claude Help!** in *Scan settings* suggests the layout of the scan shown: text areas with their type, pictures and drawings, and small ornaments
+  (vignettes, decorated rules). They appear as marked areas to check and change; nothing is stored before *OK*, and *Undo* takes all of
+  it back. The scan is sent to Claude through Claude Code only when the button is pressed; a page takes about 5 seconds.
+- The page is **straightened first**: a tilt of 0.5° or more goes into the *Straighten* field, also for a title page with a few lines, which the
+  pipeline cannot measure. This is measured on your computer. A value that is already there stays.
+- The rectangles are drawn to the print. On a table of contents or an index only pictures are marked: the program reads its entries one by one,
+  which text areas would prevent. Areas that are already there are replaced only after a question.
+- The text still comes from the OCR; *Claude Help!* in the OCR correction corrects it, as before.
+
 ## 0.90 — no scan settings lost by closing the window
 
 - *Scan settings* asks when it is closed with changes that are not saved (*Cancel*, Esc, the close button, opening another project, quitting):

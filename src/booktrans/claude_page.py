@@ -122,10 +122,10 @@ def message(jpeg, width, height, factor, parts, lang, words=()):
         {'type': 'text', 'text': text}]}}, ensure_ascii=False) + '\n'
 
 
-def command(claude_bin, model):
+def command(claude_bin, model, system=SYSTEM, schema=SCHEMA):
     return [claude_bin, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', model,
-            '--system-prompt', SYSTEM, '--tools', '', '--strict-mcp-config', '--setting-sources', '',
-            '--no-session-persistence', '--json-schema', json.dumps(SCHEMA)]
+            '--system-prompt', system, '--tools', '', '--strict-mcp-config', '--setting-sources', '',
+            '--no-session-persistence', '--json-schema', json.dumps(schema)]
 
 
 def ask(index, n, parts, lang='deu', model='', timeout=600, claude_bin=None, chat=None, words=()):
