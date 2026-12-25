@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.92 — Claude Help! in sight
+
+- The *Claude Help!* button of *Scan settings* was outside the window unless that was made wider. It is now at the top right, and all
+  buttons of the window are in sight down to its smallest size (now 1085 px wide on macOS; the zoom buttons were cut off below that).
+
 ## 0.91 — Claude Help! in Scan settings
 
 - **Claude Help!** in *Scan settings* suggests the layout of the scan shown: text areas with their type, pictures and drawings, and small ornaments

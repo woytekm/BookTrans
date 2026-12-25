@@ -1298,6 +1298,30 @@ def test_claude_suggests_the_areas_of_a_scan(tmp_path, demo_dir, monkeypatch):
         a.quit_app()
 
 
+def test_all_buttons_of_the_scan_settings_are_in_sight(tmp_path, demo_dir):
+    from tkinter import ttk
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.open_scans()
+        w = a.scans_window
+
+        def all_of(x):
+            return [x] + [y for c in x.winfo_children() for y in all_of(c)]
+        assert w.minsize()[0] < 1240
+        for size in ((1240, 700), w.minsize()):                      # as opened, and the smallest
+            w.geometry('%dx%d' % size)
+            pump(a, lambda: (w.winfo_width(), w.winfo_height()) == size)
+            t = time.time() + .5
+            pump(a, lambda: time.time() > t)
+            for b in all_of(w):
+                if isinstance(b, (ttk.Button, ttk.Radiobutton, ttk.Checkbutton, ttk.Combobox)) and b.winfo_manager():
+                    x = b.winfo_rootx() - w.winfo_rootx()
+                    name = '%s at %s' % (b.cget('text') if 'text' in b.keys() else b, size)
+                    assert b.winfo_ismapped() and b.winfo_width() >= b.winfo_reqwidth() and 0 <= x <= size[0] - b.winfo_width(), name
+    finally:
+        a.quit_app()
+
+
 def test_scan_settings_prev_and_next(tmp_path, demo_dir):
     a = _fresh(tmp_path, demo_dir)
     try:

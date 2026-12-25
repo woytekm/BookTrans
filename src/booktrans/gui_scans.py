@@ -90,7 +90,6 @@ class ScanSettingsWindow(tk.Toplevel):
         self.project, self.on_done = project, on_done
         self.title('Scan settings: %s' % project.name)
         self.geometry('1240x860')
-        self.minsize(980, 620)
         self.tiffs = {t.stem: t for t in tiffs_in(project.input_dir)}
         self.scans = copy.deepcopy(project.scans)
         self._saved = copy.deepcopy(self.scans)  # what is in project.json
@@ -108,6 +107,8 @@ class ScanSettingsWindow(tk.Toplevel):
         self._zoom = 0
         self._asking = False                     # Claude is looking at a scan
         self._build()
+        self.update_idletasks()                  # never narrower than the list and the row of tools
+        self.minsize(max(980, self.tree.master.winfo_reqwidth() + self.tools.winfo_reqwidth() + 60), 620)
         for stem in self.tiffs:
             self.tree.insert('', 'end', iid=stem)
             self._row(stem)
@@ -154,6 +155,8 @@ class ScanSettingsWindow(tk.Toplevel):
         self.prev_btn.pack(side='left')
         self.next_btn = ttk.Button(top, text='Next ▶', width=7, command=lambda: self.go(1))
         self.next_btn.pack(side='left', padx=(4, 10))
+        self.claude_btn = ttk.Button(top, text='Claude Help!', command=self.claude_help)
+        self.claude_btn.pack(side='right')
         self.head = ttk.Label(top, text='', font=('TkDefaultFont', 12, 'bold'))
         self.head.pack(side='left')
         self.pos_lbl = ttk.Label(top, text='', foreground=MUTED)
@@ -212,7 +215,7 @@ class ScanSettingsWindow(tk.Toplevel):
         self.canvas.bind('<ButtonRelease-1>', self._release)
 
     def _build_tools(self, rf):
-        t = ttk.Frame(rf)
+        t = self.tools = ttk.Frame(rf)
         t.pack(fill='x', pady=(2, 0))
         self.v_mode, self.v_found = tk.StringVar(value='tilt'), tk.BooleanVar(value=True)
         self.mode_btns = {}
@@ -226,19 +229,17 @@ class ScanSettingsWindow(tk.Toplevel):
         ttk.Button(t, text='\u2212', width=2, command=lambda: self._set_zoom(-1)).pack(side='right')
         a = ttk.Frame(rf)
         a.pack(fill='x', pady=(4, 2))
-        self.area_lbl = ttk.Label(a, text='', width=30)
-        self.area_lbl.pack(side='left')
+        self.area_lbl = ttk.Label(a, text='')
         self.v_role = tk.StringVar()
         self.role_box = ttk.Combobox(a, textvariable=self.v_role, state='disabled', width=16, values=list(ROLE_TEXT.values()))
-        self.role_box.pack(side='left', padx=(4, 8))
         self.role_box.bind('<<ComboboxSelected>>', lambda _e: self._set_role())
         self.read_btn = ttk.Button(a, text='Read now', command=self._read_now)
         self.del_btn = ttk.Button(a, text='Delete area', command=self._delete_area)
         self.undo_btn = ttk.Button(a, text='Undo', command=self._undo_area)
-        for b in (self.read_btn, self.del_btn, self.undo_btn):
-            b.pack(side='left', padx=(0, 6))
-        self.claude_btn = ttk.Button(a, text='Claude Help!', command=self.claude_help)
-        self.claude_btn.pack(side='right')
+        for b in (self.undo_btn, self.del_btn, self.read_btn):            # from the right; a narrow window cuts the text, no button
+            b.pack(side='right', padx=(6, 0))
+        self.role_box.pack(side='right', padx=(4, 2))
+        self.area_lbl.pack(side='left')
         self.read_lbl = ttk.Label(rf, text=MODE_HELP['tilt'], foreground=MUTED, wraplength=880, justify='left')
         self.read_lbl.pack(fill='x', pady=(0, 4))
 
