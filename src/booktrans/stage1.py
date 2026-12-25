@@ -12,6 +12,7 @@ from imgutil import crop_for_ocr, paper_color
 from deskew import deskew_page, correction_matrix, apply_correction
 from illustrations import detect_illustrations, mask_box, edge_margins, page_ignore_margins
 from scale import estimate_scale
+import areas
 import contents
 import scan_settings
 import log
@@ -211,9 +212,15 @@ def detect_text_regions(rgb, lang='deu', side='L', exclude=(), margins=None):
                         'ocr_confidence':round(avg_conf,1),'ocr_line_height':round(avg_h,1),'text':text})
     return regions
 
-def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0):
+def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0, marked=()):
     """-> (regions, ignore margins, contents): ``contents`` is ``None`` or what ``contents.detect`` found; such a page has
-    no text regions, stage 2 reads its entries.  ``full``: a function giving the full-resolution page (``f`` x this one)."""
+    no text regions, stage 2 reads its entries.  ``full``: a function giving the full-resolution page (``f`` x this one).
+    ``marked``: areas marked by hand (``areas.on_page``): the analysis does not see them, they are added as they are."""
+    if marked:
+        rgb = areas.paint_over(rgb, marked)
+        if full:
+            whole = full
+            full = lambda: areas.paint_over(whole(), marked, f)
     # Illustrations first (geometry only), then text outside them.
     # the stacked page edges at the outer side of a thick book can be wider than the fixed margin
     margins = page_ignore_margins(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), side, edge_margin)
@@ -222,6 +229,7 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
     elif margins != edge_margins(side):
         log.info('stage1', '  page %s: stacked page edges, ignore margins %s' % (side, list(margins)))
     image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(rgb, side, margins)]
+    image_regions = areas.cut_pictures(image_regions, marked)
     cont = contents.detect(rgb, side, margins, lang, full, f)
     if cont:
         image_regions = contents.share_with_pictures(cont, image_regions)
@@ -244,7 +252,7 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
         r['side']=side
         x1,y1,x2,y2=r['bbox']; r['bbox_global']=[x1+x_offset,y1,x2+x_offset,y2]
         regions.append(r)
-    for i,r in enumerate(image_regions,len(regions)+1):
+    for i,r in enumerate(image_regions+areas.regions(marked),len(regions)+1):
         r['id']=i; r['side']=side
         x1,y1,x2,y2=r['bbox']; r['bbox_global']=[x1+x_offset,y1,x2+x_offset,y2]
         regions.append(r)
@@ -280,7 +288,13 @@ def main():
     ap.add_argument('--straighten', default='', metavar='SIDE=DEGREES',
                     help='tilt set by hand instead of measured, e.g. R=1.3 or L=0,R=-0.5 (P: a scan that is one page); '
                          'positive: the text lines run down to the right')
+    ap.add_argument('--areas', default='[]', metavar='JSON',
+                    help='areas of the scan marked by hand as text or picture, see areas.py')
     args=ap.parse_args()
+    try:
+        marked=scan_settings.check_areas(json.loads(args.areas))
+    except ValueError as e:                  # ScanSettingsError is one
+        ap.error('--areas: %s' % e)
     try:
         tilt=scan_settings.parse_straighten(args.straighten)
     except scan_settings.ScanSettingsError as e:
@@ -325,7 +339,9 @@ def main():
                                    'bbox_global':[offset,0,offset+w,h]}],(0,0,0,0),None
         else:
             log.info('stage1','  detecting illustrations and text regions...')
-            regions,margins,cont=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f)
+            here=areas.on_page(marked,(rgb.shape[1],rgb.shape[0]),offset,(page.shape[1],page.shape[0]),skew['matrix_src_to_dst'])
+            if here: log.info('stage1','  %d area(s) marked by hand' % len(here))
+            regions,margins,cont=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f,here)
         nimg=sum('image' in r['type'] or 'drawing' in r['type'] for r in regions)
         log.info('stage1','  found %d illustrations, %d text regions' % (nimg,len(regions)-nimg))
         for r in regions: log.debug('stage1','%s %s %s' % (r['id'],r['type'],[int(v) for v in r['bbox']]))

@@ -371,7 +371,7 @@ def detect_tonal_images(rgb, side='L', margins=None):
 # Photographs leave faint halftone residue just outside the dark-tone contour
 # (mostly below it); line art is tight. Captions sit >= ~9 px beside/below a
 # figure, so the horizontal margin must stay small.
-MASK_PAD = {'tonal': (4, 4), 'line_art': (4, 5)}
+MASK_PAD = {'tonal': (4, 4), 'line_art': (4, 5), 'marked': (0, 0)}
 
 
 def mask_box(region):

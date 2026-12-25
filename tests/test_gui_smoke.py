@@ -1119,3 +1119,55 @@ def test_run_window_says_what_the_scan_settings_change(edit_app):
     a.open_scans()
     assert a.scans_window.selected() == ['demo_0002']
     a.scans_window.destroy()
+
+
+def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
+    from types import SimpleNamespace as E
+    import areas
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.open_scans()
+        w = a.scans_window
+        pump(a, lambda: w._shown and w._geo)
+
+        def drag(x1, y1, x2, y2, side=0):
+            _, x, y, wd, h = w._geo[side]
+            z = lambda v, o, c: v + o - c(0)
+            w._press(E(x=z(x1 * wd, x, w.canvas.canvasx), y=z(y1 * h, y, w.canvas.canvasy)))
+            w._release(E(x=z(x2 * wd, x, w.canvas.canvasx), y=z(y2 * h, y, w.canvas.canvasy)))
+        got = lambda: (w.scans.get('demo_0001') or {}).get('areas') or []
+        w.mode_btns['text'].invoke()
+        drag(.1, .1, .5, .2)
+        drag(.1, .5, .5, .6)
+        w.mode_btns['picture'].invoke()
+        drag(.2, .7, .9, .9, side=1)                               # on the right page
+        assert [x['kind'] for x in got()] == ['text', 'text', 'picture'] and got()[2]['box'][0] > w._shown[2]
+        assert w.area_lbl.cget('text') == 'Area 3 of 3: picture' and str(w.read_btn.cget('state')) == 'disabled'
+        drag(.3, .15, .7, .55)                                     # crosses both text areas
+        assert [x['kind'] for x in got()] == ['picture', 'picture'] and '2 older areas' in w.read_lbl.cget('text')
+        w.undo_btn.invoke()
+        assert [x['kind'] for x in got()] == ['text', 'text', 'picture']
+        drag(.3, .15, .3, .15)                                     # a click selects
+        assert w.area_lbl.cget('text') == 'Area 1 of 3: text'
+        w.v_role.set('heading')
+        w.role_box.event_generate('<<ComboboxSelected>>')
+        assert got()[0]['role'] == 'heading'
+        monkeypatch.setattr(areas, 'read_now', lambda path, area, *x: [{'text': 'Das Portal', 'confidence': 91.0}])
+        w.read_btn.invoke()
+        pump(a, lambda: 'Das Portal' in w.read_lbl.cget('text'))
+        w.del_btn.invoke()
+        assert len(got()) == 2
+        w._set_zoom(1)                                             # the same place, whatever the zoom and the tilt
+        w._change('straighten', {'L': 2.0})
+        w._refresh()
+        w.mode_btns['text'].invoke()
+        n = len(got())
+        drag(.6, .1, .8, .2)
+        assert len(got()) == n + 1
+        side, x1, y1, x2, y2 = w._to_screen(got()[-1]['box'])
+        _, x, y, wd, h = w._geo[0]
+        assert side == 'L' and max(abs(x1 - x - .6 * wd), abs(y1 - y - .1 * h), abs(x2 - x - .8 * wd)) < 2
+        w.ok_btn.invoke()
+        assert len(Project.load(a.project.root).scans['demo_0001']['areas']) == 3
+    finally:
+        a.quit_app()

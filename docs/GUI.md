@@ -268,6 +268,14 @@ notes the settings it was read with in `stages/<scan>/reading.json`; a run with 
 (`Project.scans_to_redo`), and the run window names them. A scan read before 0.75 has no note and counts as read without settings,
 except that a layout it already has is no change.
 
+**Marked areas** (since 0.77, `areas.py`): a drag on the preview does what the selected tool says: *Measure tilt*, *Mark text area* or
+*Mark picture area*. A click selects an area; *Delete area* (or the Delete key), *Undo*, and for a text area its type and *Read now* act on
+it. A new area replaces all older ones it crosses. Automatic detection stays on for the rest of the page: it works on a copy with the
+areas painted over; a picture it finds across a text area is cut back to its largest part beside the area, one that crosses a picture area is
+dropped. Text beside an area stays automatic. One text area is one block and is not joined to a neighbour on the page; a paragraph
+at the end of a page can still go on on the next page. Boxes are stored as fractions of the scan before it is divided and straightened.
+Zoom with +, − or Ctrl/Cmd and the wheel; dashed outlines show what the last run found.
+
 **What to process** (*Run pipeline*, since 2026-11-20): *Everything from scratch* (deletes the result folder first),
 *Keep finished spreads* (`--resume`: new scans get stages 1-3, stage 4 onwards is redone for all) or *Keep finished
 spreads, but redo:* a list of scans (`--redo`): their `stages/<scan>` folders are deleted and run again, the others are

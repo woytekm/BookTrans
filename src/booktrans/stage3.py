@@ -122,7 +122,7 @@ def classify(data, stage1, threshold):
                     counts['caption']+=1
                     continue
                 matches=[]
-                for im in illustrations:
+                for im in ([] if r.get('marked') else illustrations):      # an area marked as text is text
                     ov=overlap_ratio(ln['bbox'],im['bbox'])
                     if center_inside(ln['bbox'],im['bbox']) or ov >= threshold:
                         matches.append((1 if center_inside(ln['bbox'],im['bbox']) else 0,ov,im))
