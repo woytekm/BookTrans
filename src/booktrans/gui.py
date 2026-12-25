@@ -34,7 +34,7 @@ except ImportError as e:
 from gui_correction import CorrectionWindow          # noqa: E402
 from gui_dialogs import AboutDialog, ClearDataDialog, CommandDialog, EnvWindow, NewProjectDialog, change_input_dir   # noqa: E402
 from gui_run import RunWindow, TranslateWindow                          # noqa: E402
-from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, apply_dark_theme, Legend, copy_to_clipboard,   # noqa: E402
+from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, apply_dark_theme, InfoBar, Legend, copy_to_clipboard,   # noqa: E402
                          StepButton, human_bytes, reveal_in_file_manager, run_async)
 import carry                                           # noqa: E402
 import ocr_decisions                                   # noqa: E402
@@ -201,10 +201,12 @@ class MainWindow(tk.Tk):
         self.name_lbl.pack(anchor='w')
         self.path_lbl = ttk.Label(left, text='', foreground=MUTED)
         self.path_lbl.pack(anchor='w')
-        self.info_lbl = ttk.Label(left, text='', wraplength=900, justify='left')
-        self.info_lbl.pack(anchor='w', pady=(4, 0))
-        left.bind('<Configure>', lambda e: self.info_lbl.configure(wraplength=max(300, e.width - 10)))
+        self.info_lbl = ttk.Label(left, text='', justify='left')         # without a project: what to do
         Legend(head, short=True).pack(side='right', anchor='ne')
+        self.info_box = ttk.Frame(self, padding=(14, 2, 14, 8))
+        self.info_box.pack(fill='x')
+        self.info = InfoBar(self.info_box, on_first=lambda: self.project and os.path.isdir(self.project.input_dir)
+                            and reveal_in_file_manager(self.project.input_dir))
         row = ttk.Frame(self, padding=(14, 2, 14, 10))
         row.pack(fill='x')
         commands = {'pipeline': self.run_pipeline, 'correct': self.correct_words, 'apply': self.rerun_ocrfix,
@@ -337,6 +339,9 @@ class MainWindow(tk.Tk):
         self.path_lbl.configure(text='No project open')
         self.info_lbl.configure(text='File › New project… sets up a book (input folder, output directory, parameters) and checks the environment.\n'
                                      'File › Open project… opens an existing one; the page list then shows what the pipeline produced.')
+        self.info_lbl.pack(anchor='w', pady=(4, 0))
+        self.info.pack_forget()
+        self.info_box.configure(height=1)                    # an emptied frame keeps its old height
         for v in self.views.values():
             v.set_text('')
         self.help_lbl.configure(text='')
@@ -390,23 +395,29 @@ class MainWindow(tk.Tk):
         st = p.status()
         self.name_lbl.configure(text=p.name)
         self.path_lbl.configure(text=str(p.root))
-        if os.path.isdir(p.input_dir):
-            parts = ['Scans: %s  (%d TIFF file%s, %s)' % (p.input_dir, st['tiffs'], '' if st['tiffs'] == 1 else 's',
-                                                        human_bytes(st['tiff_bytes']))]
+        self.info_lbl.pack_forget()
+        self.info.pack(fill='x')
+        folder, home = p.input_dir, str(Path.home())
+        fields = [('folder', 'Scans', '~' + folder[len(home):] if folder.startswith(home + os.sep) else folder, None)]
+        if os.path.isdir(folder):
+            fields += [('files', 'TIFF files', str(st['tiffs']), None), ('size', 'Size', human_bytes(st['tiff_bytes']), None)]
         else:
-            parts = ['Scans: %s  (folder not found: Project \u203a Change input folder\u2026)' % p.input_dir]
-        if st['processed']:
-            parts.append('pipeline result: %s' % ('with OCR correction' if st['corrected'] else 'without OCR correction (document.json only)'))
-        else:
-            parts.append('pipeline not run yet (Project › Run pipeline…)')
+            fields.append(('files', 'Folder', 'not found', STATUS_COLORS['fail']))
+        fields += [('data', 'Project data', '\u2026', None),
+                   ('text', 'Text', ('OCR corrected' if st['corrected'] else 'raw OCR') if st['processed'] else 'not read yet', None)]
         tr = p.load_translations()
         if tr:
             done = sum(1 for u in tr.values() if str(u.get('pl', '')).strip())
             flagged = sum(1 for u in tr.values() if u.get('flags'))
             total = self._translatable()
-            parts.append('translation: %d%s units%s' % (done, ' of %d' % total if total else '', ', %d flagged' % flagged if flagged else ''))
+            fields.append(('translated', 'Translated', '%d%s' % (done, ' of %d' % total if total else ''), None))
+            if flagged:
+                fields.append(('flagged', 'Flagged', str(flagged), STATUS_COLORS['warn']))
+        else:
+            fields.append(('translated', 'Translated', 'none yet', None))
+
         def show(size):
-            self.info_lbl.configure(text='   ·   '.join(parts[:1] + (['project data: %s' % human_bytes(size)] if size else []) + parts[1:]))
+            self.info.show([f[:2] + (human_bytes(size), None) if f[0] == 'data' and size is not None else f for f in fields])
 
         def measured(size, _err):
             if self.project is p and self._header_no == no:             # not for a header drawn since

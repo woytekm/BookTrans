@@ -191,7 +191,7 @@ def test_project_without_pipeline_result_explains_what_to_do(tmp_path, demo_dir)
     a = gui.MainWindow(str(proj.root))
     a.withdraw()
     try:
-        pump(a, lambda: 'not run yet' in a.info_lbl.cget('text') and 'No document.json' in a.views['model'].get_text())
+        pump(a, lambda: 'not read yet' == a.info.value('text') and 'No document.json' in a.views['model'].get_text())
         assert [a.tree.item(i, 'values')[2] for i in a.tree.get_children()] == ['demo_0001.tif', 'demo_0002.tif']
         assert str(a.open_btn.cget('state')) == 'disabled'
     finally:
@@ -387,7 +387,7 @@ def test_translation_window_saves_settings_and_runs(app, monkeypatch):
         app.update()
         time.sleep(0.02)
     assert done and 'finished' in w.state.cget('text')
-    assert 'translation: 2 of' in app.info_lbl.cget('text') and '1 flagged' in app.info_lbl.cget('text')
+    assert app.info.value('translated').startswith('2 of') and app.info.value('flagged') == '1'
     app.project.translations_file.unlink()
     app.project.data['translation'] = dict(__import__('project').DEFAULT_TRANSLATION)
     app.project.save()
@@ -1280,11 +1280,34 @@ def test_the_correct_words_step_opens_a_page_with_uncertain_words(app):
     assert all(t.state == 'disabled' and not t.note.cget('text') for t in app.steps.values())
 
 
-def test_the_header_shows_the_size_of_the_project_data(app):
-    pump(app, lambda: 'project data: ' in app.info_lbl.cget('text'))
-    text = app.info_lbl.cget('text')
-    assert text.startswith('Scans: ') and '2 TIFF files' in text
-    assert 'project data: ' + gui.human_bytes(app.project.data_bytes()) in text
+def test_the_info_bar_has_one_value_per_field_and_never_wraps(app):
+    pump(app, lambda: app.info.value('data') == gui.human_bytes(app.project.data_bytes()))     # measured again after loading
+    assert app.info.value('files') == '2' and app.info.value('text') == 'OCR corrected'
+    app.geometry('960x540')
+    app.deiconify()
+    pump(app, lambda: app.winfo_width() == 960)
+    long = '~/Documents/' + 'a very long folder name/' * 12 + 'Oberschlesien'
+    app.info.show([('folder', 'Scans', long, None), ('files', 'TIFF files', '107', None), ('size', 'Size', '6.0 GB', None),
+                   ('data', 'Project data', '12.0 GB', None), ('text', 'Text', 'OCR corrected', None),
+                   ('translated', 'Translated', '777 of 777', None), ('flagged', 'Flagged', '129', None)])
+    pump(app, lambda: '\u2026' in app.info.fields['folder'].cget('text'))
+    shown = app.info.fields['folder'].cget('text')
+    assert shown.startswith('~/') and shown.endswith('Oberschlesien') and app.info.value('folder') == long
+    assert app.info.winfo_height() < 40                                    # one line
+    for key, v in app.info.fields.items():                                 # nothing is cut off
+        assert key == 'folder' or v.winfo_width() >= v.winfo_reqwidth()
+        assert v.winfo_rootx() + v.winfo_width() <= app.info.winfo_rootx() + app.info.winfo_width()
+    app.close_project()
+    pump(app)
+    assert not app.info.winfo_ismapped() and app.info_lbl.winfo_ismapped()
+    app.withdraw()
+
+
+def test_shorten_middle():
+    from gui_widgets import shorten_middle
+    assert shorten_middle('abc', 3, len) == 'abc'
+    assert shorten_middle('abcdefghij', 7, len) == 'a\u2026fghij'
+    assert shorten_middle('abcdefghij', 0, len) == '\u2026'
 
 
 def test_the_translation_prompt_is_edited_for_the_project(app, monkeypatch):

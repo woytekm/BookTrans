@@ -216,7 +216,7 @@ the demo (real `ocrfix.run` output) that the fragments of every mark spell exact
 ## 8. Windows
 
 **Main window** (`gui.py`): menu (File: new/open/recent/close; Project: environment check, pipeline command, reload, show
-folder; Page: OCR correction, find); header with project name, the scans (folder, number, size), the size of the project's own data (`Project.data_bytes`, scans not counted), pipeline state and the colour legend; the row of steps; left the page
+folder; Page: OCR correction, find); header with project name, a bar of fields with one value each (`gui_widgets.InfoBar`: scans folder, number and size of the scans, size of the project's own data (`Project.data_bytes`, scans not counted), state of the text, translated, flagged) and the colour legend; the row of steps; left the page
 list (page, side, source TIFF, text blocks, figures, then counts per class; sortable; rows tinted red when a page has uncertain
 words, amber when only watch words); right the three JSON views with a search box (Find: highlights all matches, Return = next,
 Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens its correction window.
@@ -252,7 +252,7 @@ project (engine `claude-code` / `openai` / `anthropic`, model with a hint about 
 Before starting it says, in the window and again in a question, when the translation would not see your work: no
 `document.corrected.json`, or `review/unit_edits.json` / `ocr_decisions.json` newer than it (press *Apply to text*
 first); and it asks about unsaved correction windows like the other runs. Live log, Stop; at the end the header shows
-"translation: N of M units, K flagged". A page run keeps the other pages' translations (translate.py merges, section 7 of
+"Translated N of M" and "Flagged K". A page run keeps the other pages' translations (translate.py merges, section 7 of
 `TRANSLATION.md`). One run window per project: pipeline, OCR correction and translation never run at the same time.
 
 **Translation prompt** (`gui_prompt.PromptWindow`; Project menu, *Edit…* in the translation window): the prompt and the rules of
