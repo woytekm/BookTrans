@@ -72,6 +72,7 @@ class ScanSettingsWindow(tk.Toplevel):
         self.minsize(980, 620)
         self.tiffs = {t.stem: t for t in tiffs_in(project.input_dir)}
         self.scans = copy.deepcopy(project.scans)
+        self._saved = copy.deepcopy(self.scans)  # what is in project.json
         self.default = project.params['layout']
         self._shown = None                       # (stem, image, fold) of the preview
         self._cache = {}
@@ -89,7 +90,8 @@ class ScanSettingsWindow(tk.Toplevel):
             self.tree.insert('', 'end', iid=stem)
             self._row(stem)
         sel = [s for s in select if s in self.tiffs] or list(self.tiffs)[:1]
-        self.bind('<Escape>', lambda _e: self.destroy())
+        self.bind('<Escape>', lambda _e: self.close())
+        self.protocol('WM_DELETE_WINDOW', self.close)
         if sel:
             self.tree.selection_set(sel)
             self.tree.see(sel[0])
@@ -101,7 +103,7 @@ class ScanSettingsWindow(tk.Toplevel):
         bar.pack(side='bottom', fill='x')
         self.note = ttk.Label(bar, text='', foreground=MUTED, wraplength=820, justify='left')
         self.note.pack(side='left')
-        ttk.Button(bar, text='Cancel', command=self.destroy).pack(side='right')
+        ttk.Button(bar, text='Cancel', command=self.close).pack(side='right')
         self.ok_btn = ttk.Button(bar, text='OK', command=self.ok)
         self.ok_btn.pack(side='right', padx=6)
 
@@ -693,18 +695,39 @@ class ScanSettingsWindow(tk.Toplevel):
         self._refresh()
 
     # ------------------------------------------------------------------ end
-    def ok(self):
+    def unsaved(self):
+        """Whether something is set here that is not in project.json (a number just typed counts, also an unusable one)."""
+        return not self._commit_tilt() or self.scans != self._saved
+
+    def save(self):
+        """Store the settings in project.json.  -> False when that is not possible (said to the user)."""
         if not self._commit_tilt():
-            return
+            return False
         gone = [s for s in self.tiffs if (self.scans.get(s) or {}).get('leave_out')]
         if self.tiffs and len(gone) == len(self.tiffs):
             messagebox.showerror('Scan settings', 'Every scan is left out: nothing would be left of the book.', parent=self)
-            return
+            return False
         try:
             self.project.set_scans(self.scans)
         except (ProjectError, OSError) as e:
             messagebox.showerror('Scan settings', str(e), parent=self)
-            return
-        self.destroy()
+            return False
+        self._saved = copy.deepcopy(self.scans)
         if self.on_done:
             self.on_done()
+        return True
+
+    def ok(self):
+        if self.save():
+            self.destroy()
+
+    def close(self):
+        """Cancel, Esc, the close button, and closing the project.  -> False when the user stays because of unsaved changes."""
+        if self.unsaved():
+            a = messagebox.askyesnocancel(
+                'Unsaved changes', 'The scan settings and marked areas have changes that are not saved.\n\nSave them?\n\n'
+                                   'No discards them, Cancel goes back to the window.', icon='warning', parent=self)
+            if a is None or (a and not self.save()):
+                return False
+        self.destroy()
+        return True

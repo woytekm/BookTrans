@@ -357,13 +357,23 @@ class RunWindow(ProcessWindow):
         else:
             self.warn.configure(text='')
 
+    def _check_scan_settings(self):
+        """The pipeline reads the stored scan settings: ask when their window has changes that are not saved."""
+        w = getattr(self.master, 'scans_window', None) if self.mode == 'pipeline' else None
+        if w is None or not w.winfo_exists() or not w.unsaved():
+            return True
+        a = messagebox.askyesnocancel(
+            'Unsaved scan settings', 'The Scan settings window has changes that are not saved, so this run would not use them.\n\n'
+                                     'Save them and run?\n\nNo runs without them, Cancel does not start.', icon='warning', parent=self)
+        return a is not None and (not a or w.save())
+
     def _prepare(self):
         try:
             params = check_params(self._params())
         except ProjectError as e:
             messagebox.showerror('Parameters', str(e), parent=self)
             return None
-        if not self._check_unsaved():
+        if not self._check_unsaved() or not self._check_scan_settings():
             return None
         stems, err = self.redo_spec()
         if err:
