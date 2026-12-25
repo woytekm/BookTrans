@@ -78,7 +78,8 @@ def set_app_icon(root):
     """The BookTrans icon for every window (Tk 8.6 reads PNG; on macOS it is also the Dock icon).  -> the image or None."""
     try:
         img = tk.PhotoImage(master=root, file=str(ICON))
-        root.iconphoto(True, img)
+        if not os.environ.get('BOOKTRANS_APP'):       # BookTrans.app has its icon already, drawn by macOS
+            root.iconphoto(True, img)
         root._app_icon = img                          # keep a reference: Tk forgets an image Python dropped
         return img
     except (tk.TclError, OSError):                   # no file or an old Tk: the default icon
