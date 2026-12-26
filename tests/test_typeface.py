@@ -172,6 +172,8 @@ def test_the_font_library():
         for k, name in TS.DEFAULT_EXTRA.items():
             assert TS.Fonts(face=face).paths[k] == TS.library_font(name)
     assert TS.Fonts(f2='Besley Black').paths['f2'].endswith('Besley[wght].ttf@900')
+    narrow = TS.Fonts(f2='Besley Condensed Bold')
+    assert narrow.paths['f2'].endswith('BesleyCondensed-Bold.ttf') and not narrow.lacks('ąćęłńóśźżĄĆĘŁŃÓŚŹŻ„”–†', 'f2')
 
 
 def test_raised_digits_in_a_font_b_without_them():

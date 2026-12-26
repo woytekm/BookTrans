@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.108 — Besley Condensed Bold
+
+- New bundled font: Besley Condensed Bold (SIL Open Font License), a narrow, heavy slab serif in the manner of the condensed *Egyptienne* of guidebook headings around 1900. It is in the lists for the bold font and the alternative fonts.
+
 ## 0.107 — Paragraphs move one by one
 
 - *Move* tab: every paragraph and heading of running text can be selected and moved by itself, like any other block; until now the running text of a page was one piece. *Whole page*, *All above* / *All below* or a frame take several together. When the book is laid out again and lines of a paragraph land on the next page, only those on its own page are moved.
