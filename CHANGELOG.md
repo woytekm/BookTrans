@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.105 — Direction buttons in the Move tab
+
+- The *Move* tab has one field for the pixels and four buttons, *Left*, *Right*, *Up* and *Down*, instead of the fields *right* and *down*, where left and up needed a minus sign. Pressing a button again moves the selection by the same distance again.
+
 ## 0.104 — Moving blocks
 
 - The render window has a *Move* tab: blocks and illustrations of a page can be given another place, one or several together. Click or draw a frame to select (Shift adds), *All above* / *All below* extend the selection, then drag, use the arrow keys (1 px, with Shift 10) or type the pixels. *Undo* takes moves back, *Back to original place* resets them. Moves are saved with the other adjustments, count for the collision checks and for the final render and the PDF, and show at once: the book is not laid out again.

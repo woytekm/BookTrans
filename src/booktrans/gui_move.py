@@ -57,17 +57,12 @@ class MoveTab(ttk.Frame):
         ttk.Label(self, text='Move by', font=('TkDefaultFont', 11, 'bold')).grid(row=4, column=0, sticky='w', pady=(12, 0))
         f = ttk.Frame(self)
         f.grid(row=5, column=0, sticky='w', pady=3)
-        self.vx, self.vy = tk.StringVar(), tk.StringVar()
-        self.entries = []
-        for label, var in (('right', self.vx), ('down', self.vy)):
-            ttk.Label(f, text=label).pack(side='left', padx=(0, 4))
-            e = ttk.Entry(f, textvariable=var, width=6)
-            e.pack(side='left', padx=(0, 10))
-            e.bind('<Return>', lambda _e: self.move_by_fields())
-            self.entries.append(e)
-        self.move_btn = ttk.Button(f, text='Move', width=8, command=self.move_by_fields)
-        self.move_btn.pack(side='left')
-        ttk.Label(self, text='Pixels of the page; a minus sign moves left or up.', foreground=MUTED).grid(row=6, column=0, sticky='w')
+        self.amount = tk.StringVar(value='10')
+        self.amount_entry = ttk.Entry(f, textvariable=self.amount, width=6)
+        self.amount_entry.pack(side='left', padx=(0, 4))
+        ttk.Label(f, text='pixels of the page').pack(side='left')
+        self.way_btns = row(6, *((text, 7, lambda d=d: self.move_by_amount(*d)) for text, d in (
+            ('\u2190 Left', (-1, 0)), ('\u2192 Right', (1, 0)), ('\u2191 Up', (0, -1)), ('\u2193 Down', (0, 1)))))
         self.undo_btn, self.home_btn = row(7, ('Undo', 14, self.undo), ('Back to original place', 20, self.back_home))
         ttk.Label(self, foreground=MUTED, wraplength=350, justify='left',
                   text='A block goes exactly where you put it; nothing else gives way. The dots and the page number of a contents '
@@ -123,7 +118,7 @@ class MoveTab(ttk.Frame):
             text += ': ' + (moved_text(places.pop()) if len(places) == 1 else 'moved by different amounts')
         self.info.configure(text=text)
         on = lambda yes: 'normal' if yes else 'disabled'
-        for w in (self.above_btn, self.below_btn, self.none_btn, self.move_btn, *self.entries):
+        for w in (self.above_btn, self.below_btn, self.none_btn, self.amount_entry, *self.way_btns):
             w.configure(state=on(chosen))
         self.all_btn.configure(state=on(self.items))
         self.home_btn.configure(state=on(any(it['move'] != (0.0, 0.0) for it in chosen)))
@@ -238,14 +233,17 @@ class MoveTab(ttk.Frame):
         else:
             self.win._overlay()
 
-    def move_by_fields(self):
+    def move_by_amount(self, right, down):
+        """A direction button: (1, 0) is to the right, (0, -1) up, by the typed pixels."""
         self.flush()
         try:
-            dx, dy = (float(v.get().strip().replace(',', '.') or 0) for v in (self.vx, self.vy))
+            n = float(self.amount.get().strip().replace(',', '.'))
         except ValueError:
-            messagebox.showerror('Move', 'Type how many pixels to move, for example -46.', parent=self.win)
+            n = 0
+        if not 0 < n < 5000:                               # nan too
+            messagebox.showerror('Move', 'Type how many pixels to move, for example 23. The button gives the direction.', parent=self.win)
             return
-        self.move(dx, dy)
+        self.move(n * right, n * down)
 
     def back_home(self):
         self.flush()
