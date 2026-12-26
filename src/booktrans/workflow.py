@@ -78,7 +78,8 @@ def _translate(p, doc):
         doc = read_json(p.files()['document'])
     units = [(uid, text) for uid, text, _role, _upper, status in translate.collect(doc) if status == 'translate' and text.strip()]
     left = sum(1 for uid, text in units
-               if not str(tr.get(uid, {}).get('pl', '')).strip() or tr[uid].get('source', text) != text)
+               if not str(tr.get(uid, {}).get('pl', '')).strip() or tr[uid].get('source', text) != text
+               or tr[uid].get('old'))
     if left:
         return 'todo', '%s to do' % _n(left, 'text')
     mark = p.prompt_mark()

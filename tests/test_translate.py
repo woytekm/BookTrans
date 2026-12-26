@@ -300,6 +300,78 @@ def test_partial_run_keeps_the_other_units_and_uses_the_book_context(tmp_path):
     assert again == []
 
 
+def _good(p):
+    return ('37 BYCZYNA, PORTAL' if '37 PITSCHEN' in p.split('Text to translate')[-1] else
+            'Portal w Byczynie jest prosty. Ma 3 stopnie.' if 'Portal' in p.split('Text to translate')[-1] else 'Następnie Pakosławice z impostem.')
+
+
+def test_a_stopped_run_keeps_the_earlier_translation_of_the_rest(tmp_path, capsys):
+    T.run(_doc(), _args(tmp_path), call=_good)
+    first = json.loads((tmp_path / 't.json').read_text(encoding='utf-8'))['units']
+    own = tmp_path / 'own.txt'
+    own.write_text('Another prompt:', encoding='utf-8')
+
+    def stops(n):
+        left = [n]
+
+        def call(p):
+            if not left[0]:
+                raise T.UsageLimit('stopped')
+            left[0] -= 1
+            return _good(p)
+        return call
+    read = lambda: json.loads((tmp_path / 't.json').read_text(encoding='utf-8'))['units']
+    with pytest.raises(SystemExit):
+        T.run(_doc(), _args(tmp_path, prompt=own), call=stops(1))
+    u = read()
+    assert list(u) == ['u0001', 'u0002', 'u0003'] and 'old' not in u['u0001'] and u['u0001']['own_prompt']
+    assert u['u0003'] == dict(first['u0003'], old=True) and u['u0002']['old']
+    # an output cut short by an older version: the answers come from the cache
+    (tmp_path / 't.json').write_text(json.dumps({'units': {'u0001': u['u0001']}}), encoding='utf-8')
+    capsys.readouterr()
+    with pytest.raises(SystemExit):
+        T.run(_doc(), _args(tmp_path, prompt=own), call=stops(0))
+    log = ''.join(capsys.readouterr())
+    assert '2 of 3 units go to the model, 1 are ready (' in log and 'changed: the translation prompt' in log
+    assert read()['u0003']['pl'] == first['u0003']['pl'] and read()['u0003']['old']
+    # German that changed has no earlier translation: none of another text is shown for it
+    doc = _doc()
+    doc['units'][2]['text'] = 'Ein ganz anderer Satz.'
+    with pytest.raises(SystemExit):
+        T.run(doc, _args(tmp_path, prompt=own), call=stops(0))
+    assert 'u0003' not in read() and read()['u0002']['old']
+    T.run(_doc(), _args(tmp_path, prompt=own), call=_good)                       # to the end: nothing old is left
+    assert not any('old' in x for x in read().values()) and len({x['own_prompt'] for x in read().values()}) == 1
+    assert not list(tmp_path.glob('*.tmp'))
+
+
+def test_a_text_that_stands_twice_is_sent_once(tmp_path):
+    doc, n = _doc(), []
+    doc['units'][1]['type'] = doc['units'][0]['type']
+    doc['pages'][0]['blocks'][1].update(role='caption', typography={'uppercase_ratio': 1.0})
+    doc['units'][1]['text'] = doc['units'][0]['text']
+    out = T.run(doc, _args(tmp_path, only=['u0001', 'u0002']), call=lambda p: (n.append(p), _good(p))[1])['units']
+    assert len(n) == 1 and out['u0001']['pl'] == out['u0002']['pl'] == '37 BYCZYNA, PORTAL'
+
+
+def test_outlook_counts_what_a_run_would_send(tmp_path):
+    a = _args(tmp_path)
+    (tmp_path / 'document.json').write_text(json.dumps(_doc()), encoding='utf-8')
+    argv = [str(tmp_path / 'document.json'), '-o', str(a.output), '--model', 'm', '--glossary', str(a.glossary[0])]
+    o = T.outlook(argv)
+    assert (o['total'], o['send'], o['new'], o['ready']) == (3, 3, 3, 0) and not a.output.exists()
+    T.run(_doc(), a, call=_good)
+    assert T.outlook(argv)['send'] == 0
+    own = tmp_path / 'own.txt'
+    own.write_text('Another prompt:', encoding='utf-8')
+    o = T.outlook(argv + ['--prompt', str(own)])
+    assert (o['send'], o['prompt'], o['resumed']) == (3, 3, False)
+    T.run(_doc(), _args(tmp_path, prompt=own, only=['u0001']), call=_good)
+    o = T.outlook(argv + ['--prompt', str(own)])
+    assert (o['send'], o['prompt'], o['ready'], o['resumed']) == (2, 2, 1, True)
+    assert T.outlook(argv[:3] + ['--model', 'm2'] + argv[5:])['model'] == 3
+
+
 def test_pages_select_units_by_their_blocks():
     doc = {'pages': [{'page': 1, 'blocks': [{'block_id': 'a'}, {'block_id': 'b'}]},
                      {'page': 2, 'blocks': [{'block_id': 'c'}]}, {'page': 3, 'blocks': [{'block_id': 'd'}]}],

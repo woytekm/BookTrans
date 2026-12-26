@@ -327,7 +327,7 @@ German text comes out different it is translated again, its corrections are carr
 
 **Start all stages** (*Run pipeline*, since 0.96; `RunWindow.start_all`): the pipeline as chosen in the window, which ends with the OCR
 correction, then `translate.py` for the whole book with the saved translation settings (cached and unchanged texts are not sent again).
-`_ready_to_translate` asks and checks everything first: settings, the Claude program, an unsaved or changed prompt, a source without
+`_ready_to_translate` asks and checks everything first: settings, the Claude program, an unsaved prompt, how many texts will be sent and why when that may surprise (since 0.102, `Project.translation_notes`), a source without
 the OCR correction. When edits or decisions were saved during the pipeline, `ocrfix.py run` comes in between. Without a `document.corrected.json` newer than `document.json` (the pipeline skips the correction when
 the dictionaries are missing) it stops there; with the correction switched off `--raw` is passed. The stages run in
 `ProcessWindow._start`; one that fails or is stopped ends the run, and the main window is reloaded once, at the end. Uncertain
