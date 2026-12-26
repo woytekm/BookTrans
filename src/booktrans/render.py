@@ -216,7 +216,8 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
     if not scale:
         scale = output_scale(doc['pages'][pi], resolution, output_dpi)
     ink = tuple(ink or plan.get('ink') or INK)
-    fonts = fonts or Fonts(plan['fonts']['regular'], plan['fonts']['bold'], plan['fonts']['italic'], plan['fonts'].get('f2'))
+    fonts = fonts or Fonts(plan['fonts']['regular'], plan['fonts']['bold'], plan['fonts']['italic'], plan['fonts'].get('f2'),
+                           f3=plan['fonts'].get('f3'), f4=plan['fonts'].get('f4'))
     base = Path(doc.get('_dir', '.'))
     page, pp = doc['pages'][pi], plan['pages'][pi]
     canvas, orig, S = _page_images(doc, page, background, resolution, scale)
@@ -466,7 +467,9 @@ def main():
                     help='default font when --font is not given: auto = by the typeface of the original (Fraktur: Grenze Gotisch)')
     ap.add_argument('--bold-font', type=Path)
     ap.add_argument('--italic-font', type=Path)
-    ap.add_argument('--f2-font', type=Path, help='"font B" for text marked <f2>...</f2> (default: Archivo Narrow Bold)')
+    ap.add_argument('--f2-font', type=Path, help='"alt font 1" for text marked <f2>...</f2> (default: Archivo Narrow Bold)')
+    ap.add_argument('--f3-font', type=Path, help='"alt font 2", <f3>...</f3> (default: Libre Bodoni Bold)')
+    ap.add_argument('--f4-font', type=Path, help='"alt font 3", <f4>...</f4> (default: Rum Raisin)')
     ap.add_argument('--background', choices=['paper', 'scan'], default='paper',
                     help='paper: clean canvas (default); scan: the scanned page with text blocks wiped')
     ap.add_argument('--resolution', choices=['auto', 'work'], default='auto',
@@ -529,7 +532,7 @@ def main():
         import render_overrides
         settings['blocks'], settings['pages'], stale = render_overrides.resolve(doc, render_overrides.load(a.overrides))
         log.info('render', 'overrides: %d block(s), %d page(s) adjusted by hand' % (len(settings['blocks']), len(settings['pages'])))
-    fonts = Fonts(a.font, a.bold_font, a.italic_font, a.f2_font, font_set(a.font_set, doc))
+    fonts = Fonts(a.font, a.bold_font, a.italic_font, a.f2_font, font_set(a.font_set, doc), a.f3_font, a.f4_font)
     try:
         hs = all_heading_sizes(a.heading_sizes.split(','))
         assert len(hs) == len(HTAGS) and all(HEADING_RANGE[0] <= x <= HEADING_RANGE[1] for x in hs)

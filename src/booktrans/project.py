@@ -63,6 +63,8 @@ BACKGROUNDS = ('paper', 'scan')
 RESOLUTIONS = ('auto', 'work')
 FONT_SETS = ('auto', 'antiqua', 'fraktur')
 PAGE_POSITIONS = ('original', 'centered')
+FONT_KEYS = {'font': 'default font', 'bold_font': 'bold font', 'italic_font': 'italic font', 'f2_font': 'alt font 1',
+             'f3_font': 'alt font 2', 'f4_font': 'alt font 3'}                       # setting -> its name for the user
 DEFAULT_RENDER = {
     'background': 'paper',      # paper: clean canvas | scan: the scan with the text wiped (render.py --background)
     'resolution': 'auto',       # auto: pages at output_dpi | work: analysis scale (fast previews)
@@ -72,7 +74,9 @@ DEFAULT_RENDER = {
     'font': '',                 # regular TTF or path@weight ('' = the default font, config/fonts.json); relative to the project
     'bold_font': '',
     'italic_font': '',
-    'f2_font': '',              # "font B" for <f2>...</f2> ('' = typeset.DEFAULT_FONT_B)
+    'f2_font': '',              # "alt font 1" for <f2>...</f2> ('' = typeset.DEFAULT_EXTRA)
+    'f3_font': '',              # "alt font 2" for <f3>...</f3>
+    'f4_font': '',              # "alt font 3" for <f4>...</f4>
     'tracking': 'auto',         # auto: fitted | letter-spacing in em, e.g. 0.05
     'size_scale': 1.0,          # multiplies the fitted font size
     'word_space': 1.0,          # multiplies the natural word space
@@ -197,11 +201,11 @@ def check_render(r, base=None):
     if r.get('resolution') not in RESOLUTIONS:
         raise ProjectError('resolution must be one of %s' % ', '.join(RESOLUTIONS))
     if r.get('font_set', 'auto') not in FONT_SETS:
-        raise ProjectError('default font must be one of %s' % ', '.join(FONT_SETS))
-    for k in ('font', 'bold_font', 'italic_font', 'f2_font'):
+        raise ProjectError('font set must be one of %s' % ', '.join(FONT_SETS))
+    for k in FONT_KEYS:
         v = str(r.get(k) or '').strip()
         if v and not _font_file(v, base).is_file():
-            raise ProjectError('%s: file not found: %s' % (k.replace('_', ' '), v))
+            raise ProjectError('%s: file not found: %s' % (FONT_KEYS[k], v))
     tr = str(r.get('tracking', 'auto')).strip()
     if tr != 'auto':
         try:
@@ -756,10 +760,9 @@ class Project:
                '--word-space', str(r['word_space']), '--ink', str(r['ink']).replace(' ', ''),
                '--heading-sizes', ','.join('%g' % x for x in heading_sizes(r)),
                '--font-set', r.get('font_set') or 'auto', '--dpi', str(r.get('output_dpi') or 300), '--page-position', r.get('page_position') or 'original']
-        for k, flag in (('font', '--font'), ('bold_font', '--bold-font'), ('italic_font', '--italic-font'),
-                        ('f2_font', '--f2-font')):
+        for k in FONT_KEYS:
             if str(r.get(k) or '').strip():
-                cmd += [flag, str(_font_path(str(r[k]).strip(), self.root))]
+                cmd += ['--' + k.replace('_', '-'), str(_font_path(str(r[k]).strip(), self.root))]
         if str(r.get('paragraph_indent', '')).strip():
             cmd += ['--paragraph-indent', str(r['paragraph_indent']).strip()]
         if not r.get('page_fit', True):

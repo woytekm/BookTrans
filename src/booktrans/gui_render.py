@@ -20,11 +20,11 @@ from PIL import Image, ImageColor
 from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHECK_COLORS, MOD, MOD_LABEL, MUTED, NOTE_FG, SELECT_OUTLINE,
                          ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto,
                          release_pending_images, reveal_in_file_manager, run_async)
-from project import BACKGROUNDS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
+from project import BACKGROUNDS, FONT_KEYS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
 from gui_textblock import TextBlockWindow
-from typeset import DEFAULT_FONT_B, LIBRARY, default_fonts, default_fonts_file, font_spec
+from typeset import DEFAULT_EXTRA, EXTRA_FONTS, LIBRARY, default_fonts, default_fonts_file, font_spec
 
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.15, 4.0
 GAP = 16                                             # px between original and rebuilt in the side-by-side view
@@ -245,22 +245,34 @@ class RenderWindow(tk.Toplevel):
         if hint:
             ttk.Label(f, text=hint, foreground=MUTED).grid(row=r, column=2, sticky='w', padx=(6, 0))
 
+    def _pair(self, f, r, label, make, label2, make2, hint=''):
+        """Two short fields in one row; ``make(parent)`` builds each."""
+        box = ttk.Frame(f)
+        make(box).pack(side='left')
+        ttk.Label(box, text=label2).pack(side='left', padx=(12, 6))
+        make2(box).pack(side='left')
+        if hint:
+            ttk.Label(box, text=hint, foreground=MUTED).pack(side='left', padx=(6, 0))
+        self._row(f, r, label, box, span=2)
+
     def _build_book_tab(self):
         f = ttk.Frame(self.nb, padding=10)
         self.nb.add(f, text='Book')
         r = self.project.render_settings
         self.bv = {k: tk.StringVar(value=str(r.get(k, ''))) for k in
-                   ('font_set', 'font', 'bold_font', 'italic_font', 'f2_font', 'tracking', 'size_scale', 'word_space', 'paragraph_indent',
+                   ('font_set', *FONT_KEYS, 'tracking', 'size_scale', 'word_space', 'paragraph_indent',
                     'heading_sizes', 'background', 'ink', 'resolution', 'output_dpi', 'page_position')}
         self.bv_fit = tk.BooleanVar(value=bool(r.get('page_fit', True)))
         f.columnconfigure(1, weight=1)
         row = 0
-        self._row(f, row, 'Default font', ttk.Combobox(f, textvariable=self.bv['font_set'], values=FONT_SETS,
+        self._row(f, row, 'Font set', ttk.Combobox(f, textvariable=self.bv['font_set'], values=FONT_SETS,
                                                        state='readonly', width=8), 'auto: as the original'); row += 1
         self.font_boxes = {}
-        for key, label in (('font', 'Font'), ('bold_font', 'Bold'), ('italic_font', 'Italic'), ('f2_font', 'Font B')):
+        for key, label in (('font', 'Default font'), ('bold_font', 'Bold'), ('italic_font', 'Italic')) + tuple(
+                (k + '_font', name) for k, name in EXTRA_FONTS.items()):
             box = ttk.Frame(f)
-            kinds = {'font': ('regular',), 'bold_font': ('bold',), 'italic_font': ('italic',), 'f2_font': ('bold', 'regular', 'italic')}[key]
+            kinds = {'font': ('regular',), 'bold_font': ('bold',), 'italic_font': ('italic',)}.get(
+                key, ('bold', 'regular', 'italic'))
             cb = ttk.Combobox(box, textvariable=self.bv[key], width=20, values=[FONT_DEFAULT] + [n for k in kinds for n in LIBRARY[k]])
             cb.pack(side='left', fill='x', expand=True)
             cb.bind('<<ComboboxSelected>>', lambda _e, k=key: self._pick_font(k))
@@ -272,27 +284,21 @@ class RenderWindow(tk.Toplevel):
             names = tuple(font_spec(default_fonts(k)['regular'])[0].rsplit('/', 1)[-1] for k in FONT_SETS[1:])
         except ValueError as e:
             names = ('unreadable: %s' % e, '?')
-        ttk.Label(f, text='Font blank = the default font (antiqua: %s, fraktur: %s, set in %s); bold / italic blank = the same family; '
-                               'Font B blank = %s' % (names + (default_fonts_file().name, DEFAULT_FONT_B)), foreground=MUTED, wraplength=330, justify='left'
+        ttk.Label(f, text='Default font blank = by the font set (antiqua: %s, fraktur: %s, from %s); bold / italic blank = the same family; '
+                               'alt fonts blank = %s' % (names + (default_fonts_file().name, ', '.join(DEFAULT_EXTRA.values()))), foreground=MUTED, wraplength=330, justify='left'
                   ).grid(row=row, column=0, columnspan=3, sticky='w', pady=(0, 6))
         row += 1
-        self._row(f, row, 'Letter-spacing', ttk.Entry(f, textvariable=self.bv['tracking'], width=10), 'auto or em'); row += 1
-        self._row(f, row, 'Size ×', ttk.Entry(f, textvariable=self.bv['size_scale'], width=10), '0.5 … 1.5'); row += 1
-        self._row(f, row, 'Word space ×', ttk.Entry(f, textvariable=self.bv['word_space'], width=10), '0.5 … 3'); row += 1
-        self._row(f, row, 'Paragraph indent', ttk.Entry(f, textvariable=self.bv['paragraph_indent'], width=10),
-                  'em; blank = as original'); row += 1
+        entry = lambda key, width: lambda p: ttk.Entry(p, textvariable=self.bv[key], width=width)
+        choice = lambda key, values, width: lambda p: ttk.Combobox(p, textvariable=self.bv[key], values=values, state='readonly', width=width)
+        self._pair(f, row, 'Letter-spacing', entry('tracking', 6), 'Paragraph indent', entry('paragraph_indent', 6), 'em'); row += 1
+        self._pair(f, row, 'Size ×', entry('size_scale', 6), 'Word space ×', entry('word_space', 6)); row += 1
         self._row(f, row, 'H1 … H8 ×', ttk.Entry(f, textvariable=self.bv['heading_sizes'], width=30), span=2); row += 1
         ttk.Checkbutton(f, text='fit size and letter-spacing per page', variable=self.bv_fit).grid(
             row=row, column=0, columnspan=3, sticky='w', pady=2); row += 1
-        self._row(f, row, 'Background', ttk.Combobox(f, textvariable=self.bv['background'], values=BACKGROUNDS,
-                                                     state='readonly', width=8), 'paper | scan'); row += 1
-        self._row(f, row, 'Ink', ttk.Entry(f, textvariable=self.bv['ink'], width=12), 'auto or R,G,B'); row += 1
-        self._row(f, row, 'Final resolution', ttk.Combobox(f, textvariable=self.bv['resolution'], values=RESOLUTIONS,
-                                                           state='readonly', width=8), 'Render book'); row += 1
+        self._pair(f, row, 'Background', choice('background', BACKGROUNDS, 6), 'Ink', entry('ink', 10), 'auto or R,G,B'); row += 1
+        self._pair(f, row, 'Final resolution', choice('resolution', RESOLUTIONS, 6), 'Output DPI', entry('output_dpi', 6)); row += 1
         self._row(f, row, 'Page position', ttk.Combobox(f, textvariable=self.bv['page_position'], values=PAGE_POSITIONS,
                                                         state='readonly', width=9), 'original: print; centered: PDF'); row += 1
-        self._row(f, row, 'Output DPI', ttk.Entry(f, textvariable=self.bv['output_dpi'], width=10),
-                  'final pages and PDF; 300'); row += 1
         bb = ttk.Frame(f)
         bb.grid(row=row, column=0, columnspan=3, sticky='w', pady=(10, 4)); row += 1
         self.book_apply = ttk.Button(bb, text='Apply', command=self.apply_book)

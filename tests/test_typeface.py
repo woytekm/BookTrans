@@ -169,7 +169,8 @@ def test_the_font_library():
     assert [p[k].rsplit('/', 1)[-1] for k in ('regular', 'bold', 'italic')] == ['OldStandard-Regular.ttf', 'OldStandard-Bold.ttf', 'OldStandard-Italic.ttf']
     assert TS.Fonts('Libre Bodoni').paths['italic'].endswith('LibreBodoni-Italic[wght].ttf@400')
     for face in ('antiqua', 'fraktur'):
-        assert TS.Fonts(face=face).paths['f2'] == TS.library_font(TS.DEFAULT_FONT_B)
+        for k, name in TS.DEFAULT_EXTRA.items():
+            assert TS.Fonts(face=face).paths[k] == TS.library_font(name)
     assert TS.Fonts(f2='Besley Black').paths['f2'].endswith('Besley[wght].ttf@900')
 
 
@@ -178,6 +179,7 @@ def test_raised_digits_in_a_font_b_without_them():
     assert not f.lacks(TS.SUP_DIGITS) and f.lacks('⁵', 'f2')
     assert TS.note_digits('<f2>Pogoda⁵</f2>', f) == '<f2>Pogoda<sup>5</sup></f2>'
     assert TS.note_digits('Pogoda⁵', f) == 'Pogoda⁵'
+    assert TS.note_digits('<f4>Pogoda⁵</f4>', f) == '<f4>Pogoda<sup>5</sup></f4>'     # alt font 3 is Rum Raisin too
 
 
 def _set(text, W=600, justify=True):

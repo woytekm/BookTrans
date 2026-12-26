@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.101 — Three alternative fonts
+
+- A book can have three alternative fonts for marked words instead of one: *Alt font 1* (until now *Font B*, `<f2>`; marked texts and its setting stay as they are), *Alt font 2* (`<f3>`) and *Alt font 3* (`<f4>`). They are chosen in the *Book* tab from the same list, or from a file with *…*. Left blank they are Archivo Narrow Bold, Libre Bodoni Bold and Rum Raisin. `render.py` and `booktrans.py` have `--f3-font` and `--f4-font`.
+- *Format text block…* has a row *Font*: *Default font*, *Alt font 1*, *Alt font 2*, *Alt font 3*. Another font replaces the one a selection has. *Default font* takes the alternative font off and leaves bold, heading size and the rest; it also works on a few words in the middle of a longer marking.
+- In the *Book* tab *Font* is now called *Default font*, and the choice auto / antiqua / fraktur above it *Font set*. Short fields stand side by side, so the tab is no taller than before.
+
 ## 0.100 — Every typed space and new line counts
 
 - Several spaces in a row, and spaces at the start of a line, now show on the page in a text corrected by hand. Until now they were drawn as one, or not at all. Each extra space has the width of an ordinary word space and is not stretched in a justified line; at the end of a line they take no room. A machine translation is laid out as before.

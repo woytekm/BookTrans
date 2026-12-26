@@ -46,7 +46,10 @@ LIBRARY = {
     'italic': {'Crimson Text Italic': 'CrimsonText-Italic.ttf', 'Crimson Pro Italic': 'CrimsonPro-Italic.ttf',
                'Crimson Pro Light Italic': 'CrimsonPro-LightItalic.ttf', 'Old Standard Italic': 'OldStandard-Italic.ttf',
                'Libre Bodoni Italic': 'LibreBodoni-Italic[wght].ttf@400', 'Besley Italic': 'Besley-Italic[wght].ttf@400'}}
-DEFAULT_FONT_B = 'Archivo Narrow Bold'          # <f2> when a book names no font B
+# the alternative fonts: other typefaces for marked words (<f2>, <f3>, <f4>; until 0.100 only <f2>, "font B"), and what they
+# are when a book names none
+EXTRA_FONTS = {'f2': 'Alt font 1', 'f3': 'Alt font 2', 'f4': 'Alt font 3'}
+DEFAULT_EXTRA = {'f2': 'Archivo Narrow Bold', 'f3': 'Libre Bodoni Bold', 'f4': 'Rum Raisin'}
 SINGLE_LETTER = {'a', 'i', 'o', 'u', 'w', 'z'}      # Polish: do not end a line with these
 RMIN, RMAX = 0.75, 2.0           # allowed word-space stretch (1 = natural)
 
@@ -171,7 +174,7 @@ class Fonts:
     variable font, or the name of a bundled one (``LIBRARY``).  Without bold / italic, siblings of the regular file are used (``X-Regular.ttf`` ->
     ``X-SemiBold.ttf``, ``X-Italic.ttf``), else the regular font itself; nothing is mixed in from another family."""
 
-    def __init__(self, regular=None, bold=None, italic=None, f2=None, face='antiqua'):
+    def __init__(self, regular=None, bold=None, italic=None, f2=None, face='antiqua', f3=None, f4=None):
         if not regular:                               # the configured default font (config/fonts.json)
             try:
                 d = default_fonts(face)
@@ -180,18 +183,19 @@ class Fonts:
             regular = d['regular']
             bold = bold or d['bold']
             italic = italic or d['italic']
-        regular, bold, italic, f2 = (library_font(x) or x for x in (regular, bold, italic, f2))
+        regular, bold, italic, f2, f3, f4 = (library_font(x) or x for x in (regular, bold, italic, f2, f3, f4))
+        extra = {'f2': f2, 'f3': f3, 'f4': f4}
         reg = str(regular)
-        for spec in (reg, bold, italic, f2):
+        for spec in (reg, bold, italic, f2, f3, f4):
             if spec and not Path(font_spec(str(spec))[0]).is_file():
                 raise SystemExit('font file not found: %s (pass --font, or set the default in %s)'
                                  % (font_spec(str(spec))[0], default_fonts_file()))
         self.paths = {'regular': reg,
                       'bold': str(bold) if bold else (family_of(reg, 'bold') or reg),
-                      'italic': str(italic) if italic else (family_of(reg, 'italic') or reg),
-                      'f2': str(f2) if f2 else library_font(DEFAULT_FONT_B)}   # "font B" (<f2>): another typeface, e.g. for run-in titles
-        if not Path(font_spec(self.paths['f2'])[0]).is_file():
-            self.paths['f2'] = reg
+                      'italic': str(italic) if italic else (family_of(reg, 'italic') or reg)}
+        for k, spec in extra.items():
+            spec = str(spec) if spec else library_font(DEFAULT_EXTRA[k])
+            self.paths[k] = spec if Path(font_spec(spec)[0]).is_file() else reg
         self._cache = {}
         self._ratios = {}
         self._lacks = {}
@@ -203,7 +207,7 @@ class Fonts:
         return Path(font_spec(self.paths['regular'])[0]).stem
 
     def get(self, style, size):
-        """The font of ``style`` (regular, bold, italic, f2; ``sup_<style>``: that font at ``SUP_SCALE`` of the size, for
+        """The font of ``style`` (regular, bold, italic, f2, f3, f4; ``sup_<style>``: that font at ``SUP_SCALE`` of the size, for
         superscripts; ``h<n>_<style>``: at ``heading_scale[n]`` of the size) at ``size`` px."""
         key = (style, round(size, 2))
         if key not in self._cache:
@@ -409,7 +413,7 @@ def _pieces_of(text, font, track=0.0):
 
 # ---------------------------------------------------------------- emphasis inside a paragraph
 HTAGS = tuple('h%d' % n for n in range(1, 9))
-TAGS = ('i', 'b', 'sp', 'f2', 'sup', 'c') + HTAGS   # italic, bold, Sperrsatz, font B, superscript, centred, heading sizes
+TAGS = ('i', 'b', 'sp') + tuple(EXTRA_FONTS) + ('sup', 'c') + HTAGS   # italic, bold, Sperrsatz, alternative fonts, superscript, centred, heading sizes
 TAG = re.compile(r'</?(%s)>' % '|'.join(TAGS))
 # <h1>…<h8>: size × the text's size (a project can change them).  Until 0.93 there were four, 2.0 to 1.1: now <h4>…<h7>
 HEADING_SCALE = {1: 4.0, 2: 3.2, 3: 2.5, 4: 2.0, 5: 1.6, 6: 1.3, 7: 1.1, 8: 0.9}
@@ -446,7 +450,7 @@ _SUP_PLAIN = str.maketrans(SUP_DIGITS, '0123456789')
 def note_digits(text, fonts):
     """Raised digits (``⁵``) as ``<sup>5</sup>`` when a font of the book lacks one of them - Crimson Text has ¹²³⁴ but not
     ⁵ to ⁹, which came out as empty boxes.  All of them are then set alike, from the ordinary digits."""
-    styles = ('regular', 'bold', 'italic') + (('f2',) if '<f2>' in text else ())
+    styles = ('regular', 'bold', 'italic') + tuple(k for k in EXTRA_FONTS if '<%s>' % k in text)
     if not _SUP_RUN.search(text) or not any(fonts.lacks(SUP_DIGITS, st) for st in styles):
         return text
     out, inside = '', False
@@ -483,14 +487,15 @@ def base_style(style):
 
 
 def _style_of(base, tags):
-    """The font style of characters inside ``tags``: font B over bold over italic over the paragraph's; inside
+    """The font style of characters inside ``tags``: an alternative font over bold over italic over the paragraph's; inside
     ``<h1>``…``<h8>`` the heading size of it (``h2_bold``); inside ``<sup>`` the superscript variant."""
     lv = heading_level(tags)
     if lv:
         s = 'h%d_%s' % (lv, _style_of(base, [t for t in tags if t not in HTAGS + ('sup',)]))
         return 'sup_' + s if 'sup' in tags else s
-    if 'f2' in tags:
-        s = 'f2'
+    extra = [t for t in tags if t in EXTRA_FONTS]
+    if extra:
+        s = extra[0]
     elif 'b' in tags:
         s = 'bold'
     elif 'i' in tags:
@@ -501,16 +506,22 @@ def _style_of(base, tags):
 
 
 def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
-    """Pieces of a text with ``<i>``, ``<b>``, ``<sp>``, ``<f2>``, ``<sup>`` runs (``fonts_for(style)`` gives the font at the measuring
+    """Pieces of a text with ``<i>``, ``<b>``, ``<sp>``, ``<f2>`` to ``<f4>``, ``<sup>`` runs (``fonts_for(style)`` gives the font at the measuring
     size).  A word in one run is split as usual (hyphenation, hard breaks); a word that changes style inside is one
     unbreakable group of pieces (break kind ``join`` between them).  Every piece carries ``tags`` (the open tags), and
     ``style`` / ``sp`` when they differ from the paragraph's."""
-    chars, open_ = [], set()
+    chars, open_, faces = [], set(), []
     pos = 0
     for m in TAG.finditer(text):
         chars += [(c, frozenset() if c == BLANK else frozenset(open_)) for c in text[pos:m.start()]]
         name = m.group(1)
-        if m.group(0).startswith('</'):
+        if name in EXTRA_FONTS:                            # one typeface inside another: the inner one counts
+            if not m.group(0).startswith('</'):
+                faces.append(name)
+            elif name in faces:
+                del faces[len(faces) - 1 - faces[::-1].index(name)]
+            open_ = {t for t in open_ if t not in EXTRA_FONTS} | set(faces[-1:])
+        elif m.group(0).startswith('</'):
             open_.discard(name)
         else:
             open_.add(name)

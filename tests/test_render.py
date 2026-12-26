@@ -162,6 +162,19 @@ def test_font_b_and_superscript_markup(tmp_path):
     assert strip_tags('a<f2>b</f2><sup>1</sup>') == 'ab1' and upper_keep_tags('a<f2>b</f2>') == 'A<f2>B</f2>'
 
 
+def test_three_alternative_fonts():
+    from typeset import Fonts, styled_pieces, text_of, typeset
+    f = Fonts('Old Standard', f3='Besley Black', f4='Abril Fatface')
+    ff = lambda st: f.get(st, 40)
+    text = 'a <f2>b <f3>c</f3> d</f2> <f4><b>e</b></f4> <h3><f3>g</f3></h3>'
+    got = {p['t']: p.get('style') for p in styled_pieces(text, ff, 'regular')}
+    assert got == {'a': None, 'b': 'f2', 'c': 'f3', 'd': 'f2', 'e': 'f4', 'g': 'h3_f3'}      # the inner typeface counts
+    assert ff('f3').bt_spec.endswith('Besley[wght].ttf@900') and ff('f4').bt_spec.endswith('AbrilFatface-Regular.ttf')
+    lines, _ = typeset(text, ff('regular'), 4000, 0, False, fonts_for=ff)
+    again = {p['t']: p.get('style') for p in styled_pieces(text_of(lines), ff, 'regular')}
+    assert again == got                                                        # carried to the next page
+
+
 def test_superscripts_are_raised_when_drawn():
     from PIL import ImageDraw
     from typeset import Fonts
