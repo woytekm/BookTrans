@@ -298,7 +298,7 @@ at the end of a page can still go on on the next page. Boxes are stored as fract
 *◀ Prev* / *Next ▶* or PageUp / PageDown go through the scans.
 
 **What can be marked follows the page type** (`areas.PAGE_TYPES`). On a page set to *contents*, text areas without a type, *entry* and *heading* are not read
-alone: stage 1 passes them to `contents.entries` as groups; the lines in one are one entry, nothing else joins it, and it gets the number on its line. Where the
+alone: stage 1 passes them to `contents.entries` as groups; the lines in one are one entry, nothing else joins it, and it gets the number on its line. Such a row is read whole also in the ignored edge of the page (0.103). Where the
 analysis saw no text, the printed rows inside the area are taken. A *paragraph* is a block of its own, as on other pages. If no page number is found
 at all, the page is read as text, with a warning in the log. On *automatic* the areas work as on a text page, also when the program recognises a table of contents.
 
