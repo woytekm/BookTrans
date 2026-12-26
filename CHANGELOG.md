@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99 — Rum Raisin
+
+- New bundled font: Rum Raisin (SIL Open Font License), narrow, dark and rounded, for titles in the manner of the Secession. One weight, no italic.
+- Raised note digits inside *Font B* words are set from ordinary digits when Font B lacks them, instead of as empty boxes.
+
 ## 0.98 — A library of period fonts
 
 - New bundled fonts, all with the Polish letters (SIL Open Font License): Old Standard, Libre Bodoni, Besley, Archivo Narrow and Abril Fatface.

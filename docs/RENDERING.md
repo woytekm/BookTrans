@@ -335,7 +335,7 @@ Since 0.69 the file has a second set, `fraktur` (Grenze Gotisch, weights 350 / 5
 mixed in from another family (before, any `--font` got Crimson Text's bold and italic). Bundled: Crimson Text
 (Regular, SemiBold, Italic) and, since 2026-11-18, **Crimson Pro** (Light, LightItalic, Regular, Italic, SemiBold;
 static instances of the OFL variable font), its lighter successor. Since 0.98 also, from github.com/google/fonts: **Old Standard** (book
-printing around 1900), **Libre Bodoni**, **Besley** (a Clarendon), **Archivo Narrow** (narrow sans-serif) and **Abril Fatface** (title pages); licences in
+printing around 1900), **Libre Bodoni**, **Besley** (a Clarendon), **Archivo Narrow** (narrow sans-serif) and **Abril Fatface** (title pages), since 0.99 **Rum Raisin** (narrow, rounded, for titles); licences in
 `fonts/OFL-*.txt`. `typeset.LIBRARY` names them, by kind (regular, bold, italic); a font option or setting may be such a name instead of a file.
 
 **Choosing a font: `fontcheck.py`.**
