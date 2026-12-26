@@ -364,7 +364,7 @@ applied and the status line names them.
 translation that needs more room than the original left. While the tab is in front the mouse belongs to it (the page scrolls with the wheel and the
 bars): click selects, Shift + click adds or removes, a drag that starts beside every block (or on the original) draws a frame that selects, *All above* / *All
 below* extend the selection, *Whole page* takes everything. A drag on the rebuilt page moves the selection, the arrow keys move it by 1 px (Shift: 10; saved
-a moment after the last key), *Move* by the typed pixels (minus: left, up). *Undo* (or Cmd/Ctrl + Z on the page) takes back move after move, *Back to
+a moment after the last key), the buttons *Left*, *Right*, *Up*, *Down* by the typed pixels (since 0.105). *Undo* (or Cmd/Ctrl + Z on the page) takes back move after move, *Back to
 original place* resets the selection. Nothing else gives way, so the book is not laid out again; the checks are counted anew. The dots and page number of a contents
 entry go with it; running text moves as one piece per page. Making room at the foot of a contents page: click the entry that ran on, *+ All above*, drag up.
 

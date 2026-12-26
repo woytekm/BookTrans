@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import time
+from unittest import mock
 
 import pytest
 
@@ -559,11 +560,31 @@ def test_the_move_tab(win):
     t.nudge(0, -1); t.nudge(0, -10)
     assert s.saved_moves(pi, [a['id']])[a['id']] == (0, dy)
     pump(app, lambda: s.saved_moves(pi, [a['id']])[a['id']] == (0, dy - 11))
-    t.vx.set('4'); t.vy.set('')
-    t.move_by_fields()
+    left, right, up, down = t.way_btns
+    t.amount.set('4')
+    right.invoke()
     assert s.saved_moves(pi, [b['id']])[b['id']] == (4, dy - 11) and len(t.undo_stack) == 3
     t.undo(); t.undo()
     assert s.saved_moves(pi, [b['id']])[b['id']] == (0, dy)
+    # every direction; what is no distance moves nothing
+    t.amount.set('2,5')
+    for button, place in ((left, (-2.5, dy)), (up, (-2.5, dy - 2.5)), (right, (0, dy - 2.5)), (down, (0, dy))):
+        button.invoke()
+        assert s.saved_moves(pi, [b['id']])[b['id']] == place
+    with mock.patch('gui_move.messagebox.showerror') as said:
+        for text in ('', 'x', '-4', '0', 'nan'):
+            t.amount.set(text)
+            up.invoke()
+    assert said.call_count == 5 and s.saved_moves(pi, [b['id']])[b['id']] == (0, dy)
+    for _ in range(4):
+        t.undo()
+    assert len(t.undo_stack) == 1 and s.saved_moves(pi, [b['id']])[b['id']] == (0, dy)
+    # the mouse moves to the left too
+    p = screen(next(it for it in t.items if it['id'] == b['id'])['parts'][0])
+    d = round(30 * w._scale)                                                  # the zoom may have followed the window since
+    click(p, (p[0] - d, p[1]))
+    assert s.saved_moves(pi, [b['id']])[b['id']] == (-round(d / w._scale), dy)
+    t.undo()
     # a frame selects; a click beside every block selects nothing
     click((w._origin[0] + 1, w._origin[1] + 1), (w._origin[0] + w._work_size()[0] * w._scale - 1, w._origin[1] + w._work_size()[1] * w._scale - 1))
     assert set(t.sel) == {it['id'] for it in t.items}
