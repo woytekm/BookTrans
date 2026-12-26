@@ -351,6 +351,17 @@ def test_an_unsaved_text_is_asked_about(win, monkeypatch):
     assert tw.close() and len(asked) == n and not tw.winfo_exists()
 
 
+def test_a_draw_request_does_not_discard_a_finished_layout(win):
+    app, w = win
+    w.session.plan = None
+    w.relayout()
+    end = time.time() + 20
+    while w.session.plan is None and time.time() < end:                    # finished in its thread, not taken over yet
+        time.sleep(0.01)
+    w.redraw()
+    pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
+
+
 def test_the_text_field_has_room_at_the_smallest_window(win):
     app, w = win
     w.select_block(next(x for x in w.session.doc['pages'][0]['blocks'] if x['kind'] == 'text' and x.get('unit_id'))['block_id'])
