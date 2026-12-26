@@ -108,3 +108,13 @@ def test_an_edit_follows_a_german_read_a_little_differently():
     d = TE.empty()                                                          # an edit saved before 0.84 learns its German
     d['edits'][TE.fingerprint(old)] = {'pl': 'człowiek', 'unit': 'u2'}
     assert TE.follow(d, trans(old)) == 0 and TE.follow(d, trans(new)) == 1
+
+
+def test_heading_sizes_of_older_files_keep_their_size(tmp_path):
+    """<h1>…<h4> (2.0 to 1.1) are <h4>…<h7> since 0.94; a file is changed once."""
+    f = tmp_path / 'text_edits.json'
+    f.write_text(json.dumps({'schema': 'booktrans.text_edits/1', 'edits': {'x': {'pl': '<h1><b>A</b></h1> b <h4>C</h4>', 'unit': 'u1'}}}))
+    d = TE.load(f)
+    assert d['edits']['x']['pl'] == '<h4><b>A</b></h4> b <h7>C</h7>'
+    TE.save(f, d)
+    assert TE.load(f)['edits']['x']['pl'] == '<h4><b>A</b></h4> b <h7>C</h7>'

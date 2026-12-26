@@ -371,6 +371,11 @@ a word that changes style inside is not hyphenated. In the plan a word in anothe
 track, join}]` (`join`: no word space after it; a superscript's style is `sup_<style>`). The rest of a paragraph carried
 to the next page keeps its tags. Headings in capitals keep the tags (`upper_keep_tags`). Without tags nothing changes.
 
+`<h1>…</h1>` to `<h8>…</h8>` set words on their own lines at `HEADING_SCALE` × the text's size (4.0, 3.2, 2.5, 2.0, 1.6, 1.3, 1.1,
+0.9; `heading_sizes` of the project), `<c>…</c>` centres them; neither is justified or hyphenated. Before 0.94 there were four sizes, 2.0 to
+1.1: `text_edits.load` renumbers them in files with the old schema (`typeset.renumber_headings`), and four sizes in a project
+become those of `<h4>` to `<h7>` (`all_heading_sizes`).
+
 Raised digits typed as characters (`¹⁶`) are set as `<sup>16</sup>` when the book's font lacks any of ⁰ to ⁹
 (`typeset.note_digits`, since 0.71; Crimson Text has ¹ to ⁴ only, the others were empty boxes).
 
@@ -428,7 +433,12 @@ whole book.
 
 ## Title pages and long contents entries (0.84)
 
-- `title_lines`: on a page without a text column, three or more lines around one centre keep that centre.
+- `title_lines`: on a page without a text column, three or more lines around one centre keep that centre. Since 0.94 also on a page with a
+  column when it has no paragraph of three lines (`has_running_text`) and most of its blocks stand on the centre.
+- `make_plan.own_place` (0.94): those lines, and areas marked by hand on a page without running text, are set in their own frames and
+  never flow to another page.
+- `_sized_unit` (0.94): such a line with a heading size set by hand, or too long for its frame, takes the free room around it
+  (`_free_box`), smaller when it does not fit.
 - `split_rows` / `_split_row`: single-line blocks beside each other on such a page are set as one line, in one size (no less than
   `ROW_SHRINK`), only when one of the translations is wider than its printed piece. Of their adjustments by hand only the size counts then.
 - `make_plan.display_line`: one line in capitals on a page without running text is a title, not body text.

@@ -178,16 +178,16 @@ class Fonts:
             k, st = 1.0, style
             if st.startswith('sup_'):
                 k, st = SUP_SCALE, st[4:]
-            m = re.match(r'h([1-4])_', st)
+            m = re.match(r'h([1-8])_', st)
             if m:
                 k, st = k * self.heading_scale[int(m.group(1))], st[m.end():]
             self._cache[key] = load_font(self.paths[st], size * k)
         return self._cache[key]
 
     def set_heading_scale(self, scales):
-        """Sizes of <h1>…<h4> (×; a dict 1..4 or a sequence of four)."""
+        """Sizes of <h1>…<h8> (×; a dict 1..8, a sequence of eight, or the four of a project from before 0.94)."""
         new = dict(HEADING_SCALE)
-        new.update(dict(enumerate(scales, 1)) if isinstance(scales, (list, tuple)) else {int(k): v for k, v in scales.items()})
+        new.update(dict(enumerate(all_heading_sizes(scales), 1)) if isinstance(scales, (list, tuple)) else {int(k): v for k, v in scales.items()})
         if new != self.heading_scale:
             self.heading_scale = {k: float(v) for k, v in new.items()}
             self._cache.clear()
@@ -303,13 +303,30 @@ def _pieces_of(text, font, track=0.0):
 
 
 # ---------------------------------------------------------------- emphasis inside a paragraph
-TAG = re.compile(r'</?(i|b|sp|f2|sup|h[1-4])>')
-TAGS = ('i', 'b', 'sp', 'f2', 'sup', 'h1', 'h2', 'h3', 'h4')   # italic, bold, Sperrsatz, font B, superscript, heading sizes
-HEADING_SCALE = {1: 2.0, 2: 1.6, 3: 1.3, 4: 1.1}   # <h1>…<h4>: size × the text's size (a project can change them)
-_HSTYLE = re.compile(r'^(sup_)?h([1-4])_')
+HTAGS = tuple('h%d' % n for n in range(1, 9))
+TAGS = ('i', 'b', 'sp', 'f2', 'sup', 'c') + HTAGS   # italic, bold, Sperrsatz, font B, superscript, centred, heading sizes
+TAG = re.compile(r'</?(%s)>' % '|'.join(TAGS))
+# <h1>…<h8>: size × the text's size (a project can change them).  Until 0.93 there were four, 2.0 to 1.1: now <h4>…<h7>
+HEADING_SCALE = {1: 4.0, 2: 3.2, 3: 2.5, 4: 2.0, 5: 1.6, 6: 1.3, 7: 1.1, 8: 0.9}
+HEADING_RANGE = (0.5, 8.0)
+_HSTYLE = re.compile(r'^(sup_)?h([1-8])_')
 SP_EM = 0.16                     # extra letter-spacing of <sp> (Sperrsatz, the German emphasis by spacing), in em
 SUP_SCALE = 0.62                 # size of <sup> (a note number) relative to the line
 SUP_RAISE = 0.36                 # how far <sup> sits above the baseline, in the line's size
+
+
+def all_heading_sizes(sizes):
+    """The sizes of <h1>…<h8>; the four of an older project (its <h1>…<h4>) become <h4>…<h7>, the new ones go by them."""
+    s = [float(x) for x in sizes]
+    if len(s) != 4:
+        return s
+    up = s[0] / HEADING_SCALE[4]
+    return [min(HEADING_RANGE[1], round(HEADING_SCALE[n] * up, 2)) for n in (1, 2, 3)] + s + [min(HEADING_SCALE[8], s[3])]
+
+
+def renumber_headings(text):
+    """A text marked before 0.94: its <h1>…<h4> are <h4>…<h7> now, at the same sizes."""
+    return re.sub(r'(</?h)([1-4])>', lambda m: '%s%d>' % (m.group(1), int(m.group(2)) + 3), text)
 
 
 def has_tags(text):
@@ -343,12 +360,12 @@ def strip_tags(text):
 
 
 def upper_keep_tags(text):
-    return ''.join(seg if TAG.fullmatch(seg) else seg.upper() for seg in re.split(r'(</?(?:i|b|sp|f2|sup|h[1-4])>)', text))
+    return ''.join(seg if TAG.fullmatch(seg) else seg.upper() for seg in re.split('(%s)' % TAG.pattern.replace('(', '(?:'), text))
 
 
 def heading_level(tags):
-    """The heading level (1-4) of characters inside these tags (the biggest wins), 0 outside any."""
-    lv = [int(t[1]) for t in tags if len(t) == 2 and t[0] == 'h' and t[1] in '1234']
+    """The heading level (1-8) of characters inside these tags (the biggest wins), 0 outside any."""
+    lv = [int(t[1]) for t in tags if len(t) == 2 and t in HTAGS]
     return min(lv) if lv else 0
 
 
@@ -361,10 +378,10 @@ def base_style(style):
 
 def _style_of(base, tags):
     """The font style of characters inside ``tags``: font B over bold over italic over the paragraph's; inside
-    ``<h1>``…``<h4>`` the heading size of it (``h2_bold``); inside ``<sup>`` the superscript variant."""
+    ``<h1>``…``<h8>`` the heading size of it (``h2_bold``); inside ``<sup>`` the superscript variant."""
     lv = heading_level(tags)
     if lv:
-        s = 'h%d_%s' % (lv, _style_of(base, [t for t in tags if t not in ('h1', 'h2', 'h3', 'h4', 'sup')]))
+        s = 'h%d_%s' % (lv, _style_of(base, [t for t in tags if t not in HTAGS + ('sup',)]))
         return 'sup_' + s if 'sup' in tags else s
     if 'f2' in tags:
         s = 'f2'
@@ -404,9 +421,10 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
             cur.append((c, t))
     if cur:
         words.append(cur); nl.append(False)
-    lvl = [heading_level(w[0][1]) for w in words]         # a heading run stands on its own lines
+    lvl = [heading_level(w[0][1]) for w in words]         # a heading run, or a centred one, stands on its own lines
+    mid = ['c' in w[0][1] for w in words]
     for wi in range(1, len(words)):
-        if lvl[wi] != lvl[wi - 1]:
+        if lvl[wi] != lvl[wi - 1] or mid[wi] != mid[wi - 1]:
             nl[wi - 1] = True
     base_size = fonts_for(base_style).size
     out = []
@@ -445,6 +463,8 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
             if end in ('space', 'glue'):
                 ps[-1]['hx'] = (hs - 1.0) * fonts_for(base_style).getlength(' ')
                 ps[-1]['w'] += ps[-1]['hx']
+        elif mid[wi]:                         # nor is a centred one
+            ps = _merge_soft(ps)
         for p in ps:
             t = p.pop('_t', runs[0][1])
             p['tags'] = tuple(sorted(t))
@@ -562,6 +582,8 @@ def typeset(text, font, W, indent, justify, space_factor=1.0, track=0.0, widths=
         pieces = styled_pieces(text, fonts_for, style, track, SP_EM * font.size)
     else:
         pieces = pieces_of(strip_tags(text), font, track)
+    if pieces and 'c' in pieces[0].get('tags', ()):   # a centred line has no paragraph indent
+        indent = 0.0
     if not hyphenate:                                 # captions and headings: words are never split
         pieces = _merge_soft(pieces)
     space = text_width(font, ' ') * space_factor + track
@@ -588,17 +610,19 @@ def typeset(text, font, W, indent, justify, space_factor=1.0, track=0.0, widths=
     for ln, (a, b) in enumerate(lines):
         seg = pieces[a:b + 1]
         forced = seg[-1]['brk'] == 'newline'
-        scale = max(p.get('hs', 1.0) for p in seg)          # a heading line (<h1>…<h4>): drawn at this × the size
+        scale = max(p.get('hs', 1.0) for p in seg) if all('hs' in p for p in seg) else 1.0   # a heading line: drawn at this × the size
+        middle = 'c' in seg[0].get('tags', ())              # <c>: centred, not justified
         last = b == len(pieces) - 1
         gaps = sum(1 for p in seg[:-1] if p['brk'] in ('space', 'glue'))
         hyph = (not last) and seg[-1]['brk'] == 'soft'
         wpieces = sum(p['w'] for p in seg) + (hyph_w if hyph else 0.0) - seg[-1].get('hx', 0.0)
         width = widths(ln)
         gap = space
-        if justify and not last and not forced and gaps and scale == 1.0:   # a line ended by hand: like a last line
+        if justify and not last and not forced and gaps and scale == 1.0 and not middle:   # a line ended by hand: like a last line
             gap = (width - wpieces - seg[-1].get('hx', 0.0)) / gaps
         out.append({'pieces': seg, 'gap': gap, 'space': space, 'hyphen': hyph, 'width': wpieces + gaps * gap,
-                    'indent': indent if ln == 0 else 0.0, 'last': last, 'forced': forced, 'scale': scale})
+                    'indent': indent if ln == 0 else 0.0, 'last': last, 'forced': forced, 'scale': scale,
+                    **({'center': True} if middle else {})})
     return out, relaxed
 
 

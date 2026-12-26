@@ -113,7 +113,7 @@ def test_a_second_layout_with_the_same_fonts_is_the_same(tmp_path):
     assert dump(kept) == first and kept.typeset_cache
     wide = dump(_fonts(), {'word_space': 1.3})
     assert wide != first and dump(kept, {'word_space': 1.3}) == wide and dump(kept) == first
-    big, scales = _fonts(), [2.4, 1.9, 1.3, 1.1]
+    big, scales = _fonts(), [5, 4, 3, 2.4, 1.9, 1.3, 1.1, 1]
     big.set_heading_scale(scales); kept.set_heading_scale(scales)
     assert dump(kept) == dump(big) != first
     trans['units']['u1']['pl'] = _pl(1000)
@@ -676,30 +676,47 @@ def test_newlines_break_lines_only_in_a_text_corrected_by_hand(tmp_path):
     assert [w[0] for w in lines[-1]['words']] == ['Ostatnia', 'linia.']
 
 
-# ---------------------------------------------------------------- heading sizes (<h1>…<h4>)
+# ---------------------------------------------------------------- heading sizes (<h1>…<h8>), centred lines
 def test_heading_tags_set_their_own_lines_bigger():
     from typeset import base_style
     F = _fonts()
     f = F.get('regular', 8 * 16)
     ff = lambda st: F.get(st, 8 * 16)
-    t = 'Tekst przed. <h2>1. Pora <b>sportów</b></h2> Dalszy tekst ' + PL.strip()
+    t = 'Tekst przed. <h5>1. Pora <b>sportów</b></h5> Dalszy tekst ' + PL.strip()
     lines, _ = typeset(t, f, 8 * 300, 0.0, True, fonts_for=ff)
     assert [ln['scale'] for ln in lines[:3]] == [1.0, 1.6, 1.0]
     assert [w[0] for w in line_words(lines[1])] == ['1.', 'Pora', 'sportów']
     assert line_words(lines[1])[2][2]['style'] == 'bold'             # drawn bold at the heading line's size
     assert lines[1]['gap'] == lines[1]['space']                      # a heading line is not justified
-    assert text_of(lines).startswith('Tekst przed.\n<h2>1. Pora <b>sportów</b></h2>\nDalszy tekst')
+    assert text_of(lines).startswith('Tekst przed.\n<h5>1. Pora <b>sportów</b></h5>\nDalszy tekst')
     assert base_style('sup_h3_italic') == 'sup_italic' and base_style('h1_bold') == 'bold' and base_style(None) is None
-    assert abs(F.get('h2_regular', 100).size - 160) < 0.01 and abs(F.get('sup_h1_bold', 100).size - 200 * 0.62) < 0.01
-    F.set_heading_scale([3, 2, 1.5, 1.2])
-    assert abs(F.get('h2_regular', 100).size - 200) < 0.01
-    F.set_heading_scale([2.0, 1.6, 1.3, 1.1])
+    assert abs(F.get('h2_regular', 100).size - 320) < 0.01 and abs(F.get('sup_h1_bold', 100).size - 400 * 0.62) < 0.01
+    F.set_heading_scale([3, 2, 1.5, 1.2])                            # four sizes, from before 0.94: <h4> to <h7>
+    assert abs(F.get('h5_regular', 100).size - 200) < 0.01 and abs(F.get('h1_regular', 100).size - 600) < 0.01
+    from typeset import upper_keep_tags
+    assert upper_keep_tags('<c><h8>ab</h8></c>') == '<c><h8>AB</h8></c>'
+
+
+def test_centred_lines_in_body_text(tmp_path):
+    p = _para('p', 'u1', 14, 40, 560, 100)
+    p['typography']['first_line_indent_px'] = 20.0
+    pl = '<c>Wstęp <i>krótki</i></c> ' + _pl(300) + '\n<c><h6>Koniec</h6></c>'
+    plan = L.make_plan(_doc(tmp_path, [[p]]), {'units': {'u1': {'pl': pl, 'edited': True}}}, _fonts())
+    lines = plan['pages'][0]['lines']
+    assert [w[0] for w in lines[0]['words']] == ['Wstęp', 'krótki'] and [w[0] for w in lines[-1]['words']] == ['Koniec']
+    assert abs(_mid(lines[0]) - 300) < 1 and abs(_mid(lines[-1]) - 300) < 1
+    assert lines[1]['x'] == 40 and abs(lines[1]['width'] - 520) < 1        # the text between is justified as before
+    F = _fonts()
+    f, ff = F.get('regular', 128), lambda st: F.get(st, 128)
+    t = '<c>jeden dwa trzy cztery pięć sześć siedem</c> osiem'
+    ls, _ = typeset(t, f, 8 * 120, 0.0, True, fonts_for=ff)
+    assert text_of(ls[1:]).startswith('<c>') and [bool(x.get('center')) for x in ls][-2:] == [True, False]
 
 
 def test_a_heading_line_in_body_text_takes_the_slots_it_needs(tmp_path):
     p = _para('p', 'u1', 14, 40, 560, 100)
     doc = _doc(tmp_path, [[p]])
-    pl = 'Krótki wstęp.\n<h1>Rozdział pierwszy</h1>\n' + _pl(300)
+    pl = 'Krótki wstęp.\n<h4>Rozdział pierwszy</h4>\n' + _pl(300)
     plan = L.make_plan(doc, {'units': {'u1': {'pl': pl, 'edited': True}}}, _fonts())
     lines = plan['pages'][0]['lines']
     head = [ln for ln in lines if [w[0] for w in ln['words']] == ['Rozdział', 'pierwszy']]
@@ -894,3 +911,57 @@ def test_a_split_title_line_stays_one_line_after_a_manual_adjustment(tmp_path):
     assert [(ln['x'], ln['size']) for ln in wide] == [(ln['x'], ln['size']) for ln in plain]
     assert all(a['x'] + a['width'] < b['x'] for r in (plain, wide, small) for a, b in zip(r, r[1:]))
     assert small[0]['size'] < plain[0]['size']
+
+
+# ---------------------------------------------------------------- a title page marked by hand keeps its lines
+def _marked(bid, unit, text, x1, x2, top, gh):
+    b = _caps(bid, unit, text, x1, x2, top, role='paragraph', gh=gh)
+    b['typography']['uppercase_ratio'] = 0.1
+    return dict(b, marked=True)
+
+
+def _title_doc(tmp_path):
+    rows = [_marked('a', 'u1', 'Winterführer', 120, 480, 100, 50), _marked('b', 'u2', 'durch das', 255, 350, 200, 14),
+            _marked('c', 'u3', 'Riesengebirge', 180, 420, 280, 36), _marked('d', 'u4', 'Verlag', 270, 330, 420, 14),
+            _marked('e', 'u5', 'Schweidnitz', 220, 380, 500, 20)]
+    doc = _doc(tmp_path, [rows, [_para('p', 'u6', 12, 40, 560, 100)]], cols=((100, 500),))
+    pl = ['Przewodnik zimowy', 'przez', 'Karkonosze', 'Wydawnictwo', 'Świdnica']
+    return doc, {'units': dict({'u%d' % (k + 1): {'pl': t} for k, t in enumerate(pl)}, u6={'pl': _pl(600)})}
+
+
+def test_title_lines_marked_as_text_stay_on_their_page(tmp_path):
+    """They were set as running text, in one size, and the last ones went on to the next text page (Winterführer, page 2)."""
+    doc, tr = _title_doc(tmp_path)
+    plan = L.make_plan(doc, tr, _fonts())
+    first, second = (p['lines'] for p in plan['pages'])
+    assert [ln['unit'] for ln in sorted(first, key=lambda l: l['baseline'])] == ['u1', 'u2', 'u3', 'u4', 'u5']
+    assert {ln['unit'] for ln in second} == {'u6'}
+    by = {ln['unit']: ln for ln in first}
+    assert all(abs(_mid(ln) - 300) < 5 for ln in first)
+    assert by['u1']['size'] > by['u3']['size'] > by['u5']['size'] > by['u2']['size']       # as printed
+    for b in doc['pages'][0]['blocks']:
+        assert b['bbox'][1] <= by[b['unit_id']]['baseline'] <= b['bbox'][3] + 0.3 * (b['bbox'][3] - b['bbox'][1])
+
+
+def test_marked_lines_beside_running_text_are_part_of_it(tmp_path):
+    doc, tr = _title_doc(tmp_path)
+    doc['pages'][0]['blocks'].append(_para('q', 'u7', 6, 40, 560, 600))
+    tr['units']['u7'] = {'pl': _pl(300)}
+    assert L.make_plan(doc, tr, _fonts())['pages'][0]['body']
+
+
+def test_a_title_line_enlarged_by_hand_takes_the_free_room(tmp_path):
+    doc, tr = _title_doc(tmp_path)
+    plain = {ln['unit']: ln for ln in L.make_plan(doc, tr, _fonts())['pages'][0]['lines']}
+    tr['units']['u5'] = {'pl': '<h5>Świdnica</h5>', 'edited': True}
+    tr['units']['u4'] = {'pl': '<h1>Wydawnictwo</h1>', 'edited': True}
+    plan = L.make_plan(doc, tr, _fonts())
+    by = {ln['unit']: ln for ln in plan['pages'][0]['lines']}
+    assert abs(by['u5']['size'] / plain['u5']['size'] - 1.6) < 0.1 and abs(_mid(by['u5']) - 300) < 1
+    assert by['u4']['size'] > 2.5 * plain['u4']['size']
+    assert by['u3']['baseline'] < by['u4']['baseline'] - 0.6 * by['u4']['size']            # clear of its neighbours
+    assert by['u4']['baseline'] < 500 and not [c for c in plan['report']['checks'] if c['kind'] == 'collision']
+    tr['units']['u1'] = {'pl': '<h1>Przewodnik zimowy</h1>', 'edited': True}               # more than the page holds
+    big = [ln for ln in L.make_plan(doc, tr, _fonts())['pages'][0]['lines'] if ln['unit'] == 'u1']
+    assert big and all(ln['x'] >= 0 and ln['x'] + ln['width'] <= 600 and ln['baseline'] < 200 for ln in big)
+    assert big[0]['size'] >= 0.8 * plain['u1']['size']

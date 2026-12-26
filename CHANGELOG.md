@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.94 — title pages keep their lines, H1 to H8, centred text
+
+- **Fixed: lines of a title page landed on a later page.** Lines marked as text areas on a title page without a type were set as running text: all in one
+  small size, and those that did not fit went on to the next page with text. Now each stays in its place, centred, at the size it
+  was printed. The same goes for title pages the program reads by itself, and for areas marked on any page without running text. Nothing has
+  to be processed again: open the render window or render the book.
+- **Heading sizes H1 to H8** (*Render > Block*), from 4 × the text size to 0.9 ×; H1 was 2 ×. The old H1 to H4 are now H4 to H7: texts already marked are
+  renumbered and keep their size, and so do sizes set in a project (*Book* tab, *H1 … H8 ×*, 0.5 to 8).
+- On a title page an enlarged line takes the free room around it, and is made no larger than that room holds.
+- **Centre** (`<c>`) sets the marked words centred on their own lines, also inside running text.
+- The marking buttons of the *Block* tab stand in rows; the last ones were cut off unless the panel was made wider.
+- *Centre* and the heading sizes go for the whole text when nothing is selected; another size replaces the one that is there.
+
 ## 0.93 — page types in Scan settings, better contents pages
 
 - **Page type** in *Scan settings*, for each page: *automatic* (as before), *text* or *contents*. The pipeline follows it on the next run, also where it

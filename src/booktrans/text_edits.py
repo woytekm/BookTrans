@@ -3,7 +3,7 @@
 A human polishes the translation of a block (a comma, a word) in the render window.  The corrected text is kept apart
 from the machine translation, in ``review/text_edits.json``, so that a new translation run never overwrites it::
 
-    {"schema": "booktrans.text_edits/1",
+    {"schema": "booktrans.text_edits/2",
      "edits": {"<fingerprint of the German text>": {"pl": "corrected Polish", "unit": "u0040", "german": "...",
                                                         "saved": "2026-11-19T08:40"}}}
 
@@ -24,7 +24,10 @@ import re
 import time
 from pathlib import Path
 
-SCHEMA = 'booktrans.text_edits/1'
+from typeset import renumber_headings
+
+SCHEMA = 'booktrans.text_edits/2'
+FOUR_SIZES = 'booktrans.text_edits/1'                   # before 0.94: <h1>…<h4>, now <h4>…<h7>
 
 
 def fingerprint(german):
@@ -47,6 +50,11 @@ def load(path):
         raise ValueError('%s does not parse: %s' % (p, e))
     if not isinstance(d, dict) or not isinstance(d.get('edits'), dict):
         raise ValueError('%s is not a text edits file' % p)
+    if d.get('schema', FOUR_SIZES) == FOUR_SIZES:      # kept at the size it was given; the file changes with the next save
+        for e in d['edits'].values():
+            if isinstance(e, dict) and isinstance(e.get('pl'), str):
+                e['pl'] = renumber_headings(e['pl'])
+        d['schema'] = SCHEMA
     return d
 
 

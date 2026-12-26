@@ -28,7 +28,8 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import log  # noqa: E402
-from typeset import (FONT_SETS, Fonts, font_set, SUP_RAISE, typeset, pieces_of, break_lines, line_words, text_of,  # noqa: E402,F401
+from typeset import (FONT_SETS, HEADING_RANGE, HEADING_SCALE, HTAGS, all_heading_sizes,  # noqa: E402,F401
+                     Fonts, font_set, SUP_RAISE, typeset, pieces_of, break_lines, line_words, text_of,  # noqa: E402,F401
                      SINGLE_LETTER, RMIN, RMAX, _HYPH)
 from layout import (make_plan, fit_track, calibrated_size, block_style, anchor_of,  # noqa: E402,F401
                     FIT_UP, FIT_MAX_EM, DEFAULTS)
@@ -488,8 +489,8 @@ def main():
     ap.add_argument('--pdf-dpi', type=float, help='PDF resolution (default: the page resolution, so the PDF has the physical size of the scans)')
     ap.add_argument('--text-edits', type=Path, default=None,
                     help='human corrections of the translation (review/text_edits.json, text_edits.py), set over it')
-    ap.add_argument('--heading-sizes', default='2,1.6,1.3,1.1',
-                    help='sizes of <h1>…<h4> in corrected texts, × the size of the text they are in (default 2,1.6,1.3,1.1)')
+    ap.add_argument('--heading-sizes', default=','.join('%g' % x for x in HEADING_SCALE.values()),
+                    help='sizes of <h1>…<h8> in corrected texts, × the size of the text they are in (default 4,3.2,2.5,2,1.6,1.3,1.1,0.9)')
     ap.add_argument('--figure-edits', type=Path, default=None,
                     help='human decisions about illustrations: removed or turned into text (review/figure_edits.json, figure_edits.py)')
     ap.add_argument('--no-page-fit', action='store_true',
@@ -528,10 +529,10 @@ def main():
         log.info('render', 'overrides: %d block(s), %d page(s) adjusted by hand' % (len(settings['blocks']), len(settings['pages'])))
     fonts = Fonts(a.font, a.bold_font, a.italic_font, a.f2_font, font_set(a.font_set, doc))
     try:
-        hs = [float(x) for x in a.heading_sizes.split(',')]
-        assert len(hs) == 4 and all(0.5 <= x <= 4 for x in hs)
+        hs = all_heading_sizes(a.heading_sizes.split(','))
+        assert len(hs) == len(HTAGS) and all(HEADING_RANGE[0] <= x <= HEADING_RANGE[1] for x in hs)
     except (ValueError, AssertionError):
-        ap.error('--heading-sizes: four numbers from 0.5 to 4, e.g. 2,1.6,1.3,1.1')
+        ap.error('--heading-sizes: eight numbers from 0.5 to 8, e.g. 4,3.2,2.5,2,1.6,1.3,1.1,0.9')
     fonts.set_heading_scale(hs)
     names, rep = render(doc, trans, out, fonts, a.background, ink, a.resolution, a.paragraph_indent,
                         None if a.tracking == 'auto' else float(a.tracking), a.size_scale, a.word_space,

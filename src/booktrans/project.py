@@ -25,6 +25,7 @@ from pathlib import Path
 
 import scan_settings
 import spreads
+from typeset import HEADING_RANGE, HTAGS, all_heading_sizes
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -76,7 +77,7 @@ DEFAULT_RENDER = {
     'size_scale': 1.0,          # multiplies the fitted font size
     'word_space': 1.0,          # multiplies the natural word space
     'paragraph_indent': '',     # '' = as in the original | first-line indent in em
-    'heading_sizes': '2.0, 1.6, 1.3, 1.1',   # <h1>…<h4> marked in a corrected text: size × the text's size
+    'heading_sizes': '4.0, 3.2, 2.5, 2.0, 1.6, 1.3, 1.1, 0.9',   # <h1>…<h8> marked in a corrected text: size × the text's size
     'page_fit': True,           # fit size and letter-spacing of the body text per page
     'ink': 'auto',              # text colour: auto (measured from the scan) | R,G,B
 }
@@ -175,14 +176,15 @@ def _font_file(spec, base):
 
 
 def heading_sizes(r):
-    """The four sizes of <h1>…<h4> from render settings (×, 0.5 … 4).  Raises ProjectError."""
+    """The sizes of <h1>…<h8> from render settings (×, 0.5 … 8; four from a project before 0.94 are <h4>…<h7>).  Raises
+    ProjectError."""
     v = r.get('heading_sizes', DEFAULT_RENDER['heading_sizes'])
     try:
-        out = [float(x) for x in (v if isinstance(v, (list, tuple)) else str(v).replace(';', ',').split(','))]
-        if len(out) != 4 or not all(0.5 <= x <= 4 for x in out):
+        out = all_heading_sizes(v if isinstance(v, (list, tuple)) else str(v).replace(';', ',').split(','))
+        if len(out) != len(HTAGS) or not all(HEADING_RANGE[0] <= x <= HEADING_RANGE[1] for x in out):
             raise ValueError
     except (TypeError, ValueError):
-        raise ProjectError('heading sizes must be four numbers from 0.5 to 4, e.g. 2.0, 1.6, 1.3, 1.1 (H1 … H4)')
+        raise ProjectError('heading sizes must be eight numbers from 0.5 to 8, e.g. %s (H1 … H8)' % DEFAULT_RENDER['heading_sizes'])
     return out
 
 
@@ -304,6 +306,10 @@ class Project:
         data['translation'] = tr
         rd = dict(DEFAULT_RENDER)
         rd.update(data.get('render') or {})
+        try:                                           # four sizes, from before 0.94
+            rd['heading_sizes'] = ', '.join(str(x) for x in heading_sizes(rd))
+        except ProjectError:
+            pass                                       # shown as it is, refused when the settings are saved
         data['render'] = rd
         return cls(f.parent, data)
 
