@@ -325,6 +325,14 @@ German text comes out different it is translated again, its corrections are carr
 `stages/<scan>/reading.json`, or one below `version.READING`) the window opens with a question
 (`gui_run.OutdatedDialog`): *Redo them* fills the field, *Cancel* leaves it; the same offer stays as a line in the window. A name that matches no scan is reported before the run starts.
 
+**Start all stages** (*Run pipeline*, since 0.96; `RunWindow.start_all`): the pipeline as chosen in the window, which ends with the OCR
+correction, then `translate.py` for the whole book with the saved translation settings (cached and unchanged texts are not sent again).
+`_ready_to_translate` asks and checks everything first: settings, the Claude program, an unsaved or changed prompt, a source without
+the OCR correction. When edits or decisions were saved during the pipeline, `ocrfix.py run` comes in between. Without a `document.corrected.json` newer than `document.json` (the pipeline skips the correction when
+the dictionaries are missing) it stops there; with the correction switched off `--raw` is passed. The stages run in
+`ProcessWindow._start`; one that fails or is stopped ends the run, and the main window is reloaded once, at the end. Uncertain
+words do not hold it up: after a correction, *Apply to text* and *Translate* do only their texts again.
+
 **Clear project data** (`gui_dialogs.ClearDataDialog`, Project menu; `Project.data_parts` / `Project.clear_data`): removes the
 results of processing for a fresh start; `project.json` (all settings) is always kept. Ticked by default: the pipeline output
 (`pipeline/`), the translation (`translation/translations.json`) and the rendered pages (`render/`); unticked by default: the

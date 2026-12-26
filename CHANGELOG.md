@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.96 — Start all stages
+
+- ***Start all stages*** in the *Run pipeline* window runs the pipeline with its OCR correction and then the translation, without waiting for you in
+  between. It processes what is chosen in the window; with *Keep finished spreads* only new or changed scans are read, and only
+  new or changed texts are translated.
+- Everything there is to ask is asked before the first stage starts. When a stage fails or is stopped, the next ones do not start; the status
+  names the stage.
+- When the pipeline had to skip the OCR correction (dictionaries missing), the run stops before the translation instead of translating the
+  corrected text of an earlier run.
+- Corrections saved while the pipeline is running are taken into the text before it is translated.
+- Fixed: the render window could stay at "laying out the book…" when a page was turned or zoomed at the moment a layout was finished.
+
 ## 0.95 — a window for the text of a block
 
 - ***Format text block…*** in the *Block* tab of the render window opens the translation in its own window, with the marking buttons, the heading

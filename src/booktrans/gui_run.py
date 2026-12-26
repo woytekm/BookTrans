@@ -10,6 +10,9 @@
 ``RenderRunWindow`` runs ``render.py`` with the project's render settings and adjustments -> ``render/`` (page images,
 comparisons, layout and report; optionally ``book.pdf``), for the whole book or some pages.
 
+*Start all stages* in the pipeline window runs the pipeline (with its OCR correction) and then the translation, one after the
+other (``RunWindow.start_all``).
+
 All share ``ProcessWindow``: Start / Stop, live log, elapsed time, ``on_done`` when the run ends."""
 import time
 import shlex
@@ -36,8 +39,9 @@ class ProcessWindow(tk.Toplevel):
         self.unsaved = unsaved or (lambda: [])
         self.run = None
         self.started = 0.0
+        self.stages, self.stage = [], 0            # several programs in a row (_start): [(name, function -> (cmd, line) or None)]
         self.title(title)
-        self.geometry('900x660')
+        self.geometry('900x720')
         self.controls = []
 
         f = ttk.Frame(self, padding=10)
@@ -50,6 +54,7 @@ class ProcessWindow(tk.Toplevel):
         bar.pack(fill='x')
         self.start_btn = ttk.Button(bar, text='Start', command=self.start)
         self.start_btn.pack(side='left')
+        self._build_start(bar)
         self.stop_btn = ttk.Button(bar, text='Stop', command=self.stop, state='disabled')
         self.stop_btn.pack(side='left', padx=6)
         self.state = ttk.Label(bar, text='not started')
@@ -76,6 +81,9 @@ class ProcessWindow(tk.Toplevel):
     # ---- for subclasses
     def _build_settings(self, f):
         pass
+
+    def _build_start(self, bar):
+        """More buttons beside Start (in ``self.controls``: off while a run is going)."""
 
     def _prepare(self):
         raise NotImplementedError
@@ -118,21 +126,39 @@ class ProcessWindow(tk.Toplevel):
         prepared = self._prepare()
         if not prepared:
             return
-        cmd, line = prepared
+        self._start([('', lambda: prepared)])
+
+    def _start(self, stages):
+        """Run the programs of ``stages`` one after the other; each command is made when its turn comes (it can need the
+        files of the one before).  A stage without a command (None) is skipped; one that fails ends the run."""
+        self.stages, self.stage = list(stages), -1
         self.log.configure(state='normal')
         self.log.delete('1.0', 'end')
         self.log.configure(state='disabled')
-        self._append(['$ ' + line, ''])
+        self.started = time.time()
         try:
-            self.run = PipelineRun(cmd)
-        except OSError as e:
+            started = self._next_stage()
+        except (OSError, ProjectError) as e:
             messagebox.showerror('Cannot start', str(e), parent=self)
             return
-        self.started = time.time()
-        self._set_running(True)
-        run = self.run
-        show_busy(self, lambda: run.running)
-        self.after(150, self._poll)
+        if started:
+            self._set_running(True)
+            self.after(150, self._poll)
+
+    def _next_stage(self):
+        """Start the next stage that has something to run.  -> False when there is none."""
+        while self.stage + 1 < len(self.stages):
+            self.stage += 1
+            name, command = self.stages[self.stage]
+            prepared = command()
+            if prepared is None:
+                continue
+            cmd, line = prepared
+            self._append((['', '=== %s ===' % name] if name else []) + ['$ ' + line, ''])
+            self.run = run = PipelineRun(cmd)
+            show_busy(self, lambda: run.running)
+            return True
+        return False
 
     def _poll(self):
         run = self.run
@@ -141,17 +167,29 @@ class ProcessWindow(tk.Toplevel):
         self._append(run.drain())
         elapsed = int(time.time() - self.started)
         if run.running:
-            self.state.configure(text='running  %d:%02d' % divmod(elapsed, 60), foreground=STATUS_COLORS['info'])
+            name = self.stages[self.stage][0]
+            self.state.configure(text='%s  %d:%02d' % ((name or 'running',) + divmod(elapsed, 60)), foreground=STATUS_COLORS['info'])
             self.after(200, self._poll)
             return
         self._append(run.drain())
         rc = run.returncode
+        if rc == 0 and not run.stopped and self.stages:
+            try:
+                if self._next_stage():
+                    self.after(150, self._poll)
+                    return
+            except (OSError, ProjectError) as e:
+                self._append(['ERROR %s' % e])
+                rc = None
         if run.stopped:
             text, col = 'stopped after %d:%02d' % divmod(elapsed, 60), STATUS_COLORS['warn']
         elif rc == 0:
             text, col = 'finished in %d:%02d' % divmod(elapsed, 60), STATUS_COLORS['ok']
         else:
-            text, col = 'FAILED (exit %s) after %d:%02d, see the end of the log' % ((rc,) + divmod(elapsed, 60)), STATUS_COLORS['fail']
+            text, col = 'FAILED%s after %d:%02d, see the end of the log' % (
+                ('' if rc is None else ' (exit %s)' % rc,) + divmod(elapsed, 60)), STATUS_COLORS['fail']
+        if self.stages[self.stage][0]:                 # several: which of them ended it
+            text = 'all stages ' + text if col == STATUS_COLORS['ok'] else '%s: %s' % (self.stages[self.stage][0], text)
         self.state.configure(text=text, foreground=col)
         self._set_running(False)
         self._warn()
@@ -160,6 +198,7 @@ class ProcessWindow(tk.Toplevel):
 
     def stop(self):
         if self.run is not None and self.run.running:
+            self.stages = self.stages[:self.stage + 1]          # nothing follows, even if this one just ended by itself
             self.run.stop()
             self.state.configure(text='stopping…')
 
@@ -230,6 +269,18 @@ class RunWindow(ProcessWindow):
             ttk.Label(f, text='OCR language auto: Antiqua (deu) or Fraktur (deu_latf), found from a few scans.%s'
                               % (' Last run: %s.' % face.capitalize() if face else ''), foreground=MUTED).pack(anchor='w', pady=(4, 0))
             self._build_what(f)
+            t = self.project.translation
+            ttk.Label(f, text='Start: the pipeline, which ends with the OCR correction. Start all stages: then also the translation of '
+                              'new and changed texts (%s), with the settings of the Translate window. Words still marked uncertain are '
+                              'translated as they are; correct them later and only their texts are translated again.'
+                              % ' '.join(x for x in (t['provider'], str(t.get('model') or '').strip()) if x),
+                      foreground=MUTED, wraplength=860, justify='left').pack(anchor='w', pady=(6, 0))
+
+    def _build_start(self, bar):
+        if self.mode == 'pipeline':
+            self.all_btn = ttk.Button(bar, text='Start all stages', command=self.start_all)
+            self.all_btn.pack(side='left', padx=(6, 0))
+            self.controls.append(self.all_btn)
 
     def _build_what(self, f):
         """What to process: everything from scratch, keep finished spreads (--resume), or keep them but redo some."""
@@ -366,6 +417,66 @@ class RunWindow(ProcessWindow):
             'Unsaved scan settings', 'The Scan settings window has changes that are not saved, so this run would not use them.\n\n'
                                      'Save them and run?\n\nNo runs without them, Cancel does not start.', icon='warning', parent=self)
         return a is not None and (not a or w.save())
+
+    def _ready_to_translate(self):
+        """Everything the translation could ask or complain about, before the first stage: nobody is there to answer later.
+        ``self.v`` has the parameters of this run.  -> False to stay."""
+        p = self.project
+        try:
+            check_translation(dict(p.translation), p.root)
+        except ProjectError as e:
+            messagebox.showerror('Translation settings', '%s\n\nChange them in the Translate window.' % e, parent=self)
+            return False
+        if p.translation['provider'] == 'claude-code':
+            import translate
+            if not translate.find_claude():
+                messagebox.showerror('Translation', 'Claude Code was not found on this computer: install it, or choose another engine '
+                                                    'in the Translate window.', parent=self)
+                return False
+        w = getattr(self.master, 'prompt_window', None)
+        if w is not None and w.winfo_exists() and w.dirty and not w.close():      # asks to save: the run reads the saved text
+            return False
+        notes = []
+        if p.translation.get('source') == 'raw':
+            notes.append('The translation is set to the raw OCR text: it does not use the OCR correction and your edits.')
+        elif self.v['ocrfix'].get() == 'off':
+            notes.append('The OCR correction is switched off: the raw OCR text would be translated, without your edits.')
+        n = p.translated_otherwise()
+        if n:
+            notes.append('The translation prompt changed: %d text%s translated with another one and will be sent to the model '
+                         'again.' % (n, ' was' if n == 1 else 's were'))
+        return not notes or messagebox.askyesno('Start all stages?', '\n\n'.join(notes) + '\n\nStart?', icon='warning', parent=self)
+
+    def start_all(self):
+        """The pipeline as chosen in this window, then the translation of what is new or changed."""
+        if self.run is not None and self.run.running or not self._ready_to_translate():
+            return
+        prepared = self._prepare()
+        if not prepared:
+            return
+        p = self.project
+
+        def correct():
+            """Corrections saved while the pipeline was running are not in its text yet.  The pipeline also ends well when it
+            had to skip the correction (no dictionaries): the text of an earlier run must not be translated then."""
+            if raw():
+                return None
+            f = p.files()
+            if not f['corrected'].exists() or f['corrected'].stat().st_mtime < f['document'].stat().st_mtime:
+                raise ProjectError('the pipeline did not make a new document.corrected.json (the reason is above, at "OCR '
+                                   'correction"), so nothing was translated. Project > Check environment shows what is missing.')
+            return (p.ocrfix_command(), p.ocrfix_command_line()) if p.translation_warnings() else None
+
+        def raw():
+            return p.params['ocrfix'] == 'off' or p.translation.get('source') == 'raw'
+
+        def translate():
+            cmd = p.translate_command()
+            if raw() and '--raw' not in cmd:           # correction off: not the corrected copy of an earlier run
+                cmd = cmd + ['--raw']
+            return cmd, ' '.join(shlex.quote(str(c)) for c in cmd)
+        self._start([('1/2 Pipeline and OCR correction', lambda: prepared), ('OCR correction', correct),
+                     ('2/2 Translation', translate)])
 
     def _prepare(self):
         try:

@@ -585,8 +585,8 @@ class RenderWindow(tk.Toplevel):
         """Draw the current page at the current zoom (in a worker thread) and show it."""
         self._redraw_job = None
         s = self.session
-        if s.plan is None:
-            return
+        if s.plan is None or self._busy:                     # a layout on its way draws the page itself; a draw request now
+            return                                           # would make its result look stale
         scale = self._fit_scale() if self.zoom is None else self.zoom
         view = self.view.get()
         pi = self.pi

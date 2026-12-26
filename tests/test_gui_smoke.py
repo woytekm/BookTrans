@@ -301,6 +301,104 @@ def test_run_window_runs_the_project_command_and_reports_the_result(app, monkeyp
     assert str(w.start_btn.cget('state')) == 'normal' and str(w.stop_btn.cget('state')) == 'disabled'
 
 
+def _all_stages(app, monkeypatch, pipeline='print("p-out")', warnings=()):
+    import sys
+    import translate
+    p = app.project
+    calls = []
+    code = lambda name, text: lambda *a, **k: (calls.append(name), [sys.executable, '-c', text])[1]
+    monkeypatch.setattr(p, 'command', code('pipeline', pipeline))
+    monkeypatch.setattr(p, 'ocrfix_command', code('ocrfix', 'print("o-out")'))
+    monkeypatch.setattr(p, 'translate_command', code('translate', 'print("t-out")'))
+    monkeypatch.setattr(p, 'translation_warnings', lambda: list(warnings))
+    monkeypatch.setattr(p, 'translated_otherwise', lambda: 0)
+    monkeypatch.setattr(translate, 'find_claude', lambda explicit=None: '/bin/claude')
+    app.run_pipeline()
+    w = app.run_window
+    w.what.set('resume')
+    done = []
+    w.on_done = lambda: done.append(1)
+    return w, calls, done
+
+
+def test_start_all_stages_goes_on_to_the_translation(app, monkeypatch):
+    w, calls, done = _all_stages(app, monkeypatch)
+    w.start_all()
+    assert str(w.all_btn.cget('state')) == str(w.start_btn.cget('state')) == 'disabled' and 'translate' not in calls
+    pump(app, lambda: done, timeout=20)
+    log = w.log.get('1.0', 'end')
+    assert log.index('p-out') < log.index('2/2 Translation') < log.index('t-out') and 'o-out' not in log
+    assert w.state.cget('text').startswith('all stages finished') and done == [1]
+    assert str(w.all_btn.cget('state')) == 'normal' and str(w.stop_btn.cget('state')) == 'disabled'
+    w.start()                                                       # Start alone is the pipeline alone, as before
+    pump(app, lambda: len(done) == 2, timeout=20)
+    assert 't-out' not in w.log.get('1.0', 'end') and w.state.cget('text').startswith('finished')
+
+
+def test_start_all_stages_takes_in_corrections_made_meanwhile(app, monkeypatch):
+    w, calls, done = _all_stages(app, monkeypatch, warnings=['unit_edits.json changed after ...'])
+    w.start_all()
+    pump(app, lambda: done, timeout=20)
+    log = w.log.get('1.0', 'end')
+    assert log.index('p-out') < log.index('o-out') < log.index('t-out')
+
+
+@pytest.mark.parametrize('how', ['fails', 'stopped'])
+def test_nothing_is_translated_after_a_failed_or_stopped_pipeline(app, monkeypatch, how):
+    w, calls, done = _all_stages(app, monkeypatch, 'raise SystemExit(3)' if how == 'fails' else 'import time; print("up"); time.sleep(30)')
+    w.start_all()
+    if how == 'stopped':
+        pump(app, lambda: 'up' in w.log.get('1.0', 'end').split('\n'), timeout=20)
+        w.stop()
+    pump(app, lambda: done, timeout=20)
+    assert 'translate' not in calls and w.state.cget('text').startswith('1/2 Pipeline')
+    assert ('FAILED (exit 3)' if how == 'fails' else 'stopped') in w.state.cget('text')
+
+
+def test_start_all_stages_does_not_translate_an_old_corrected_text(app, monkeypatch):
+    import os
+    w, calls, done = _all_stages(app, monkeypatch)
+    doc = app.project.files()['document']
+    old = doc.stat()
+    try:
+        t = app.project.files()['corrected'].stat().st_mtime + 10            # the pipeline made a new text, but skipped the correction
+        os.utime(doc, (t, t))
+        w.start_all()
+        pump(app, lambda: done, timeout=20)
+        assert 'translate' not in calls and w.state.cget('text').startswith('OCR correction: FAILED after')
+        assert 'nothing was translated' in w.log.get('1.0', 'end')
+        w.v['ocrfix'].set('off')                                             # switched off: the raw text, not the old corrected one
+        monkeypatch.setattr('tkinter.messagebox.askyesno', lambda *a, **k: True)
+        w.start_all()
+        pump(app, lambda: len(done) == 2, timeout=20)
+        log = w.log.get('1.0', 'end')
+        assert 't-out' in log and [x for x in log.split('\n') if x.startswith('$')][-1].endswith('--raw')
+    finally:
+        os.utime(doc, (old.st_atime, old.st_mtime))
+        app.project.params['ocrfix'] = 'strict'
+        app.project.save()
+
+
+def test_start_all_stages_asks_before_anything_runs(app, monkeypatch):
+    import tkinter.messagebox as mb
+    import translate
+    w, calls, done = _all_stages(app, monkeypatch)
+    asked, errors = [], []
+    monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a), False)[1])
+    monkeypatch.setattr(mb, 'showerror', lambda *a, **k: errors.append(a))
+    monkeypatch.setattr(app.project, 'translated_otherwise', lambda: 5)
+    w.start_all()
+    assert '5 texts were translated with another one' in asked[0][1] and w.run is None and not calls
+    monkeypatch.setattr(app.project, 'translated_otherwise', lambda: 0)
+    w.v['ocrfix'].set('off')
+    w.start_all()
+    assert 'switched off' in asked[1][1] and w.run is None
+    w.v['ocrfix'].set('strict')
+    monkeypatch.setattr(translate, 'find_claude', lambda explicit=None: None)
+    w.start_all()
+    assert 'Claude Code was not found' in errors[0][1] and w.run is None and len(asked) == 2 and not calls
+
+
 def test_rerun_ocr_correction_runs_stage_5_alone(app, monkeypatch):
     import sys
     import time
