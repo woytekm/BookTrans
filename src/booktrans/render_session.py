@@ -16,6 +16,7 @@ from pathlib import Path
 import figure_edits as FE
 import layout as L
 import render as R
+import moves as MV
 import render_overrides as RO
 import text_edits as TE
 from project import FONT_KEYS, ProjectError, _font_path, check_render, heading_sizes
@@ -178,11 +179,15 @@ class RenderSession:
                          'adjusted': self.page_adjustment(pi) != {}, 'checks': counts})
         return rows
 
-    def block_at(self, pi, x, y):
+    def block_at(self, pi, x, y, rebuilt=False):
         """The text block or illustration (id) under the working-pixel point (x, y) of page ``pi``: the smallest one
-        containing it (an illustration removed by hand can be selected too, to restore it)."""
-        hits = [b for b in self.doc['pages'][pi]['blocks']
-                if b['kind'] in ('text', 'figure', 'removed') and b['bbox'][0] - 3 <= x <= b['bbox'][2] + 3 and b['bbox'][1] - 3 <= y <= b['bbox'][3] + 3]
+        containing it (an illustration removed by hand can be selected too, to restore it).  ``rebuilt``: a point of the rebuilt
+        page, where blocks can be moved."""
+        hits = []
+        for b in self.doc['pages'][pi]['blocks']:
+            x1, y1, x2, y2 = MV.shifted(b['bbox'], self.moved(pi, b['block_id'])) if rebuilt else b['bbox']
+            if b['kind'] in ('text', 'figure', 'removed') and x1 - 3 <= x <= x2 + 3 and y1 - 3 <= y <= y2 + 3:
+                hits.append(b)
         if not hits:
             return None
         return min(hits, key=lambda b: (b['bbox'][2] - b['bbox'][0]) * (b['bbox'][3] - b['bbox'][1]))['block_id']
@@ -331,7 +336,52 @@ class RenderSession:
         self.overrides = trial
 
     def clear_block(self, pi, bid):
-        self.set_block(pi, bid, **{k: None for k in self.block_adjustment(bid)})
+        """Back to the automatic setting (a move stays: the Move tab has its own way back)."""
+        self.set_block(pi, bid, **{k: None for k in self.block_adjustment(bid) if k not in ('dx', 'dy')})
+
+    # ------------------------------------------------------------ blocks moved by hand (moves.py)
+    def moved(self, pi, bid):
+        """(dx, dy) by which a block stands off its place on the rebuilt page."""
+        if self.plan is None:
+            return 0.0, 0.0
+        b = self.block(pi, bid)
+        if b and b.get('unit_id') and b['unit_id'] in self.plan.get('flow_units', ()):
+            bid = MV.BODY
+        return MV.offset(self.plan['pages'][pi], bid)
+
+    def move_items(self, pi):
+        return MV.items(self.doc, self.plan, pi, lambda ln: L.line_box(ln, self.plan['ratios'])) if self.plan else []
+
+    def saved_moves(self, pi, ids):
+        """{item id: (dx, dy) as saved}."""
+        page = self.page_adjustment(pi)
+        out = {}
+        for i in ids:
+            a = {'dx': page.get('body_dx'), 'dy': page.get('body_dy')} if i == MV.BODY else self.block_adjustment(i)
+            out[i] = (a.get('dx') or 0, a.get('dy') or 0)
+        return out
+
+    def set_moves(self, pi, moves):
+        """Save where items stand: {item id: (dx, dy) from their own place}.  Raises ValueError; nothing is changed then."""
+        trial = json.loads(json.dumps(self.overrides))
+        for i, (dx, dy) in moves.items():
+            dx, dy = round(dx, 1) or None, round(dy, 1) or None
+            if i == MV.BODY:
+                RO.set_page(trial, self.doc['pages'][pi], body_dx=dx, body_dy=dy)
+            else:
+                RO.set_block(trial, self.block(pi, i), dx=dx, dy=dy)
+        RO.save(self.project.overrides_file, trial)
+        self.overrides = trial
+
+    def place(self):
+        """Put the blocks of the finished layout where they are saved to be, and check it again.  -> the pages that changed."""
+        with self.lock:
+            blocks, pages, self.stale = RO.resolve(self.doc, self.overrides)
+            changed = MV.place(self.doc, self.plan, blocks, pages)
+            if changed:
+                rep = self.plan['report']
+                rep['checks'], rep['check_summary'] = L.check_plan(self.doc, self.plan)
+            return changed
 
     def set_page(self, pi, **adj):
         trial = json.loads(json.dumps(self.overrides))

@@ -123,6 +123,7 @@ write into it.
 | `src/booktrans/fontcheck.py` | which font matches the scan: specimens and a score per candidate (`RENDERING.md`) |
 | `src/booktrans/render_session.py`, `gui_render.py` | the render window: toolkit-free session (layout, drawing, adjustments) and the Tk window |
 | `src/booktrans/figure_edits.py` | toolkit-free: illustrations removed or turned into text by hand (`review/figure_edits.json`), one-off OCR of an area |
+| `src/booktrans/moves.py`, `gui_move.py` | blocks moved by hand: what can be moved, placing it on a finished layout; the *Move* tab of the render window |
 | `src/booktrans/render_overrides.py` | toolkit-free: human adjustments of blocks and pages (`review/render_overrides.json`), hash-tied |
 | `src/booktrans/wordstore.py` | words the OCR correction has looked up, kept between runs (`ocr_words.json`) |
 | `src/booktrans/areas.py` | areas marked by hand as text or picture: geometry, what each stage does with them, *Read now* |

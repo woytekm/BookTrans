@@ -16,11 +16,12 @@ Block adjustments (fixed frames: headings, captions, bylines, footnotes; ``keep_
 * ``anchor``       ``left`` / ``right`` / ``center`` instead of the detected one
 * ``max_width``    the widest the text may be, as a factor of the frame width (0.5 ... 2), instead of 1.0 ... 1.3
 * ``keep_original`` true: keep the scan's pixels of this block, do not set the translation
+* ``dx``, ``dy``   moved by hand, working px to the right and down (any block, illustrations and printed marks too; ``moves.py``)
 
 Page adjustments (the body text of a page): ``size_factor`` (0.8 ... 1.2) and ``track_delta_em`` (-0.05 ... 0.05)
 replace the automatic per-page fit (see ``layout.PAGE_FIT``).  ``section_end`` true: the body text ends on this page
 (the next text page starts a new chapter); what does not fit is drawn below the text instead of running on - for a
-table of contents before a blank page, say.  Not detected automatically.
+table of contents before a blank page, say.  Not detected automatically.  ``body_dx``, ``body_dy``: the running text moved by hand.
 
 ``base`` ties an adjustment to the OCR text it was made for.  Block ids come from the pipeline's regions and stay the
 same on a re-run as long as the page is detected the same way; when the text under an id changes, the adjustment is
@@ -33,9 +34,11 @@ import os
 from pathlib import Path
 
 SCHEMA = '1.0'
-BLOCK_KEYS = {'size_scale': (0.5, 1.5), 'tracking_em': (0.0, 0.5), 'word_space': (0.5, 3.0), 'max_width': (0.5, 2.0)}
+BLOCK_KEYS = {'size_scale': (0.5, 1.5), 'tracking_em': (0.0, 0.5), 'word_space': (0.5, 3.0), 'max_width': (0.5, 2.0),
+              'dx': (-5000, 5000), 'dy': (-5000, 5000)}
 ANCHORS = ('left', 'right', 'center')
-PAGE_KEYS = {'size_factor': (0.8, 1.2), 'track_delta_em': (-0.05, 0.05)}
+PAGE_KEYS = {'size_factor': (0.8, 1.2), 'track_delta_em': (-0.05, 0.05), 'body_dx': (-5000, 5000), 'body_dy': (-5000, 5000)}
+MOVED_FAR = 25                   # px: a picture found this far from where it was when it was adjusted is another one
 
 
 def empty():
@@ -98,7 +101,7 @@ def check_block(adj):
         elif k == 'keep_original':
             if not isinstance(v, bool):
                 raise ValueError('keep_original must be true or false')
-        elif k != 'base':
+        elif k not in ('base', 'at'):
             raise ValueError('unknown block adjustment "%s"' % k)
     return adj
 
@@ -122,8 +125,14 @@ def _valid(adj, base):
     return {k: v for k, v in adj.items() if k != 'base'} if adj.get('base') in (None, base) else {}
 
 
+def _elsewhere(adj, block):
+    """A picture has no text to tie an adjustment to: its place (``at``) says whether it is still the same one."""
+    return 'at' in adj and any(abs(a - b) > MOVED_FAR for a, b in zip(adj['at'], block['bbox']))
+
+
 def block_adjustment(data, block):
-    return _valid(data['blocks'].get(block['block_id'], {}), block_hash(block))
+    adj = data['blocks'].get(block['block_id'], {})
+    return {} if _elsewhere(adj, block) else {k: v for k, v in _valid(adj, block_hash(block)).items() if k != 'at'}
 
 
 def page_adjustment(data, page):
@@ -138,7 +147,8 @@ def set_block(data, block, **adj):
     cur = {k: v for k, v in cur.items() if v is not None}
     check_block(cur)
     if cur:
-        data['blocks'][block['block_id']] = dict(cur, base=block_hash(block))
+        data['blocks'][block['block_id']] = dict(cur, base=block_hash(block), **(
+            {} if block.get('kind', 'text') == 'text' else {'at': [int(round(v)) for v in block['bbox']]}))
     else:
         data['blocks'].pop(block['block_id'], None)
     return data
@@ -166,7 +176,10 @@ def resolve(doc, data):
         if b is None or adj.get('base') not in (None, block_hash(b)):
             stale.append('block %s: %s' % (bid, 'not in the document' if b is None else 'its OCR text changed'))
             continue
-        blocks[bid] = {k: v for k, v in adj.items() if k != 'base'}
+        if _elsewhere(adj, b):
+            stale.append('block %s: another picture stands there now' % bid)
+            continue
+        blocks[bid] = {k: v for k, v in adj.items() if k not in ('base', 'at')}
     keys = {page_key(p): (i, p) for i, p in enumerate(doc['pages'])}
     for key, adj in (data or {}).get('pages', {}).items():
         hit = keys.get(key)

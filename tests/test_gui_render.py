@@ -518,3 +518,75 @@ def test_illustration_is_removed_turned_into_text_and_restored(win, monkeypatch)
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert s.block(0, 's1-fig1')['kind'] == 'figure'
     assert json.loads(app.project.figure_edits_file.read_text(encoding='utf-8'))['figures'] == {}
+
+
+def test_the_move_tab(win):
+    app, w = win
+    t, s = w.move_tab, w.session
+    ev = lambda x, y, state=0: type('E', (), {'x': int(x), 'y': int(y), 'state': state})()
+
+    def screen(box, panel='rebuilt'):
+        off, (sx, sy) = next((o, sh) for k, o, sh in w._panels if k == panel)
+        return (w._origin[0] + off + ((box[0] + box[2]) / 2 + sx) * w._scale - w.canvas.canvasx(0),
+                w._origin[1] + ((box[1] + box[3]) / 2 + sy) * w._scale - w.canvas.canvasy(0))
+
+    def click(p, to=None, state=0):
+        w._press_event(ev(*p, state))
+        if to:
+            w._motion_event(ev(*to, state))
+        w._release_event(ev(*(to or p), state))
+    pi = next(i for i in range(3) if len(s.move_items(i)) >= 3)
+    w.show_page(pi)
+    pump(app, lambda: w._redraw_job is None and not w._busy)
+    pump(app, timeout=.5)
+    assert w.hint_lbl.cget('text').startswith('click: select a block')
+    w.nb.select(t)
+    app.update()
+    assert t.active() and 'Shift + click' in w.hint_lbl.cget('text') and str(t.above_btn.cget('state')) == 'disabled'
+    a, b = [it for it in t.items if it['id'] != 'body'][:2]
+    click(screen(a['parts'][0]))
+    assert t.sel == [a['id']] and 'original place' in t.info.cget('text') and w.nb.select() == str(t)
+    click(screen(b['parts'][0]), state=1)
+    assert t.sel == [a['id'], b['id']] and '2 blocks' in t.info.cget('text')
+    # drag both, without a new layout
+    gen, plan, p = w._gen, s.plan, screen(a['parts'][0])
+    d = round(30 * w._scale)
+    click(p, (p[0], p[1] - d))
+    dy = -round(d / w._scale)
+    assert s.saved_moves(pi, t.sel) == {a['id']: (0, dy), b['id']: (0, dy)} and s.plan is plan and not w._busy
+    assert '%d px up' % -dy in t.info.cget('text')
+    # arrow keys are saved together, a little later
+    t.nudge(0, -1); t.nudge(0, -10)
+    assert s.saved_moves(pi, [a['id']])[a['id']] == (0, dy)
+    pump(app, lambda: s.saved_moves(pi, [a['id']])[a['id']] == (0, dy - 11))
+    t.vx.set('4'); t.vy.set('')
+    t.move_by_fields()
+    assert s.saved_moves(pi, [b['id']])[b['id']] == (4, dy - 11) and len(t.undo_stack) == 3
+    t.undo(); t.undo()
+    assert s.saved_moves(pi, [b['id']])[b['id']] == (0, dy)
+    # a frame selects; a click beside every block selects nothing
+    click((w._origin[0] + 1, w._origin[1] + 1), (w._origin[0] + w._work_size()[0] * w._scale - 1, w._origin[1] + w._work_size()[1] * w._scale - 1))
+    assert set(t.sel) == {it['id'] for it in t.items}
+    t.back_home()
+    assert not any(any(v) for v in s.saved_moves(pi, t.sel).values()) and 'moved' not in s.plan['pages'][pi]
+    t.undo()
+    assert s.saved_moves(pi, [b['id']])[b['id']] == (0, dy)
+    w.show_page((pi + 1) % 3)
+    assert t.sel == []
+    t.undo()                                                                  # the last move, on its own page
+    assert w.pi == pi and not s.overrides['blocks']
+    w.nb.select(2)
+    app.update()
+    assert not t.active() and t.nudge(0, 1) is None
+
+
+def test_a_move_during_a_layout_is_not_lost(win):
+    app, w = win
+    t = w.move_tab
+    w.nb.select(t)
+    app.update()
+    t.select([t.items[0]['id']])
+    w.relayout()
+    t.move(0, -9)
+    pump(app, lambda: not w._busy)
+    assert t.items[0]['move'] == (0.0, -9.0)

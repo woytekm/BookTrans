@@ -204,6 +204,14 @@ layout gets wrong:
 | a block (fixed frames) | `size_scale` (x fitted size), `tracking_em` (fixed), `word_space`, `anchor` (`left`/`right`/`center`), `max_width` (x frame width, replaces the 1.0-1.3 candidates and the neighbour limit) |
 | any text block | `keep_original`: keep the scan's pixels (the whole unit, also on other pages) |
 | a page (body text) | `size_factor`, `track_delta_em`: replace the automatic per-page fit |
+| any block, also illustrations and printed marks | `dx`, `dy`: moved by hand, working px |
+| a page (running text as one piece) | `body_dx`, `body_dy`: moved by hand |
+
+**Moves** (0.104, `moves.py`): `moves.place` shifts the lines, dots, pictures and kept pixels of the finished plan; nothing else gives way. It can
+be called again with other moves for the same plan, so the window needs no new layout. `plan['pages'][i]['moved']` = `{block or 'body': [dx, dy]}`; a
+page number follows its contents entry (`number_owners`; `refs`: numbers of entries with more lines than printed). On a `scan`
+background the old place of a picture is wiped. A picture has no text for `base`, so its entry keeps its place in the original (`at`): found more than `MOVED_FAR` px
+away, it is another picture and the entry is stale.
 
 Each entry carries `base`, a hash of the OCR text it was made for (block: its line texts; page: its text blocks). Pages are keyed by
 `source_tiff#page_in_spread` (or `page N`). An entry whose block or page is gone or whose text changed is *stale*: not applied and named
