@@ -139,10 +139,10 @@ def test_the_default_font_follows_the_typeface(tmp_path, monkeypatch):
     assert TS.font_set('auto', {'typeface': 'fraktur'}) == 'fraktur' and TS.font_set('antiqua', {'typeface': 'fraktur'}) == 'antiqua'
     assert TS.font_set('auto', {}) == TS.font_set(None) == 'antiqua'
     f = TS.Fonts(face='fraktur')
-    assert all('GrenzeGotisch' in f.paths[k] for k in ('regular', 'bold', 'italic', 'f2'))
+    assert all('GrenzeGotisch' in f.paths[k] for k in ('regular', 'bold', 'italic'))
     assert 'CrimsonText' in TS.Fonts().paths['regular']
     own = TS.Fonts(TS.ROOT / 'fonts' / 'CrimsonPro-Regular.ttf', face='fraktur')                 # a named font wins, unmixed
-    assert all('CrimsonPro' in p for p in own.paths.values())
+    assert all('CrimsonPro' in own.paths[k] for k in ('regular', 'bold', 'italic'))
     cfg = tmp_path / 'fonts.json'
     cfg.write_text(json.dumps({'regular': str(TS.ROOT / 'fonts' / 'CrimsonPro-Regular.ttf')}), encoding='utf-8')
     monkeypatch.setenv('BOOKTRANS_FONTS', str(cfg))
@@ -155,6 +155,22 @@ def test_both_default_fonts_have_the_polish_and_german_letters():
             f = TS.load_font(spec, 60)
             none = bytes(f.getmask('\U0010fffe'))                                 # the box drawn for a letter the font lacks
             assert not [c for c in 'ąćęłńóśźżĄĆĘŁŃÓŚŹŻäöüßÄÖÜ„”–—…§0123456789' if bytes(f.getmask(c)) == none], (face, style)
+
+
+def test_the_font_library():
+    names = [(kind, n) for kind, fonts in TS.LIBRARY.items() for n in fonts]
+    assert len({n.lower() for _k, n in names}) == len(names)
+    for _kind, n in names:
+        f = TS.load_font(TS.library_font(n), 60)
+        none = bytes(f.getmask('\U0010fffe'))
+        assert not [c for c in 'ąćęłńóśźżĄĆĘŁŃÓŚŹŻäöüßÄÖÜ„”–—…§0123456789' if bytes(f.getmask(c)) == none], n
+    assert TS.library_font(' old  standard') == TS.library_font('Old Standard') and TS.library_font('Times') is TS.library_font('') is None
+    p = TS.Fonts('Old Standard').paths                                            # by name, with its own bold and italic
+    assert [p[k].rsplit('/', 1)[-1] for k in ('regular', 'bold', 'italic')] == ['OldStandard-Regular.ttf', 'OldStandard-Bold.ttf', 'OldStandard-Italic.ttf']
+    assert TS.Fonts('Libre Bodoni').paths['italic'].endswith('LibreBodoni-Italic[wght].ttf@400')
+    for face in ('antiqua', 'fraktur'):
+        assert TS.Fonts(face=face).paths['f2'] == TS.library_font(TS.DEFAULT_FONT_B)
+    assert TS.Fonts(f2='Besley Black').paths['f2'].endswith('Besley[wght].ttf@900')
 
 
 def test_project_settings(tmp_path):

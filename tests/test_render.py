@@ -153,7 +153,7 @@ def test_font_b_and_superscript_markup(tmp_path):
     from typeset import Fonts, styled_pieces, strip_tags, upper_keep_tags, SUP_SCALE
     root = Path(__file__).resolve().parent.parent / 'fonts'
     f = Fonts(str(root / 'CrimsonText-Regular.ttf'), f2=str(root / 'CrimsonPro-Light.ttf'))
-    assert f.paths['f2'].endswith('CrimsonPro-Light.ttf') and Fonts(str(root / 'CrimsonText-Regular.ttf')).paths['f2'].endswith('CrimsonText-Regular.ttf')
+    assert f.paths['f2'].endswith('CrimsonPro-Light.ttf') and Fonts(str(root / 'CrimsonText-Regular.ttf')).paths['f2'].endswith('ArchivoNarrow[wght].ttf@700')
     assert f.get('sup_regular', 100).size == pytest.approx(100 * SUP_SCALE, abs=1)
     ps = styled_pieces('ut <f2>ipse advocatus</f2> valeat<sup>2</sup> <i><sup>3</sup></i>', lambda st: f.get(st, 40), 'regular')
     styles = [(p['t'], p.get('style')) for p in ps]

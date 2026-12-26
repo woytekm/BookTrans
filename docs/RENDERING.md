@@ -334,7 +334,9 @@ Since 0.69 the file has a second set, `fraktur` (Grenze Gotisch, weights 350 / 5
 `X-SemiBold.ttf`; a variable font: its `-Italic[...]` file, bold = weight + 300), else the regular font: nothing is
 mixed in from another family (before, any `--font` got Crimson Text's bold and italic). Bundled: Crimson Text
 (Regular, SemiBold, Italic) and, since 2026-11-18, **Crimson Pro** (Light, LightItalic, Regular, Italic, SemiBold;
-static instances of the OFL variable font), its lighter successor.
+static instances of the OFL variable font), its lighter successor. Since 0.98 also, from github.com/google/fonts: **Old Standard** (book
+printing around 1900), **Libre Bodoni**, **Besley** (a Clarendon), **Archivo Narrow** (narrow sans-serif) and **Abril Fatface** (title pages); licences in
+`fonts/OFL-*.txt`. `typeset.LIBRARY` names them, by kind (regular, bold, italic); a font option or setting may be such a name instead of a file.
 
 **Choosing a font: `fontcheck.py`.**
 
@@ -380,7 +382,7 @@ Raised digits typed as characters (`¹⁶`) are set as `<sup>16</sup>` when the 
 (`typeset.note_digits`, since 0.71; Crimson Text has ¹ to ⁴ only, the others were empty boxes).
 
 Font B is a fourth font next to regular, bold and italic: `render.py --f2-font`, project `render.f2_font`, *Font B* in
-the render window's Book tab; empty = the regular font.
+the render window's Book tab; empty = Archivo Narrow Bold (`typeset.DEFAULT_FONT_B`, since 0.98; before, the regular font).
 
 Where the tags come from: the translation writes `<i>` around titles of cited works (rules file); everything else is
 marked **by a human** in the render window (*Format text block…*, *Mark selection*: Italic, Bold, Spaced, Font B, Sup, Plain) and

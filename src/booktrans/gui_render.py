@@ -24,7 +24,7 @@ from project import BACKGROUNDS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, Project
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
 from gui_textblock import TextBlockWindow
-from typeset import default_fonts, default_fonts_file, font_spec
+from typeset import DEFAULT_FONT_B, LIBRARY, default_fonts, default_fonts_file, font_spec
 
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.15, 4.0
 GAP = 16                                             # px between original and rebuilt in the side-by-side view
@@ -105,6 +105,9 @@ class FigureTextDialog(tk.Toplevel):
             return
         self.result = (self.role.get(), t)
         self.destroy()
+
+
+FONT_DEFAULT = '(default)'           # in the font lists: an empty setting
 
 
 class RenderWindow(tk.Toplevel):
@@ -254,9 +257,14 @@ class RenderWindow(tk.Toplevel):
         row = 0
         self._row(f, row, 'Default font', ttk.Combobox(f, textvariable=self.bv['font_set'], values=FONT_SETS,
                                                        state='readonly', width=8), 'auto: as the original'); row += 1
+        self.font_boxes = {}
         for key, label in (('font', 'Font'), ('bold_font', 'Bold'), ('italic_font', 'Italic'), ('f2_font', 'Font B')):
             box = ttk.Frame(f)
-            ttk.Entry(box, textvariable=self.bv[key], width=22).pack(side='left', fill='x', expand=True)
+            kinds = {'font': ('regular',), 'bold_font': ('bold',), 'italic_font': ('italic',), 'f2_font': ('bold', 'regular', 'italic')}[key]
+            cb = ttk.Combobox(box, textvariable=self.bv[key], width=20, values=[FONT_DEFAULT] + [n for k in kinds for n in LIBRARY[k]])
+            cb.pack(side='left', fill='x', expand=True)
+            cb.bind('<<ComboboxSelected>>', lambda _e, k=key: self._pick_font(k))
+            self.font_boxes[key] = cb
             ttk.Button(box, text='…', width=3, command=lambda k=key: self._browse_font(k)).pack(side='left', padx=(4, 0))
             self._row(f, row, label, box, span=2)
             row += 1
@@ -264,8 +272,8 @@ class RenderWindow(tk.Toplevel):
             names = tuple(font_spec(default_fonts(k)['regular'])[0].rsplit('/', 1)[-1] for k in FONT_SETS[1:])
         except ValueError as e:
             names = ('unreadable: %s' % e, '?')
-        ttk.Label(f, text='Font blank = the default font (antiqua: %s, fraktur: %s, set in %s); bold / italic blank = the same family'
-                          % (names + (default_fonts_file().name,)), foreground=MUTED, wraplength=330, justify='left'
+        ttk.Label(f, text='Font blank = the default font (antiqua: %s, fraktur: %s, set in %s); bold / italic blank = the same family; '
+                               'Font B blank = %s' % (names + (default_fonts_file().name, DEFAULT_FONT_B)), foreground=MUTED, wraplength=330, justify='left'
                   ).grid(row=row, column=0, columnspan=3, sticky='w', pady=(0, 6))
         row += 1
         self._row(f, row, 'Letter-spacing', ttk.Entry(f, textvariable=self.bv['tracking'], width=10), 'auto or em'); row += 1
@@ -483,6 +491,12 @@ class RenderWindow(tk.Toplevel):
             info.append('Body: base size %.1f px; per-page fit used on %d of %d pages' % (
                 base, sum(1 for b in bodies if b['size_factor'] != 1.0 or b['track_delta_em']), len(bodies)))
         self.book_info.configure(text='\n'.join(info))
+
+    def _pick_font(self, key):
+        """A font chosen from the list shows at once."""
+        if self.bv[key].get() == FONT_DEFAULT:
+            self.bv[key].set('')
+        self.apply_book()
 
     def _browse_font(self, key):
         fn = filedialog.askopenfilename(parent=self, title='Font file', filetypes=[('Fonts', '*.ttf *.otf'), ('All files', '*')])

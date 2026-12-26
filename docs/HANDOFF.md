@@ -145,7 +145,7 @@ write into it.
 | `src/booktrans/envcheck.py` | toolkit-free: the environment check (also `python envcheck.py` in a terminal) |
 | `src/booktrans/pageindex.py` | toolkit-free: traces `ocrfix` offsets back to pages/lines (`replay` of stage 4), page rows, the page JSON views, marks |
 | `src/booktrans/gui_demo.py` | a synthetic demo project built with the real stage 4 and `ocrfix.run` |
-| `fonts/` | bundled Crimson Text, Crimson Pro and Grenze Gotisch (default for Fraktur books) (SIL OFL) |
+| `fonts/` | bundled Crimson Text, Crimson Pro, Grenze Gotisch (default for Fraktur books), Old Standard, Libre Bodoni, Besley, Archivo Narrow (font B) and Abril Fatface (SIL OFL) |
 | `prompts/translate_pl.txt` | the translation prompt |
 | `examples/` | `0001.pl.json`, `0002.pl.json` (hand translations), render comparisons, older stage JSONs |
 | `tests/` | pytest, synthetic data only (the sample scans are not in the repository) |

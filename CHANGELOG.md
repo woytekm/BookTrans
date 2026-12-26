@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.98 — A library of period fonts
+
+- New bundled fonts, all with the Polish letters (SIL Open Font License): Old Standard, Libre Bodoni, Besley, Archivo Narrow and Abril Fatface.
+- The font fields of the *Book* tab have a list of the bundled fonts; one chosen there is used at once. *…* still takes any font file. In
+  `project.json` and for `render.py --font` a bundled font can be given by its name, e.g. `Old Standard`.
+- *Font B* is Archivo Narrow Bold unless the book has another one, so the button works at once (before: the ordinary font). Words already marked
+  *Font B* in a book without one change with it.
+
 ## 0.97 — Font B says when it has no font
 
 - A font chosen with *…* in the *Book* tab is used at once, together with the other values in the tab; before, it did nothing until *Apply*.
