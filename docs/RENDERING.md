@@ -202,6 +202,7 @@ layout gets wrong:
 | for | keys |
 |---|---|
 | a block (fixed frames) | `size_scale` (x fitted size), `tracking_em` (fixed), `word_space`, `anchor` (`left`/`right`/`center`), `max_width` (x frame width, replaces the 1.0-1.3 candidates and the neighbour limit) |
+| a paragraph of body text | `first_line`: `indent` / `flush`; else the book's indent, or none where the original has none (two lines or more, the first near the edge of the column and not right of the others; `_indent_of`, 0.109) |
 | any text block | `keep_original`: keep the scan's pixels (the whole unit, also on other pages) |
 | a page (body text) | `size_factor`, `track_delta_em`: replace the automatic per-page fit |
 | any block, also illustrations and printed marks | `dx`, `dy`: moved by hand, working px |
