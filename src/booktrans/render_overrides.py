@@ -16,7 +16,8 @@ Block adjustments (any text block; a paragraph of body text with one of the firs
 * ``word_space``   multiplies the natural word space (0.5 ... 3)
 * ``anchor``       ``left`` / ``right`` / ``center`` instead of the detected one
 * ``max_width``    the widest the text may be, as a factor of the frame width (0.2 ... 3), instead of 1.0 ... 1.3
-* ``max_height``   the height of the frame, as a factor (0.2 ... 5): the lines are spread over it, or stand closer
+* ``max_height``   the height of the frame, as a factor (0.2 ... 5): how many lines it has room for, x those printed;
+                 what stands below makes way as far as the sheet is free
 * ``first_line``   ``indent`` / ``flush``: the first line of a paragraph of body text, instead of as in the original
 * ``keep_original`` true: keep the scan's pixels of this block, do not set the translation
 * ``dx``, ``dy``   moved by hand, working px to the right and down (any block, illustrations and printed marks too; ``moves.py``)

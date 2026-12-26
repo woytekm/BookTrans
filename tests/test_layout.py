@@ -908,10 +908,64 @@ def test_a_paragraph_of_running_text_takes_the_settings_of_its_block(tmp_path, a
     assert not [c for c in plan['report']['checks'] if c['kind'] == 'collision']
 
 
-def test_the_height_of_a_paragraph_spreads_its_lines(tmp_path):
-    span = lambda ls: max(ln['baseline'] for ln in ls) - min(ln['baseline'] for ln in ls)
-    low, high = (_framed(tmp_path, {'max_height': h})[1]['u2'] for h in (1.0, 1.6))
-    assert len(low) == len(high) and span(high) > 1.4 * span(low)
+def _sized(tmp_path, adj, blocks=(), chars=230, **more):
+    """Three paragraphs with a free half page below, the middle one with a height of its own."""
+    a, b = _para('a', 'u1', 4, 40, 560, 60), _para('b', 'u2', 5, 40, 560, 60 + 4 * PITCH)
+    c = _para('c', 'u3', 4, 40, 560, 60 + 9 * PITCH)
+    doc = _doc(tmp_path, [[a, b, c, *blocks]])
+    tr = {'units': {'u1': {'pl': _pl(180)}, 'u2': {'pl': _pl(chars)}, 'u3': {'pl': _pl(180)}}}
+    plan = L.make_plan(doc, tr, _fonts(), {'blocks': dict(more, b=adj)})
+    return plan, {u: [ln for ln in plan['pages'][0]['lines'] if ln['unit'] == u] for u in ('u1', 'u2', 'u3')}
+
+
+def test_a_higher_block_holds_more_lines_at_the_same_spacing(tmp_path):
+    """Until 0.110 the height only spread the lines."""
+    plan, by = _sized(tmp_path, {'max_height': 2.0}, chars=520)
+    unit = next(u for u in plan['report']['units'] if u['unit'] == 'u2')
+    ys = [ln['baseline'] for ln in by['u2']]
+    assert len(ys) > 7 and unit['capacity'] == unit['asked'] == 10 and unit['shrink'] == 1.0
+    assert all(b - a == pytest.approx(PITCH, abs=0.3) for a, b in zip(ys, ys[1:]))
+    assert unit['area'][3] - unit['area'][1] > 9 * PITCH
+    assert min(ln['baseline'] for ln in by['u3']) > unit['area'][3]                  # what stands below made way, on the same page
+    assert not [c for c in plan['report']['checks'] if c['kind'] in ('collision', 'overflow')]
+
+
+def test_a_higher_block_stops_at_a_picture_unless_it_was_moved(tmp_path):
+    fig = _fig('f', (40, 60 + 15 * int(PITCH), 560, 60 + 18 * int(PITCH)), tmp_path)
+    plan, by = _sized(tmp_path, {'max_height': 3.0}, [fig])
+    unit = next(u for u in plan['report']['units'] if u['unit'] == 'u2')
+    assert 5 < unit['capacity'] < unit['asked'] == 15
+    assert max(ln['baseline'] for ls in by.values() for ln in ls) < fig['bbox'][1]
+    plan, _ = _sized(tmp_path, {'max_height': 3.0}, [fig], f={'dy': 250})
+    assert next(u for u in plan['report']['units'] if u['unit'] == 'u2')['capacity'] == 15
+
+
+def test_a_higher_block_moves_the_heading_below_it(tmp_path):
+    a, h, b = _para('a', 'u1', 4, 40, 560, 60), _head('h', 'uh', 'ABC', 60 + 5 * PITCH), _para('b', 'u2', 4, 40, 560, 60 + 7 * PITCH)
+    doc = _doc(tmp_path, [[a, h, b]])
+    tr = {'units': {'u1': {'pl': _pl(180)}, 'uh': {'pl': 'ABC'}, 'u2': {'pl': _pl(180)}}}
+
+    def at(unit, adj):
+        return min(ln['baseline'] for ln in L.make_plan(doc, tr, _fonts(), {'blocks': adj})['pages'][0]['lines'] if ln['unit'] == unit)
+    moved = [at(unit, {'a': {'max_height': 2.0}}) - at(unit, {}) for unit in ('uh', 'u2')]
+    assert moved[0] == pytest.approx(moved[1], abs=1) and moved[0] >= 4 * PITCH - 1
+
+
+def test_a_higher_block_without_room_below_keeps_its_type_size(tmp_path):
+    """A footnote right below the text: the block takes lines of the paragraph after it rather than smaller type."""
+    note = dict(_para('n', 'un', 1, 40, 560, 60 + 13 * PITCH + 4), role='footnote')
+    plan, by = _sized(tmp_path, {'max_height': 2.0}, [note], chars=400)
+    unit = next(u for u in plan['report']['units'] if u['unit'] == 'u2')
+    assert unit['shrink'] == 1.0 and len(by['u2']) > 5 and unit['asked'] == 10
+
+
+def test_a_paragraph_across_pages_puts_more_lines_on_the_page_of_its_higher_block(tmp_path):
+    a, b = _para('a', 'u1', 5, 40, 560, 60, last_short=False), _para('b', 'u1', 6, 40, 560, 60)
+    doc = _doc(tmp_path, [[a], [b]])
+    tr = {'units': {'u1': {'pl': _pl(560)}}}
+    plans = [L.make_plan(doc, tr, _fonts(), {'blocks': adj}) for adj in ({}, {'a': {'max_height': 1.6}})]
+    n = [len(p['pages'][0]['lines']) for p in plans]
+    assert n[0] == 5 and n[1] == 8 and len(plans[1]['pages'][1]['lines']) > 0
 
 
 def test_a_paragraph_in_a_frame_keeps_its_empty_lines_and_uses_the_free_room(tmp_path):
@@ -941,15 +995,15 @@ def test_a_framed_paragraph_that_begins_with_a_single_line_keeps_the_pitch_of_th
 
 
 def test_a_heading_takes_a_height(tmp_path):
-    h = _head('h', 'uh', 'ABC DEF', 60)
-    h.update(line_count=2, bbox=[40, 60, 560, 60 + PITCH + GH], lines=_lines(2, 40, 560, 60))
-    doc = _doc(tmp_path, [[h, _para('a', 'u1', 4, 40, 560, 300)]])
-    tr = {'units': {'uh': {'pl': _pl(90)}, 'u1': {'pl': _pl(180)}}}
+    """A frame of two lines for a heading printed in one: the text needs no smaller type, the paragraph below makes way."""
+    doc = _doc(tmp_path, [[_head('h', 'uh', 'ABC DEF', 60), _para('a', 'u1', 4, 40, 560, 60 + 2 * PITCH)]])
+    tr = {'units': {'uh': {'pl': 'Kościół parafialny świętego Jakuba w Nysie i jego dawne wyposażenie wnętrza'}, 'u1': {'pl': _pl(180)}}}
 
-    def span(adj):
-        ys = [ln['baseline'] for ln in L.make_plan(doc, tr, _fonts(), {'blocks': adj})['pages'][0]['lines'] if ln['unit'] == 'uh']
-        return max(ys) - min(ys)
-    assert span({'h': {'max_height': 2.0}}) > 1.5 * span({}) > 0
+    def lines(adj):
+        out = L.make_plan(doc, tr, _fonts(), {'blocks': adj})['pages'][0]['lines']
+        return [ln for ln in out if ln['unit'] == 'uh'], min(ln['baseline'] for ln in out if ln['unit'] == 'u1')
+    (one, y1), (two, y2) = lines({}), lines({'h': {'max_height': 3.0}})
+    assert two[0]['size'] >= one[0]['size'] and y2 > y1 + PITCH
 
 
 def test_note_numbers_the_font_lacks_are_set_as_small_digits(tmp_path):

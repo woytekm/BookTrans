@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.111 — Blocks get more room
+
+- *Block* tab: *Block height ×* now resizes the area of the block: 2 is room for twice as many lines as printed, at the usual spacing (in 0.110 it only spread the lines). The text and headings below move down into the free part of the sheet, up to the next picture or footnote; when that stops the block, the tab says so. A paragraph that runs over two pages puts more of its lines on the page of the enlarged block.
+- A picture moved out of the way in the *Move* tab leaves its place to the block.
+- The area of a block with a size of its own is outlined (dashed) on the rebuilt page. *Block width ×* stays on the sheet. The fields are now called *Font size*, *Block width* and *Block height*.
+
 ## 0.110 — Block settings for running text
 
 - *Block* tab: size, letter-spacing, word space, width and alignment now work for paragraphs of running text too; until now the fields were greyed out there. A paragraph with one of them gets a frame of its own at its place in the text: the text around it keeps its size and closes up to it, all of the paragraph stays together, and at the foot of a page it may use the free room below instead of running on to the next page. *Clear* puts it back into the flow. A paragraph that crosses pages in the original still does.

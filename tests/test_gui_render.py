@@ -111,12 +111,14 @@ def test_click_selects_a_block_and_adjustments_apply(win, monkeypatch):
     w.select_block(body['block_id'])
     assert all(str(e.cget('state')) != 'disabled' for e in w.block_entries) and 'frame of its own' in w.block_note.cget('text')
     w.kv['max_width'].set('0.7')
-    w.kv['max_height'].set('1.3')
+    w.kv['max_height'].set('3')
     w.apply_block()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     info = s.block_info(0, body['block_id'])
-    assert info['framed'] and info['report']['adjusted'] == ['max_height', 'max_width'] and 'Clear' in w.block_note.cget('text')
+    assert info['framed'] and info['report']['adjusted'] == ['max_height', 'max_width'] and ('Clear' in w.block_note.cget('text') or 'Room for' in w.block_note.cget('text'))
     assert str(w.first_line.cget('state')) == 'readonly'
+    x1, y1, x2, y2 = s.area(0, body['block_id'])                                          # what the dashed frame shows
+    assert x2 - x1 < body['bbox'][2] - body['bbox'][0] and y2 > y1
     assert any(it['id'] == body['block_id'] for it in s.move_items(0))                      # still moves as a paragraph
     w.clear_block()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))

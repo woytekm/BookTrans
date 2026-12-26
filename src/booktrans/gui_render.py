@@ -372,11 +372,11 @@ class RenderWindow(tk.Toplevel):
         self.kv = {k: tk.StringVar() for k in ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width', 'max_height', 'first_line')}
         self.kv_keep = tk.BooleanVar(value=False)
         self.block_entries = []
-        for r, (key, label, hint) in enumerate((('size_scale', 'Size ×', '0.5 … 1.5'),
+        for r, (key, label, hint) in enumerate((('size_scale', 'Font size ×', '0.5 … 1.5'),
                                                 ('tracking_em', 'Letter-spacing', 'em, fixed'),
                                                 ('word_space', 'Word space ×', '0.5 … 3'),
-                                                ('max_width', 'Width ×', 'of the frame, 0.2 … 3'),
-                                                ('max_height', 'Height ×', '0.2 … 5, spreads the lines')), 1):
+                                                ('max_width', 'Block width ×', '0.2 … 3'),
+                                                ('max_height', 'Block height ×', '2 = twice the lines')), 1):
             e = ttk.Entry(f, textvariable=self.kv[key], width=10)
             self.block_entries.append(e)
             self._row(f, r, label, e, hint)
@@ -712,7 +712,8 @@ class RenderWindow(tk.Toplevel):
                     x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(box, (sx, sy, sx, sy))]
                     c.create_rectangle(ox + x1 - 3, oy + y1 - 2, ox + x2 + 3, oy + y2 + 2, outline=SELECT_OUTLINE,
                                        width=2, tags=('overlay',))
-                x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(boxes[sel], (sx, sy, sx, sy))]
+                area = s.area(self.pi, sel)           # a block with a size of its own: all of its area instead
+                x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(area or boxes[sel], (sx, sy, sx, sy))]
                 c.create_rectangle(ox + x1 - 2, oy + y1 - 2, ox + x2 + 2, oy + y2 + 2, outline=SELECT_OUTLINE,
                                    width=1, dash=(3, 4), tags=('overlay',))
             for bid, box in boxes.items():
@@ -871,8 +872,12 @@ class RenderWindow(tk.Toplevel):
             self.block_note.configure(text='Body text flows through the page. A size, spacing, width, height or '
                                            'alignment typed here gives this paragraph a frame of its own.')
         elif info['framed']:
-            self.block_note.configure(text='In a frame of its own: the text around it no longer flows through it. Clear puts '
-                                           'it back into the flow.')
+            rep = info['report'] or {}
+            tight = rep.get('asked', 0) > rep.get('capacity', 0)
+            self.block_note.configure(text='Room for %d of the %d lines asked for: something below is in the way. Move it down '
+                                           '(Move tab) to give this block more.' % (rep['capacity'], rep['asked']) if tight else
+                                           'In a frame of its own (dashed), the text around it makes way. Clear puts it back into '
+                                           'the flow.')
         elif not info['unit']:
             self.block_note.configure(text='Not translated (no unit): its pixels are kept or dropped as scan noise.')
         self._block_state(info)
@@ -981,8 +986,8 @@ class RenderWindow(tk.Toplevel):
         info = self.session.block_info(self.pi, self.sel)
         try:
             adj = {'keep_original': True if self.kv_keep.get() else None}
-            for k, what in (('size_scale', 'Size'), ('tracking_em', 'Letter-spacing'), ('word_space', 'Word space'),
-                            ('max_width', 'Width'), ('max_height', 'Height')):
+            for k, what in (('size_scale', 'Font size'), ('tracking_em', 'Letter-spacing'), ('word_space', 'Word space'),
+                            ('max_width', 'Block width'), ('max_height', 'Block height')):
                 adj[k] = _num(self.kv[k].get(), what)
             adj['anchor'] = self.kv['anchor'].get() or None
             if info['body'] or info['framed']:
