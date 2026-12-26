@@ -311,7 +311,7 @@ def _all_stages(app, monkeypatch, pipeline='print("p-out")', warnings=()):
     monkeypatch.setattr(p, 'ocrfix_command', code('ocrfix', 'print("o-out")'))
     monkeypatch.setattr(p, 'translate_command', code('translate', 'print("t-out")'))
     monkeypatch.setattr(p, 'translation_warnings', lambda: list(warnings))
-    monkeypatch.setattr(p, 'translated_otherwise', lambda: 0)
+    monkeypatch.setattr(p, 'translation_notes', lambda raw=False: [])
     monkeypatch.setattr(translate, 'find_claude', lambda explicit=None: '/bin/claude')
     app.run_pipeline()
     w = app.run_window
@@ -386,10 +386,10 @@ def test_start_all_stages_asks_before_anything_runs(app, monkeypatch):
     asked, errors = [], []
     monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a), False)[1])
     monkeypatch.setattr(mb, 'showerror', lambda *a, **k: errors.append(a))
-    monkeypatch.setattr(app.project, 'translated_otherwise', lambda: 5)
+    monkeypatch.setattr(app.project, 'translation_notes', lambda raw=False: ['212 of 375 texts will be sent'])
     w.start_all()
-    assert '5 texts were translated with another one' in asked[0][1] and w.run is None and not calls
-    monkeypatch.setattr(app.project, 'translated_otherwise', lambda: 0)
+    assert '212 of 375 texts will be sent' in asked[0][1] and w.run is None and not calls
+    monkeypatch.setattr(app.project, 'translation_notes', lambda raw=False: [])
     w.v['ocrfix'].set('off')
     w.start_all()
     assert 'switched off' in asked[1][1] and w.run is None
@@ -1617,9 +1617,10 @@ def test_the_translation_prompt_is_edited_for_the_project(app, monkeypatch):
     answers = []
     monkeypatch.setattr(mb, 'askyesnocancel', lambda *a, **k: answers.pop(0))
     monkeypatch.setattr(p, 'translated_otherwise', lambda: 5 if p.prompt_mark() else 0)
+    monkeypatch.setattr(p, 'translation_notes', lambda raw=False: ['5 texts: another prompt'] if p.prompt_mark() else [])
     app.run_translation()
     run = app.run_window
-    assert 'default' in run.prompt_lbl.cget('text') and 'prompt changed' not in run.warn.cget('text')
+    assert 'default' in run.prompt_lbl.cget('text') and 'another prompt' not in run.warn.cget('text')
     run.prompt_btn.invoke()
     w = app.prompt_window
     w.withdraw()
@@ -1632,11 +1633,11 @@ def test_the_translation_prompt_is_edited_for_the_project(app, monkeypatch):
         assert not app._can_close_windows() and w.winfo_exists()              # Cancel: stay
         w.save_btn.invoke()
         assert p.prompt_text('prompt').startswith('Upper Silesia. ') and '5 texts' in w.note.cget('text')
-        assert 'own' in run.prompt_lbl.cget('text') and 'prompt changed' in run.warn.cget('text')
+        assert 'own' in run.prompt_lbl.cget('text') and 'another prompt' in run.warn.cget('text')
         asked = []
         monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: asked.append(a))
         run.start()                                                            # the whole book: asks, here refused
-        assert run.run is None and 'prompt changed' in asked[-1][1]
+        assert run.run is None and 'another prompt' in asked[-1][1]
         w.to_default()
         assert w.dirty
         answers.append(True)

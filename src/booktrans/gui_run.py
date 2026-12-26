@@ -441,10 +441,7 @@ class RunWindow(ProcessWindow):
             notes.append('The translation is set to the raw OCR text: it does not use the OCR correction and your edits.')
         elif self.v['ocrfix'].get() == 'off':
             notes.append('The OCR correction is switched off: the raw OCR text would be translated, without your edits.')
-        n = p.translated_otherwise()
-        if n:
-            notes.append('The translation prompt changed: %d text%s translated with another one and will be sent to the model '
-                         'again.' % (n, ' was' if n == 1 else 's were'))
+        notes += p.translation_notes(raw=self.v['ocrfix'].get() == 'off')
         return not notes or messagebox.askyesno('Start all stages?', '\n\n'.join(notes) + '\n\nStart?', icon='warning', parent=self)
 
     def start_all(self):
@@ -741,9 +738,7 @@ class TranslateWindow(ProcessWindow):
         self.prompt_lbl.configure(text='this book\'s own' if self.project.prompt_mark() else 'BookTrans\'s default')
 
     def _prompt_note(self):
-        n = self.project.translated_otherwise()
-        return ['The translation prompt changed: %d text%s translated with another one. A run of the whole book sends them to the '
-                'model again (answers it already gave for this prompt are reused).' % (n, ' was' if n == 1 else 's were')] if n else []
+        return self.project.translation_notes()
 
     def _prepare(self):
         try:

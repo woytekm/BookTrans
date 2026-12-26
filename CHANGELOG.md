@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.102 — An interrupted translation
+
+- *Start all stages* and the *Translate* window say before the run how many texts will be sent to the model and why: another prompt or model, new or changed German, an earlier run that did not get to the end. They ask when the prompt or the model changed, or when more than 20 texts of a translated book are to be sent. Until now only the texts still in the output counted, so the rest of an interrupted run came as a surprise.
+- A run that is stopped no longer leaves the rest of the book without a translation: texts that wait for a new answer keep their earlier translation, from the last output or from the answer cache, and everything that is ready is written first.
+- The log says at the start how many texts go to the model, how many are ready, and the reasons.
+- The main window counts such texts as still to do. The output and the answer cache are written in one step, so stopping a run cannot leave half a file.
+
 ## 0.101 — Three alternative fonts
 
 - A book can have three alternative fonts for marked words instead of one: *Alt font 1* (until now *Font B*, `<f2>`; marked texts and its setting stay as they are), *Alt font 2* (`<f3>`) and *Alt font 3* (`<f4>`). They are chosen in the *Book* tab from the same list, or from a file with *…*. Left blank they are Archivo Narrow Bold, Libre Bodoni Bold and Rum Raisin. `render.py` and `booktrans.py` have `--f3-font` and `--f4-font`.

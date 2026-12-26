@@ -63,6 +63,7 @@ BACKGROUNDS = ('paper', 'scan')
 RESOLUTIONS = ('auto', 'work')
 FONT_SETS = ('auto', 'antiqua', 'fraktur')
 PAGE_POSITIONS = ('original', 'centered')
+OUTLOOK_MANY = 20                # more texts than this to send in a translated book: say so before the run
 FONT_KEYS = {'font': 'default font', 'bold_font': 'bold font', 'italic_font': 'italic font', 'f2_font': 'alt font 1',
              'f3_font': 'alt font 2', 'f4_font': 'alt font 3'}                       # setting -> its name for the user
 DEFAULT_RENDER = {
@@ -702,6 +703,44 @@ class Project:
     def prompt_mark(self):
         import translate
         return translate.own_mark(self.prompt_text('prompt'), self.prompt_text('rules'))
+
+    def translation_outlook(self, raw=False):
+        """What a translation of the whole book would send to the model now (``translate.outlook``), or None when that cannot
+        be told (no document yet, a file that cannot be read).  Kept until one of the files changes."""
+        import translate
+        try:
+            argv = self.translate_command()[2:]
+            if raw and '--raw' not in argv:
+                argv.append('--raw')
+            files = [self.translations_file, self.translations_file.with_suffix('.cache.json'), self.prompt_file('prompt'),
+                     self.prompt_file('rules'), *(Path(x) for x in argv if x.endswith(('.json', '.csv', '.txt')))]
+            files += [f.with_name('document.corrected.json') for f in files if f.name == 'document.json']
+            if '--glossary' not in argv:
+                import glossary_store
+                files += [Path(f) for f in glossary_store.central_files()]
+            key = (tuple(argv), tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in files))
+            if getattr(self, '_outlook', (None,))[0] != key:
+                self._outlook = (key, translate.outlook(argv))
+            return self._outlook[1]
+        except (ProjectError, OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit):
+            return None
+
+    def translation_notes(self, raw=False):
+        """Lines that say what a translation of the whole book would send, when that may surprise: another prompt or model,
+        a run that did not finish, or many texts of a book that is translated already; else []."""
+        o = self.translation_outlook(raw)
+        if not o or not o['send'] or not (o['prompt'] or o['model'] or o['send'] > OUTLOOK_MANY and o['ready']):
+            return []
+        whys = ['%d %s' % (o[k], text) for k, text in (
+            ('prompt', 'last translated with another prompt'), ('model', 'last translated with another model'),
+            ('new', 'without a translation so far, or with changed German text'),
+            ('other', 'with other glossary entries or another sentence before them')) if o[k]]
+        text = '%d of %d texts will be sent to the model: %s.' % (o['send'], o['total'], '; '.join(whys))
+        if o['resumed']:
+            text += ' An earlier run with the present prompt did not get to the end: this one goes on from there.'
+        if o['ready']:
+            text += ' The other %d are ready and are not sent.' % o['ready']
+        return [text]
 
     def translated_otherwise(self):
         """Number of texts translated with another prompt than the project has now."""

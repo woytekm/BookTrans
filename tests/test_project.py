@@ -258,6 +258,33 @@ def test_translate_dry_run_on_the_demo_project(tmp_path):
     assert 'Text to translate' in prompts
 
 
+def test_translation_notes_say_what_may_surprise(tmp_path, scans, monkeypatch):
+    p = PR.Project.create(tmp_path / 'p', 'mybook', scans)
+    assert p.translation_outlook() is None and p.translation_notes() == []               # no document yet
+    o = dict(total=375, send=0, ready=375, prompt=0, model=0, new=0, other=0, resumed=False)
+    monkeypatch.setattr(p, 'translation_outlook', lambda raw=False: o)
+    assert p.translation_notes() == []
+    o.update(send=3, ready=372, new=2, other=1)
+    assert p.translation_notes() == []                                                   # a few changed texts: as expected
+    o.update(send=375, ready=0, new=375, other=0)
+    assert p.translation_notes() == []                                                   # the first translation
+    o.update(send=212, ready=163, prompt=130, new=82, resumed=True)
+    text, = p.translation_notes()
+    assert '212 of 375 texts' in text and '130 last translated with another prompt' in text and 'did not get to the end' in text
+    o.update(send=40, ready=335, prompt=0, new=40, resumed=False)
+    assert '40 of 375' in p.translation_notes()[0]
+
+
+def test_translation_outlook_of_the_demo_project(tmp_path):
+    import gui_demo
+    gui_demo.make_demo(tmp_path / 'd')
+    p = PR.Project.load(tmp_path / 'd')
+    o = p.translation_outlook()
+    assert o['total'] == o['send'] > 0 and p.translation_outlook() is o                   # not counted twice
+    p.save_prompt('prompt', 'Another prompt:')
+    assert p.translation_outlook() is not o
+
+
 # ---------------------------------------------------------------- render settings
 def test_render_defaults_validation_and_an_old_project_file(tmp_path, scans):
     p = PR.Project.create(tmp_path / 'p', 'mybook', scans)
