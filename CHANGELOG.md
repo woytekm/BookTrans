@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.106 — A click selects the text you see
+
+- *Block* tab: a click on the rebuilt page selects the block whose translation is drawn there. Until now it went by the place of the blocks in the original, so where running text had shifted a click selected the neighbour, or nothing (*Strona* and the heading below it on the Winterführer's page V). Beside the text, and on the original, the place in the original still counts.
+- *Move* tab: the direction buttons stand in a cross, with *Reset* (until now *Back to original place*) in the middle and *Undo* below.
+
 ## 0.105 — Direction buttons in the Move tab
 
 - The *Move* tab has one field for the pixels and four buttons, *Left*, *Right*, *Up* and *Down*, instead of the fields *right* and *down*, where left and up needed a minus sign. Pressing a button again moves the selection by the same distance again.

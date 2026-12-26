@@ -61,11 +61,20 @@ class MoveTab(ttk.Frame):
         self.amount_entry = ttk.Entry(f, textvariable=self.amount, width=6)
         self.amount_entry.pack(side='left', padx=(0, 4))
         ttk.Label(f, text='pixels of the page').pack(side='left')
-        self.way_btns = row(6, *((text, 7, lambda d=d: self.move_by_amount(*d)) for text, d in (
-            ('\u2190 Left', (-1, 0)), ('\u2192 Right', (1, 0)), ('\u2191 Up', (0, -1)), ('\u2193 Down', (0, 1)))))
-        self.undo_btn, self.home_btn = row(7, ('Undo', 14, self.undo), ('Back to original place', 20, self.back_home))
+        cross = ttk.Frame(self)                            # the directions around the way back
+        cross.grid(row=6, column=0, sticky='w', pady=(6, 3))
+
+        def key(text, r, col, cmd):
+            b = ttk.Button(cross, text=text, width=8, command=cmd)
+            b.grid(row=r, column=col, padx=3, pady=3)
+            return b
+        self.way_btns = [key(text, r, col, lambda d=(col - 1, r - 1): self.move_by_amount(*d)) for text, r, col in (
+            ('\u2190 Left', 1, 0), ('\u2192 Right', 1, 2), ('\u2191 Up', 0, 1), ('\u2193 Down', 2, 1))]
+        self.home_btn = key('Reset', 1, 1, self.back_home)
+        self.undo_btn = key('Undo', 3, 1, self.undo)
+        self.undo_btn.grid(pady=(12, 3))
         ttk.Label(self, foreground=MUTED, wraplength=350, justify='left',
-                  text='A block goes exactly where you put it; nothing else gives way. The dots and the page number of a contents '
+                  text='Reset: back to the original place. Undo: takes back the last move. A block goes exactly where you put it; nothing else gives way. The dots and the page number of a contents '
                        'entry go with it. Running text moves as one piece per page. %s+Z on the page: undo.' % MOD_LABEL
                   ).grid(row=8, column=0, sticky='w', pady=(12, 0))
         c = win.canvas

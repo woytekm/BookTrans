@@ -349,7 +349,7 @@ scale=)`), so text stays sharp at any zoom. Left: the page list (page, side, bod
 adjusted by hand, check counts; red rows: collision or overflow, amber: drift or empty lines). Middle: the page, *side by side*
 (original | rebuilt), *rebuilt* or *original*; zoom (buttons, Ctrl/Cmd + wheel, +/-/0/1), drag to scroll; outlines: the selected block
 (green; on the rebuilt page solid where its translation is drawn - body text flows, it can land lines away - and dashed at its place in the original), blocks with a collision or overflow (red / orange), blocks with an adjustment (blue), optionally all text blocks; a click
-selects the text block under the pointer. Right, four tabs, each saving at once and laying the book out again:
+selects the text block under the pointer, on the rebuilt page the one whose translation is drawn there (0.106). Right, four tabs, each saving at once and laying the book out again:
 *Book* (font set: auto / antiqua / fraktur, by the typeface of the original; default font, bold, italic and alt fonts 1 to 3 with lists and file choosers, blank = the configured default font; letter-spacing auto/em, size, word space,
 paragraph indent, page fit, background, ink auto/R,G,B, final resolution; Apply validates with `project.check_render`; below, the fonts
 in use, the ink match and the base size); *Page* (the page's body fit: lines, empty lines, pushed paragraphs, size and letter-spacing;
@@ -364,8 +364,8 @@ applied and the status line names them.
 translation that needs more room than the original left. While the tab is in front the mouse belongs to it (the page scrolls with the wheel and the
 bars): click selects, Shift + click adds or removes, a drag that starts beside every block (or on the original) draws a frame that selects, *All above* / *All
 below* extend the selection, *Whole page* takes everything. A drag on the rebuilt page moves the selection, the arrow keys move it by 1 px (Shift: 10; saved
-a moment after the last key), the buttons *Left*, *Right*, *Up*, *Down* by the typed pixels (since 0.105). *Undo* (or Cmd/Ctrl + Z on the page) takes back move after move, *Back to
-original place* resets the selection. Nothing else gives way, so the book is not laid out again; the checks are counted anew. The dots and page number of a contents
+a moment after the last key), the buttons *Left*, *Right*, *Up*, *Down* by the typed pixels (since 0.105; a cross with *Reset* in the middle and *Undo* below since 0.106). *Undo* (or Cmd/Ctrl + Z on the page) takes back move after move, *Reset*
+puts the selection back to its original place. Nothing else gives way, so the book is not laid out again; the checks are counted anew. The dots and page number of a contents
 entry go with it; running text moves as one piece per page. Making room at the foot of a contents page: click the entry that ran on, *+ All above*, drag up.
 
 **Illustrations taken from text** (`figure_edits.py`, `review/figure_edits.json`). Stage 1 sometimes takes text for a

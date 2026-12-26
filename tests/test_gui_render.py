@@ -566,6 +566,11 @@ def test_the_move_tab(win):
     assert s.saved_moves(pi, [b['id']])[b['id']] == (4, dy - 11) and len(t.undo_stack) == 3
     t.undo(); t.undo()
     assert s.saved_moves(pi, [b['id']])[b['id']] == (0, dy)
+    # a cross: the way back in the middle, undo below
+    app.update_idletasks()
+    at = {n: (x.winfo_x() + x.winfo_width() // 2, x.winfo_y()) for n, x in zip('lrudhz', (*t.way_btns, t.home_btn, t.undo_btn))}
+    assert at['l'][0] < at['h'][0] < at['r'][0] and at['l'][1] == at['h'][1] == at['r'][1]
+    assert at['u'][1] < at['h'][1] < at['d'][1] < at['z'][1] and at['u'][0] == at['h'][0] == at['d'][0] == at['z'][0]
     # every direction; what is no distance moves nothing
     t.amount.set('2,5')
     for button, place in ((left, (-2.5, dy)), (up, (-2.5, dy - 2.5)), (right, (0, dy - 2.5)), (down, (0, dy))):
