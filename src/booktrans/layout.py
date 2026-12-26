@@ -38,6 +38,7 @@ M = 8                            # text is measured at M x the working size (sub
 FIT_UP = 1.04                    # with fitted tracking the size may exceed the glyph-height size by this much
 FIT_MAX_EM = 0.12                # fitted letter-spacing is capped at this fraction of the font size
 
+INDENT_EM = 1.5                  # first-line indent asked for by hand in a book that has none
 DEFAULTS = {
     'tracking': None,            # None: fitted; a number: fixed letter-spacing in em
     'size_scale': 1.0,           # multiplies the chosen font size
@@ -358,6 +359,7 @@ class _Flow:
         self.indent = float(np.median(ind)) if np.median(ind) > 6 else 0.0
         if settings['paragraph_indent_em'] is not None:
             self.indent = settings['paragraph_indent_em'] * self.size0
+        self.indents = {u: self._indent_of(chains[u]) for u in body_units}
         if not settings['page_fit']:
             self.cands = PAGE_SHRINK
         elif settings['tracking'] is not None:
@@ -491,6 +493,21 @@ class _Flow:
         new = [dict(first, top=top + j * p, sec=sec) for j in range(k)]
         return work[:h] + new + work[h + d:], {b: run[d]['top'] - first['top'] for b in gate['ids']}
 
+    def _indent_of(self, chain):
+        """First-line indent (px) of a paragraph: what a human chose for one of its blocks, else the book's, but none where the
+        original has none: the first line starts near the edge of the column and not right of the lines below it.  A single
+        line does not tell (its distance from the edge is also the tilt of the page): the book's."""
+        for _, b in chain:
+            wish = self.settings['blocks'].get(b['block_id'], {}).get('first_line')
+            if wish:
+                return 0.0 if wish == 'flush' else self.indent or INDENT_EM * self.size0
+        first = chain[0][1]
+        at = first['typography'].get('first_line_indent_px')
+        left = [ln['bbox'][0] for ln in first.get('lines') or []]
+        if self.settings['paragraph_indent_em'] is not None or not self.indent or at is None or at >= 0.5 * self.indent or len(left) < 2:
+            return self.indent
+        return self.indent if left[0] - float(np.median(left[1:])) >= 0.4 * first['typography']['glyph_height_px'] else 0.0
+
     @property
     def fit_up(self):
         return FIT_UP if self.settings['tracking'] is None else 1.15
@@ -524,7 +541,7 @@ class _Flow:
         i, placed, new_carry, started, breaks, relaxed, orphan = 0, [], None, [], 0, False, None
         pitch = slots[0]['pitch'] if slots else 0.0
         for it in items:
-            ind = self.indent if it['fresh'] else 0.0
+            ind = self.indents[it['unit']] if it['fresh'] else 0.0
             sec = self.sec[it['unit']]
             h = next((k for k in range(i, n) if slots[k]['sec'] >= sec), None)
             if h is not None and h > i:                     # the section before ended early
@@ -639,7 +656,7 @@ class _Flow:
         k = 0
         for it in items:
             lines, _ = self._typeset(it['text'], size, track, (round(slot['x2'] - slot['x1'], 2),),
-                                     self.indent if it['fresh'] else 0.0)
+                                     self.indents[it['unit']] if it['fresh'] else 0.0)
             for line in lines:
                 k += line_need(line, size, slot['pitch'])
                 if is_blank(line):

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.109 — First lines as printed
+
+- In a book with indented paragraphs, a paragraph of running text that has no indent in the original gets none: its first line starts near the edge of the column and not right of the lines below it (lists, the rest of a paragraph at the top of a page). Until now every paragraph got the book's indent; a paragraph of a single line still does, as one line does not tell. A number typed in *Paragraph indent* (*Book* tab) still goes for all.
+- *Block* tab: *First line* sets one paragraph of body text by hand, *indent* or *flush*; blank is as printed.
+
 ## 0.108 — Besley Condensed Bold
 
 - New bundled font: Besley Condensed Bold (SIL Open Font License), a narrow, heavy slab serif in the manner of the condensed *Egyptienne* of guidebook headings around 1900. It is in the lists for the bold font and the alternative fonts.

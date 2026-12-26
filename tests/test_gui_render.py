@@ -616,3 +616,24 @@ def test_a_move_during_a_layout_is_not_lost(win):
     t.move(0, -9)
     pump(app, lambda: not w._busy)
     assert t.items[0]['move'] == (0.0, -9.0)
+
+
+def test_the_first_line_of_body_text_in_the_block_tab(win):
+    app, w = win
+    s = w.session
+    b = next(b for b in s.doc['pages'][0]['blocks'] if b.get('unit_id') in s.plan['flow_units'])
+    fixed = next(b for b in s.doc['pages'][0]['blocks'] if b['kind'] == 'text' and b.get('unit_id') and b['unit_id'] not in s.plan['flow_units'])
+    w.show_page(0)
+    w.select_block(fixed['block_id'])
+    assert str(w.first_line.cget('state')) == 'disabled'
+    w.select_block(b['block_id'])
+    assert str(w.first_line.cget('state')) == 'readonly' and w.kv['first_line'].get() == ''
+    start = lambda: next(ln['x'] for ln in s.plan['pages'][0]['lines'] if ln['unit'] == b['unit_id'])
+    x = start()
+    w.kv['first_line'].set('indent')
+    w.apply_block()
+    pump(app, lambda: not w._busy)
+    assert s.block_adjustment(b['block_id']) == {'first_line': 'indent'} and start() > x + 5
+    w.clear_block()
+    pump(app, lambda: not w._busy)
+    assert s.block_adjustment(b['block_id']) == {} and start() == pytest.approx(x, abs=.5)

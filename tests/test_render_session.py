@@ -146,3 +146,37 @@ def test_a_click_on_the_rebuilt_page_selects_the_text_drawn_there(demo):
     assert s.block_at(pi, 7, 7, rebuilt=True) == s.block_at(pi, 7, 7) == b['block_id']          # no text there: the old place
     s.plan = None                                                             # no layout yet
     assert s.block_at(pi, 7, 7, rebuilt=True) == b['block_id']
+
+
+def test_first_lines_stand_as_printed_or_as_a_human_wants(demo):
+    s = RS.RenderSession(demo).load()
+    s.relayout()
+    flow = set(s.plan["flow_units"])
+    body = [(pi, b) for pi, p in enumerate(s.doc['pages']) for b in p['blocks'] if b.get('unit_id') in flow]
+    for k, (pi, b) in enumerate(body):                                        # a book with indents of 40 px, one list without
+        ls = b['lines']
+        while len(ls) < 3:
+            ls.append(dict(ls[-1]))
+        x = min(ln['bbox'][0] for ln in ls)
+        for j, ln in enumerate(ls):
+            ln['bbox'] = [x + (40 if j == 0 and k else 0), *ln['bbox'][1:]]
+        b['typography']['first_line_indent_px'] = 40.0 if k else 0.0
+    lst, other = body[0], body[1]
+
+    def shift(b):
+        """How far right of the edge of its column a paragraph starts."""
+        lines = [ln for p in s.plan['pages'] for ln in p['lines'] if ln['unit'] == b['unit_id']]
+        page = next(p for p in s.plan['pages'] if any(ln['unit'] == b['unit_id'] for ln in p['lines']))
+        return lines[0]['x'] - min(ln['x'] for ln in page['lines'] if ln['unit'] in flow)
+    s.relayout()
+    assert shift(lst[1]) == pytest.approx(0, abs=1) and shift(other[1]) == pytest.approx(40, abs=1)
+    s.set_block(lst[0], lst[1]['block_id'], first_line='indent')
+    s.set_block(other[0], other[1]['block_id'], first_line='flush')
+    s.relayout()
+    assert shift(lst[1]) == pytest.approx(40, abs=1) and shift(other[1]) == pytest.approx(0, abs=1)
+    s.clear_block(lst[0], lst[1]["block_id"])
+    s.settings['paragraph_indent'] = '1'                                      # typed for the book: all of them
+    s.relayout()
+    assert shift(lst[1]) > 10 and shift(other[1]) == pytest.approx(0, abs=1)
+    with pytest.raises(ValueError):
+        s.set_block(lst[0], lst[1]['block_id'], first_line='middle')
