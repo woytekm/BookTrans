@@ -182,7 +182,10 @@ class RenderSession:
     def block_at(self, pi, x, y, rebuilt=False):
         """The text block or illustration (id) under the working-pixel point (x, y) of page ``pi``: the smallest one
         containing it (an illustration removed by hand can be selected too, to restore it).  ``rebuilt``: a point of the rebuilt
-        page, where blocks can be moved."""
+        page: there the text that is drawn under it counts first, as it can stand away from its place in the original (a
+        paragraph that flows, a moved block)."""
+        if rebuilt and (bid := self._drawn_at(pi, x, y)):
+            return bid
         hits = []
         for b in self.doc['pages'][pi]['blocks']:
             x1, y1, x2, y2 = MV.shifted(b['bbox'], self.moved(pi, b['block_id'])) if rebuilt else b['bbox']
@@ -191,6 +194,23 @@ class RenderSession:
         if not hits:
             return None
         return min(hits, key=lambda b: (b['bbox'][2] - b['bbox'][0]) * (b['bbox'][3] - b['bbox'][1]))['block_id']
+
+    def _drawn_at(self, pi, x, y):
+        """The block of page ``pi`` whose translation is drawn at a point of the rebuilt page, or None (nothing there, or the
+        end of a paragraph that has no block on this page)."""
+        size = lambda b: (b[2] - b[0]) * (b[3] - b[1])
+        hits, seen = [], set()
+        for b in self.doc['pages'][pi]['blocks'] if self.plan else ():
+            uid = b.get('unit_id')
+            if uid and uid not in seen:
+                seen.add(uid)
+                hits += [(size(g), uid) for g in self.landed_boxes(pi, b['block_id'])
+                         if g[0] - 3 <= x <= g[2] + 3 and g[1] - 3 <= y <= g[3] + 3]
+        if not hits:
+            return None
+        # a paragraph in two columns has two blocks: the nearer one
+        away = lambda b: max(b['bbox'][0] - x, x - b['bbox'][2], 0) + max(b['bbox'][1] - y, y - b['bbox'][3], 0)
+        return min((b for b in self.doc['pages'][pi]['blocks'] if b.get('unit_id') == min(hits)[1]), key=away)['block_id']
 
     def landed_boxes(self, pi, bid):
         """Where the translation of block ``bid``'s unit is drawn on page ``pi``: boxes (working px) around its lines,

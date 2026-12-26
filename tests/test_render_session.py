@@ -131,3 +131,18 @@ def test_the_selection_shows_where_its_translation_landed(demo):
     note = s.landed_note(0, 's1-p2')
     assert 'lower' in note or note.startswith('Not drawn'), note
     assert s.landed_boxes(0, 's1-fig1') == []
+
+
+def test_a_click_on_the_rebuilt_page_selects_the_text_drawn_there(demo):
+    import layout as L
+    s = RS.RenderSession(demo).load()
+    s.relayout()
+    pi, b, ln = next((pi, b, ln) for pi, p in enumerate(s.doc['pages']) for b in p['blocks'] if b['kind'] == 'text'
+                     for ln in s.plan['pages'][pi]['lines'] if ln['unit'] == b.get('unit_id'))
+    x1, y1, x2, y2 = L.line_box(ln, s.plan['ratios'])
+    x, y = (x1 + x2) / 2, (y1 + y2) / 2
+    b['bbox'] = [2, 2, 12, 12]                                                # its text has flowed away from its place
+    assert s.block_at(pi, x, y, rebuilt=True) == b['block_id'] != s.block_at(pi, x, y)
+    assert s.block_at(pi, 7, 7, rebuilt=True) == s.block_at(pi, 7, 7) == b['block_id']          # no text there: the old place
+    s.plan = None                                                             # no layout yet
+    assert s.block_at(pi, 7, 7, rebuilt=True) == b['block_id']
