@@ -36,6 +36,7 @@ LIBRARY = {
                 'Crimson Pro Light': 'CrimsonPro-Light.ttf', 'Old Standard': 'OldStandard-Regular.ttf',
                 'Libre Bodoni': 'LibreBodoni[wght].ttf@400', 'Besley': 'Besley[wght].ttf@400',
                 'Archivo Narrow': 'ArchivoNarrow[wght].ttf@400', 'Abril Fatface': 'AbrilFatface-Regular.ttf',
+                'Rum Raisin': 'RumRaisin-Regular.ttf',
                 'Grenze Gotisch': 'GrenzeGotisch[wght].ttf@350'},
     'bold': {'Crimson Text SemiBold': 'CrimsonText-SemiBold.ttf', 'Crimson Text Bold': 'CrimsonText-Bold.ttf',
              'Crimson Pro SemiBold': 'CrimsonPro-SemiBold.ttf', 'Old Standard Bold': 'OldStandard-Bold.ttf',
@@ -374,7 +375,8 @@ _SUP_PLAIN = str.maketrans(SUP_DIGITS, '0123456789')
 def note_digits(text, fonts):
     """Raised digits (``⁵``) as ``<sup>5</sup>`` when a font of the book lacks one of them - Crimson Text has ¹²³⁴ but not
     ⁵ to ⁹, which came out as empty boxes.  All of them are then set alike, from the ordinary digits."""
-    if not _SUP_RUN.search(text) or not any(fonts.lacks(SUP_DIGITS, st) for st in ('regular', 'bold', 'italic')):
+    styles = ('regular', 'bold', 'italic') + (('f2',) if '<f2>' in text else ())
+    if not _SUP_RUN.search(text) or not any(fonts.lacks(SUP_DIGITS, st) for st in styles):
         return text
     out, inside = '', False
     for seg in re.split(r'(</?sup>)', text):

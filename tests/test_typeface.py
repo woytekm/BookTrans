@@ -173,6 +173,13 @@ def test_the_font_library():
     assert TS.Fonts(f2='Besley Black').paths['f2'].endswith('Besley[wght].ttf@900')
 
 
+def test_raised_digits_in_a_font_b_without_them():
+    f = TS.Fonts('Old Standard', f2='Rum Raisin')                                # Old Standard has them all
+    assert not f.lacks(TS.SUP_DIGITS) and f.lacks('⁵', 'f2')
+    assert TS.note_digits('<f2>Pogoda⁵</f2>', f) == '<f2>Pogoda<sup>5</sup></f2>'
+    assert TS.note_digits('Pogoda⁵', f) == 'Pogoda⁵'
+
+
 def test_project_settings(tmp_path):
     scans = tmp_path / 'scans'
     scans.mkdir()
