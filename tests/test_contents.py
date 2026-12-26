@@ -278,3 +278,21 @@ def test_entries_marked_by_hand(read):
     blob[600:640, 100:400] = 30                                              # print that is not taken for text
     c = C.detect(blob, 'P', (65, 65, 65, 65), sure=True, groups=[area('entry', 90, 590, 410, 650)])
     assert [e['lines'] for e in c['entries'] if e.get('marked')] == [[[100, 600, 400, 640]]]
+
+
+def test_a_marked_entry_in_the_ignored_edge_is_read_whole(read):
+    rows = [(100, t, n) for t, n in ENTRIES]
+    page, where = _page(rows)
+    read(where)
+    y = 180 + 34 * (len(rows) - 1)                                           # the margin runs through the last row
+    margins = (65, 65, 65, page.shape[0] - y + 7)
+    last = lambda c: next(e for e in reversed(c['entries']) if e['lines'][0][1] < y)
+    page[y + 40:y + 52, 200:300] = 30                                        # dirt further down stays out
+    cut = C.detect(page, 'P', margins, sure=True)
+    assert all(ln[3] <= y - 7 for e in cut['entries'] for ln in e['lines'])
+    area = {'kind': 'text', 'box': [90, y - 20, 400, y + 8]}                 # the text only, not its number
+    c = C.detect(page, 'P', margins, sure=True, groups=[area])
+    e = last(c)
+    assert e['marked'] and e['number']['text'] == ENTRIES[-1][1] and e['leader']
+    assert e['lines'][0][0] <= 102 and e['lines'][0][3] >= y - 1 and e['number']['bbox'][3] >= y - 1
+    assert len(c['entries']) == len(rows) + 1 and c['entries'][:-1] == C.detect(page, 'P', (65, 65, 65, 65), sure=True)['entries'][:len(rows)]

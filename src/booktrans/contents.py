@@ -22,18 +22,25 @@ MIN_SHARE = 0.3                 # ... and this share of the page's text lines mu
 MIN_APART = 0.6                 # share of the numbers that must stand clear of the text before them
 MIN_PAPER = 0.8                 # share of blank paper in the strip that holds the numbers
 PAGE_MARGIN = 12                # px: side margin on a single page, whose edge is the picture's (numbers can be close to it)
+ROW_PAD = 3                     # px: a number can stand a little higher or lower than the marked text of its row
 EDGE_TOL = 7                    # px: the numbers' right ends lie on one (perhaps leaning) line
 GAP = 1.15                      # x the glyph height: a wider gap divides a line into pieces
 READ_OK = 0.6                   # share of the numbers that must read as numbers ...
 RISE_OK = 0.6                   # ... and of those that must be in rising order
 
 
-def _components(gray, margins):
-    """(glyph boxes, dot boxes) as int arrays of x1, y1, x2, y2."""
+def _components(gray, margins, groups=()):
+    """(glyph boxes, dot boxes) as int arrays of x1, y1, x2, y2.  The margins hold dirt and are left out, except for areas
+    marked by hand (``groups``) and the rest of their rows: the number stands beside the marked text."""
     bw = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 41, 15)
     h, w = gray.shape
     ml, mt, mr, mb = margins
-    bw[:mt] = 0; bw[h - mb:] = 0; bw[:, :ml] = 0; bw[:, w - mr:] = 0
+    seen = np.zeros((h, w), bool)
+    seen[mt:h - mb, ml:w - mr] = True
+    for x1, y1, x2, y2 in (g['box'] for g in groups):
+        seen[y1:y2, x1:x2] = True
+        seen[max(0, y1 - ROW_PAD):y2 + ROW_PAD, ml:w - mr] = True
+    bw[~seen] = 0
     n, _, st, _ = cv2.connectedComponentsWithStats(bw, 8)
     st = st[1:]
     b = np.stack([st[:, 0], st[:, 1], st[:, 0] + st[:, 2], st[:, 1] + st[:, 3]], axis=1) if n > 1 else np.zeros((0, 4), int)
@@ -109,13 +116,14 @@ def _dotted(dots, p, gh):
     return int(near.sum()) >= 3
 
 
-def find(gray, margins, side='L', sure=False):
+def find(gray, margins, side='L', sure=False, groups=()):
     """The number column and the pieces of text of a page, or ``None`` when the page has no such column.
-    ``sure``: a human says it is a table of contents, so one number is enough and nothing has to prove it."""
+    ``sure``: a human says it is a table of contents, so one number is enough and nothing has to prove it.
+    ``groups``: areas marked by hand, read also where the page's margins are ignored."""
     least = 1 if sure else MIN_NUMBERS
     if side == 'P':
         margins = (min(margins[0], PAGE_MARGIN), margins[1], min(margins[2], PAGE_MARGIN), margins[3])
-    glyphs, dots = _components(gray, margins)
+    glyphs, dots = _components(gray, margins, groups)
     if len(glyphs) < 20 or len(glyphs) > 6000:
         return None
     pieces = [_piece(c) for c in _pieces(glyphs)]
@@ -576,7 +584,7 @@ def detect(page, side, margins, lang='deu', full=None, f=1.0, sure=False, groups
     ``full``: a function that gives the full-resolution page; it is called only for a page with a column of numbers.
     ``sure``: a human says it is one; ``groups``: the entries marked by hand."""
     gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY)
-    found = find(gray, margins, side, sure)
+    found = find(gray, margins, side, sure, groups)
     if found is None:
         return None
     if not read_numbers(found, page, full() if full else None, f, lang, sure):

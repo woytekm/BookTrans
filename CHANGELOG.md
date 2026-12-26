@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.103 — Marked entries at the edge of a contents page
+
+- A table of contents: a line marked by hand is read whole also where it reaches into the edge of the page that is otherwise ignored (the last line of the Winterführer's page IV lost its lower half and came out as a scrap), and so are its dots and its page number beside the marking.
+
 ## 0.102 — An interrupted translation
 
 - *Start all stages* and the *Translate* window say before the run how many texts will be sent to the model and why: another prompt or model, new or changed German, an earlier run that did not get to the end. They ask when the prompt or the model changed, or when more than 20 texts of a translated book are to be sent. Until now only the texts still in the output counted, so the rest of an interrupted run came as a surprise.
