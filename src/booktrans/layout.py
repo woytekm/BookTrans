@@ -254,10 +254,44 @@ def columns_of(blocks, layout_cols):
 TYPESET_KEEP = 60000            # broken paragraphs kept from one layout to the next
 
 
+def paragraph_indent(chain, settings, indent, size0):
+    """First-line indent (px) of a paragraph: what a human chose for one of its blocks, else the book's (``indent``), but none
+    where the original has none: the first line starts near the edge of the column and not right of the lines below it.  A
+    single line does not tell (its distance from the edge is also the tilt of the page): the book's."""
+    for _, b in chain:
+        wish = settings['blocks'].get(b['block_id'], {}).get('first_line')
+        if wish:
+            return 0.0 if wish == 'flush' else indent or INDENT_EM * size0
+    first = chain[0][1]
+    at = first['typography'].get('first_line_indent_px')
+    left = [ln['bbox'][0] for ln in first.get('lines') or []]
+    if settings['paragraph_indent_em'] is not None or not indent or at is None or at >= 0.5 * indent or len(left) < 2:
+        return indent
+    return indent if left[0] - float(np.median(left[1:])) >= 0.4 * first['typography']['glyph_height_px'] else 0.0
+
+
+def body_type(sample, fonts, settings, ratios):
+    """(size, letter-spacing in em, first-line indent in px) of the running text of the book, from its blocks."""
+    up = FIT_UP if settings['tracking'] is None else 1.15
+    sizes = [calibrated_size(b, fonts, 'regular', False, ratios['regular'], up)[0] for b in sample]
+    size0 = float(np.median(sizes)) * settings['size_scale']
+    track_em = fit_track(sample, fonts.get('regular', size0 * M), M, size0) / size0 if settings['tracking'] is None \
+        else float(settings['tracking'])
+    ind = float(np.median([b['typography'].get('first_line_indent_px') or 0 for b in sample]))
+    indent = ind if ind > 6 else 0.0
+    if settings['paragraph_indent_em'] is not None:
+        indent = settings['paragraph_indent_em'] * size0
+    return size0, track_em, indent
+
+
 class _Flow:
     """The body text of the book: line slots per page and the page-by-page flow."""
 
-    def __init__(self, doc, tr, fonts, settings, chains, body_units, ratios, report, floors=None):
+    def __init__(self, doc, tr, fonts, settings, chains, body_units, ratios, report, kind, floors=None, framed=None):
+        """``kind``: ``body_type`` of the book.  ``framed``: units set apart by ``_framed_unit``: here their lines
+        only keep the room."""
+        self.framed, self._rooms = framed or {}, {}
+        self.held = {u for u in self.framed if len(chains[u]) == 1}          # on one page: never go on on the next
         self.doc, self.tr, self.fonts, self.settings = doc, tr, fonts, settings
         floors = floors or {}
         self.chains, self.ratios, self.report = chains, ratios, report
@@ -348,18 +382,8 @@ class _Flow:
                 if later:
                     self.orig_carry[pi] = later
 
-        sample = [b for u in body_units for _, b in chains[u]]
-        sizes = [calibrated_size(b, fonts, 'regular', False, ratios['regular'], self.fit_up)[0] for b in sample]
-        self.size0 = float(np.median(sizes)) * settings['size_scale']
-        if settings['tracking'] is None:
-            self.track_em = fit_track(sample, fonts.get('regular', self.size0 * M), M, self.size0) / self.size0
-        else:
-            self.track_em = float(settings['tracking'])
-        ind = [b['typography'].get('first_line_indent_px') or 0 for b in sample]
-        self.indent = float(np.median(ind)) if np.median(ind) > 6 else 0.0
-        if settings['paragraph_indent_em'] is not None:
-            self.indent = settings['paragraph_indent_em'] * self.size0
-        self.indents = {u: self._indent_of(chains[u]) for u in body_units}
+        self.size0, self.track_em, self.indent = kind
+        self.indents = {u: paragraph_indent(chains[u], settings, self.indent, self.size0) for u in body_units}
         if not settings['page_fit']:
             self.cands = PAGE_SHRINK
         elif settings['tracking'] is not None:
@@ -493,21 +517,6 @@ class _Flow:
         new = [dict(first, top=top + j * p, sec=sec) for j in range(k)]
         return work[:h] + new + work[h + d:], {b: run[d]['top'] - first['top'] for b in gate['ids']}
 
-    def _indent_of(self, chain):
-        """First-line indent (px) of a paragraph: what a human chose for one of its blocks, else the book's, but none where the
-        original has none: the first line starts near the edge of the column and not right of the lines below it.  A single
-        line does not tell (its distance from the edge is also the tilt of the page): the book's."""
-        for _, b in chain:
-            wish = self.settings['blocks'].get(b['block_id'], {}).get('first_line')
-            if wish:
-                return 0.0 if wish == 'flush' else self.indent or INDENT_EM * self.size0
-        first = chain[0][1]
-        at = first['typography'].get('first_line_indent_px')
-        left = [ln['bbox'][0] for ln in first.get('lines') or []]
-        if self.settings['paragraph_indent_em'] is not None or not self.indent or at is None or at >= 0.5 * self.indent or len(left) < 2:
-            return self.indent
-        return self.indent if left[0] - float(np.median(left[1:])) >= 0.4 * first['typography']['glyph_height_px'] else 0.0
-
     @property
     def fit_up(self):
         return FIT_UP if self.settings['tracking'] is None else 1.15
@@ -525,6 +534,13 @@ class _Flow:
                                        track=track * M, widths=wf, fonts_for=lambda st: self.fonts.get(st, size * M),
                                        uniform=len(widths) == 1, same_from=len(widths) - 1)
         return self._cache[key]
+
+    def _room(self, uid, pi, slot, size, track):
+        """(height, lines the free room holds, line pitch) of a paragraph in a frame of its own that starts at ``slot``."""
+        key = (uid, pi, slot['block'], round(slot['top'], 1), round(size, 3), round(track, 3))
+        if key not in self._rooms:
+            self._rooms[key] = self.framed[uid](uid, (size, track / size, self.indent), at=(pi, slot['block'], slot['top']))
+        return self._rooms[key]
 
     def simulate(self, pi, cand, carry, pending, prev=None):
         """Fill the slots of page ``pi`` with ``carry`` (the rest of a paragraph from the page before) and the
@@ -555,7 +571,16 @@ class _Flow:
                     gap += h - i
                     i = h
             widths = tuple(round(s['x2'] - s['x1'], 2) for s in slots[i:] + after)
-            lines, rel = self._typeset(it['text'], size, track, widths, ind)
+            text, free = it['text'], 0
+            if it['unit'] in self.framed and it['fresh'] and i < n:
+                tall, free, grid = self._room(it['unit'], pi, slots[i], size, track)
+                count, got = 0, 0.0
+                while count == 0 or got < tall - 0.2 * grid:      # slots may stand unevenly
+                    a, b = (slots[i + count], slots[i + count + 1]) if i + count + 1 < n else (None, None)
+                    got += min(b['top'] - a['top'], 1.3 * grid) if a and a['col'] == b['col'] else grid
+                    count += 1
+                text = '\n'.join('x' * count)
+            lines, rel = self._typeset(text, size, track, widths, ind)
             relaxed |= rel
             need = [line_need(l, size, pitch) for l in lines]
             end = next((k for k in range(i, n) if slots[k]['sec'] > sec), None)
@@ -574,6 +599,9 @@ class _Flow:
             room = n - i
             while sum(need) > room and is_blank(lines[-1]):     # empty lines typed at the end stay behind at a page's foot
                 lines, need = lines[:-1], need[:-1]
+            if it['unit'] in self.held and room > 0 and sum(need) > room:      # the rest goes below the last line
+                extra_cost += COST_OVERFLOW * max(0, sum(need) - max(room, free))
+                lines, need = lines[:room], need[:room]
             if sum(need) <= room:
                 placed.append((it, lines, i)); i += sum(need)
                 if it['fresh']:
@@ -1300,6 +1328,9 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
     hyph = first['role'] not in ('caption', 'heading', 'contents_entry')
     if grows:
         extra += text.count('\n')
+    high = float(adj.get('max_height', 1.0))
+    if high > 1.0:                                    # a higher frame holds more lines before the type gets smaller
+        extra += max(0, int((first['bbox'][3] - first['bbox'][1]) * high / max(pitch if capacity > 1 else 1.25 * size0, 1.0)) - capacity)
     caps = [capacity] + ([capacity + extra] if extra else [])
     tops0 = line_tops(first)
     roomy = caption and len(frames) == 1           # its lines may take the free space, at a leading fitting the size
@@ -1458,6 +1489,9 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                                                           # (an entry of a table of contents may run on: only a collision counts)
                                                           overflow=len(lines) > room and k >= room and first['role'] != 'contents_entry'))
                 li += 1
+        if 'max_height' in adj and len(frames) == 1:
+            spread([ln for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid], (asc, r['desc'] * size),
+                   (first['bbox'][3] - first['bbox'][1]) * high)
         if first.get('page_ref'):
             pp = plan_pages[frames[0][0]]
             mine = [ln['baseline'] for ln in pp['lines'] if ln['unit'] == uid]
@@ -1487,6 +1521,160 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
             'size_px': round(size, 2), 'tracking_px': round(track, 2), 'tracking_em': round(track / size, 3),
             'lines_original': capacity, 'shrink': shrink, 'page_index': frames[0][0],
             **({'adjusted': sorted(adj)} if adj else {})}
+
+
+FRAME_KEYS = ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width', 'max_height')    # give a paragraph a frame
+ROW_MIN = 1.1                    # the closest lines of a paragraph in a frame of its own, x the size
+
+
+def spread(lines, first, height):
+    """Lines of the plan at even steps over ``height`` (from the top of the first to the foot of the last), but not on top of
+    each other.  ``first``: how far the first baseline is below the top of the frame, the last as far above its foot in
+    descenders (px: ascent, descent)."""
+    if len({ln['baseline'] for ln in lines}) < 2:
+        return
+    y0, y1 = min(ln['baseline'] for ln in lines), max(ln['baseline'] for ln in lines)
+    steps = np.diff(sorted({ln['baseline'] for ln in lines}))
+    k = max((height - sum(first)) / (y1 - y0), max(ln['size'] for ln in lines) / float(min(steps)))
+    for ln in lines:
+        ln['baseline'] = round(y0 + (ln['baseline'] - y0) * k, 2)
+
+
+def _framed_unit(doc, uid, frames, text, fonts, ratios, settings, kind, body_ids, noise, plan_pages=None, at=None):
+    """Set a paragraph of running text that a human gave a size, spacing, alignment, width or height of its own.  The flow
+    keeps room for it, so the text around it stays in the flow.  Called with ``at`` (page index, block, top) it says how high
+    it is there, how many lines the free room holds, and their pitch; then, with ``plan_pages``, it replaces the stand-in
+    lines the flow has left.
+    ``kind``: size and letter-spacing (em) of the text around it, and the book's indent.  A paragraph at the foot of a page may
+    use the free room below; lines come closer and type gets smaller only when there is not enough, and type never when its
+    size is set by hand."""
+    text = drop_end_blanks(text)
+    adj = {}
+    for _, b in reversed(frames):
+        adj.update(settings['blocks'].get(b['block_id'], {}))
+    size_b, track_b, indent = kind
+    scale, by_hand = float(adj.get('size_scale', 1.0)), 'size_scale' in adj
+    track_em = float(adj.get('tracking_em', track_b))
+    word_space = settings['word_space'] * float(adj.get('word_space', 1.0))
+    wide, high = float(adj.get('max_width', 1.0)), adj.get('max_height')
+    anchor = adj.get('anchor')
+    indent = paragraph_indent(frames, settings, indent, size_b) if anchor in (None, 'left') else 0.0
+    r = ratios['regular']
+    ink = (r['asc'] + r['desc']) * size_b
+
+    def spot(pi, b, top, kept=()):
+        """Where the paragraph stands on a page.  ``kept``: the tops of the stand-in lines left there for it."""
+        page = doc['pages'][pi]
+        body = [o for o in page['blocks'] if o['block_id'] in body_ids]
+        cols, ci = columns_of(body, page['layout'].get('columns') or [])
+        L, R = cols[ci[b['block_id']]]
+
+        def step(blocks):
+            found = [d for o in blocks for d in np.diff([ln['bbox'][1] for ln in o.get('lines') or []]) if 0.8 * size_b < d < 2.5 * size_b]
+            return float(np.median(found)) if found else None
+        usual = step(body) or 1.25 * size_b           # the pitch of the page, unless the block clearly has its own
+        pitch = step([b]) or usual
+        if abs(pitch - usual) > 0.15 * usual:
+            pitch = usual
+        solid = [o for o in solid_blocks(page) if o['block_id'] not in body_ids and o['block_id'] not in noise]
+        under = [o['bbox'][1] - 0.3 * pitch for o in solid if o['bbox'][1] > top + 0.5 * pitch and _overlap(L, R, o['bbox'][0], o['bbox'][2]) > 0]
+        return {'pi': pi, 'block': b, 'top': top, 'L': L, 'R': R, 'grid': pitch, 'pitch': pitch * scale,
+                'kept': kept[-1] - top if kept else None, 'limit': None, 'jump': [],
+                # (moved down by hand: less room)
+                'free': min(under + [0.97 * page['height'] if page.get('height') else 1e9]) - top - float(adj.get('dy') or 0),
+                'beside': [o['bbox'] for o in solid if o['kind'] in ('figure', 'graphic')]}
+    if at:
+        spots = [spot(at[0], next(o for o in doc['pages'][at[0]]['blocks'] if o['block_id'] == at[1]), at[2])]
+    else:
+        spots = []
+        for pi, pp in enumerate(plan_pages):
+            kept = [ln for ln in pp['lines'] if ln['unit'] == uid]
+            if kept:
+                tops = sorted(ln['baseline'] - r['asc'] * ln['size'] for ln in kept)
+                pp['lines'] = [ln for ln in pp['lines'] if ln['unit'] != uid]
+                b = next((b for q, b in frames if q == pi), None) or dict(frames[0][1], bbox=[
+                    min(ln['x'] for ln in kept), 0, 0, 0])
+                here = {o['block_id']: o for o in doc['pages'][pi]['blocks']}
+                spots.append(spot(pi, b if b['block_id'] in here else here[kept[0]['block']],
+                                  tops[0], tops))
+                sp = spots[-1]
+                under = [ln['baseline'] - r['asc'] * ln['size'] for ln in pp['lines'] if _overlap(sp['L'], sp['R'], ln['x'], ln['x'] + ln['width']) > 0]
+                sp['limit'] = min((t - tops[0] for t in under if t > tops[-1] + 1), default=None)
+                # a figure no line of the flow stands beside: the lines go on below it
+                sp['jump'] = [o for o in sp['beside'] if _overlap(sp['L'], sp['R'], o[0], o[2]) > 0 and
+                              not any(_overlap(t + 0.15 * sp['grid'], t + 0.75 * sp['grid'], o[1], o[3]) > 0 for t in tops)]
+        spots = spots or [spot(*frames[0], line_tops(frames[0][1])[0])]
+    height = sum(max(b['bbox'][3] - line_tops(b)[0], ink) for _, b in frames) * float(high or 1.0)
+    if high and len(spots) > 1:
+        for sp in spots:
+            sp['pitch'] *= float(high)
+
+    def sides(sp, top, pitch):
+        """Left and right end of the line at ``top``: the column, less a figure beside it; then the width asked for."""
+        x1, x2 = sp['L'], sp['R']
+        for ox1, oy1, ox2, oy2 in sp['beside']:
+            if _overlap(top + 0.15 * pitch, top + 0.75 * pitch, oy1, oy2) > 0 and _overlap(x1, x2, ox1, ox2) > 0:
+                a, b = (max(x1, ox2 + 0.5 * pitch), x2) if (ox1 + ox2) / 2 < (x1 + x2) / 2 else (x1, min(x2, ox1 - 0.5 * pitch))
+                if b - a >= 0.25 * (sp['R'] - sp['L']):
+                    x1, x2 = a, b
+        w = (x2 - x1) * wide
+        return (x2 - w, x2) if anchor == 'right' else ((x1 + x2 - w) / 2, (x1 + x2 + w) / 2) if anchor == 'center' else (x1, x1 + w)
+
+    def attempt(size, close):
+        """-> (rows [(spot, top, x1, x2)], how many of them have room, typeset lines, rows needed)."""
+        rows, held, foot = [], 0, (r['asc'] + r['desc']) * size
+        for k, sp in enumerate(spots):
+            pitch = max(sp['pitch'] * close, min(sp['pitch'], ROW_MIN * size))
+            last = k == len(spots) - 1
+            kept = (sp['kept'] or 0.0) + foot
+            room = height if high and len(spots) == 1 else max(sp['free'], kept) if last else kept
+            if sp['limit'] and not (high and len(spots) == 1):
+                room = sp['limit'] if last else min(room, sp['limit'])
+            top, end, n = sp['top'], sp['top'] + room - foot + 0.2 * pitch, 0
+            while n == 0 or top <= end or last and n < 400:
+                over = max((o[3] for o in sp['jump'] if o[1] < top + 0.9 * pitch and o[3] > top + 0.1 * pitch), default=None)
+                if over is not None:
+                    if high and len(spots) == 1:
+                        end += over + 0.2 * pitch - top
+                    top = over + 0.2 * pitch
+                    continue
+                rows.append((sp, top, *sides(sp, top, pitch)))
+                held += n == 0 or top <= end
+                n += 1
+                top += pitch
+        ws = [x2 - x1 for _, _, x1, x2 in rows]
+        lines, _ = typeset(text, fonts.get('regular', size * M), None, indent * M, anchor is None, space_factor=word_space,
+                           track=track_em * size * M, widths=lambda n: ws[min(n, len(ws) - 1)] * M,
+                           fonts_for=lambda st: fonts.get(st, size * M), uniform=max(ws) - min(ws) < 0.5)
+        return rows, held, lines, sum(line_need(ln, size, spots[0]['pitch']) for ln in lines)
+    if at:
+        _, _, lines, need = attempt(size_b * scale, 1.0)
+        tall = height if high else (need - 1) * spots[0]['pitch'] + ink * scale
+        grid = spots[0]['grid']
+        return tall - ink + grid, max(1, 1 + int((spots[0]['free'] - ink) / grid + 0.2)), grid
+    for shrink, close in [(a, c) for a in ((1.0,) if by_hand else (1.0, 0.98, 0.96, 0.94, 0.92, 0.9, 0.86, 0.82))
+                          for c in (1.0, 0.96, 0.92, 0.88, 0.84, 0.8)]:
+        size = size_b * scale * shrink
+        rows, held, lines, need = attempt(size, close)
+        if need <= held:
+            break
+    asc, at, mine = r['asc'] * size, -1, []
+    for line in lines:
+        at += line_need(line, size, spots[0]['pitch'])
+        if is_blank(line):
+            continue
+        sp, top, x1, x2 = rows[min(at, len(rows) - 1)]
+        width = line['width'] / M
+        x = x2 - width if anchor == 'right' else (x1 + x2 - width) / 2 if anchor == 'center' else x1
+        mine.append(_plan_line(line, uid, sp['block']['block_id'], 'paragraph', 'regular', size, track_em * size,
+                               _middle(line, x, x1, x2), top + asc, overflow=at >= held and not by_hand and not high))
+        plan_pages[sp['pi']]['lines'].append(mine[-1])
+    if high and len(spots) == 1 and not any(sp['top'] < o[3] and o[1] < mine[-1]['baseline'] for sp in spots for o in sp['jump'] if mine):
+        spread(mine, (asc, r['desc'] * size), height)
+    return {'unit': uid, 'kind': 'framed', 'lines': len(lines), 'capacity': held, 'size_px': round(size, 2),
+            'tracking_px': round(track_em * size, 2), 'tracking_em': round(track_em, 3),
+            'lines_original': sum(b['line_count'] for _, b in frames), 'shrink': shrink, 'page_index': spots[0]['pi'],
+            'adjusted': sorted(adj)}
 
 
 # ---------------------------------------------------------------- checks
@@ -1733,10 +1921,21 @@ def make_plan(doc, trans, fonts, settings=None):
                                            floors=floors, centred=centred.get(chains[uid][0][1]['block_id']), title=own_place(chains[uid]),
                                            by_hand=bool(tr[uid].get('edited'))))
     unit_info = {}
+    # a paragraph with a size, width ... set by hand: the flow keeps its room with stand-in lines
+    framed = [u for u in body_units if any(k in st['blocks'].get(b['block_id'], {}) for _, b in chains[u] for k in FRAME_KEYS)]
+    body_ids = {b['block_id'] for u in body_units for _, b in chains[u]}
     if body_units:
-        flow = _Flow(doc, tr, fonts, st, chains, body_units, ratios, report, floors)
+        kind = body_type([b for u in body_units for _, b in chains[u]], fonts, st, ratios)
+
+        def framed_unit(u, kind, pages=None, at=None):
+            return _framed_unit(doc, u, chains[u], tr[u]['pl'].strip(), fonts, ratios, st, kind, body_ids, noise, pages, at)
+        flow = _Flow(doc, tr, fonts, st, chains, body_units, ratios, report, kind, floors,
+                     framed={u: framed_unit for u in framed})
         flow.run(plan['pages'], unit_info)
-        report['units'].extend(unit_info[u] for u in flow.units if u in unit_info)
+        report['units'].extend(unit_info[u] for u in flow.units if u in unit_info and u not in framed)
+    for u in framed:                              # in the size the running text of its page got
+        at = next((pp['body'] for pp in plan['pages'] if pp['body'] and any(ln['unit'] == u for ln in pp['lines'])), None)
+        report['units'].append(framed_unit(u, (at['size_px'], at['tracking_em'], kind[2]) if at else kind, plan['pages']))
     plan['flow_units'] = list(body_units)
     moves.place(doc, plan, st['blocks'], {int(k): v for k, v in st['pages'].items()})     # blocks moved by hand
     checks, summary = check_plan(doc, plan)

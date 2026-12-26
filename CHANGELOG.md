@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.110 — Block settings for running text
+
+- *Block* tab: size, letter-spacing, word space, width and alignment now work for paragraphs of running text too; until now the fields were greyed out there. A paragraph with one of them gets a frame of its own at its place in the text: the text around it keeps its size and closes up to it, all of the paragraph stays together, and at the foot of a page it may use the free room below instead of running on to the next page. *Clear* puts it back into the flow. A paragraph that crosses pages in the original still does.
+- New field *Height ×* (0.2 to 5) for every text block: the lines are spread over that height, or stand closer. *Width ×* (until now *Max width ×*) takes 0.2 to 3.
+
 ## 0.109 — First lines as printed
 
 - In a book with indented paragraphs, a paragraph of running text that has no indent in the original gets none: its first line starts near the edge of the column and not right of the lines below it (lists, the rest of a paragraph at the top of a page). Until now every paragraph got the book's indent; a paragraph of a single line still does, as one line does not tell. A number typed in *Paragraph indent* (*Book* tab) still goes for all.

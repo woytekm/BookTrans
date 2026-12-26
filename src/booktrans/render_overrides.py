@@ -8,13 +8,15 @@ a page.  The adjustments live apart from the pipeline output, in ``review/render
      "blocks": {"s1-p50-cap-2": {"base": "<sha1 of the block's OCR text>", "size_scale": 0.95, "anchor": "center"}},
      "pages":  {"0001.tif#1":   {"base": "<sha1 of the page's OCR text>", "size_factor": 0.97, "track_delta_em": -0.01}}}
 
-Block adjustments (fixed frames: headings, captions, bylines, footnotes; ``first_line`` for body text, ``keep_original`` for any text block):
+Block adjustments (any text block; a paragraph of body text with one of the first six leaves the flow for a frame of its own;
+``first_line`` is for body text only):
 
 * ``size_scale``   multiplies the fitted font size of the block (0.5 ... 1.5)
 * ``tracking_em``  fixed letter-spacing in em instead of the fitted one (0 ... 0.5)
 * ``word_space``   multiplies the natural word space (0.5 ... 3)
 * ``anchor``       ``left`` / ``right`` / ``center`` instead of the detected one
-* ``max_width``    the widest the text may be, as a factor of the frame width (0.5 ... 2), instead of 1.0 ... 1.3
+* ``max_width``    the widest the text may be, as a factor of the frame width (0.2 ... 3), instead of 1.0 ... 1.3
+* ``max_height``   the height of the frame, as a factor (0.2 ... 5): the lines are spread over it, or stand closer
 * ``first_line``   ``indent`` / ``flush``: the first line of a paragraph of body text, instead of as in the original
 * ``keep_original`` true: keep the scan's pixels of this block, do not set the translation
 * ``dx``, ``dy``   moved by hand, working px to the right and down (any block, illustrations and printed marks too; ``moves.py``)
@@ -35,7 +37,7 @@ import os
 from pathlib import Path
 
 SCHEMA = '1.0'
-BLOCK_KEYS = {'size_scale': (0.5, 1.5), 'tracking_em': (0.0, 0.5), 'word_space': (0.5, 3.0), 'max_width': (0.5, 2.0),
+BLOCK_KEYS = {'size_scale': (0.5, 1.5), 'tracking_em': (0.0, 0.5), 'word_space': (0.5, 3.0), 'max_width': (0.2, 3.0), 'max_height': (0.2, 5.0),
               'dx': (-5000, 5000), 'dy': (-5000, 5000)}
 ANCHORS = ('left', 'right', 'center')
 FIRST_LINES = ('indent', 'flush')

@@ -201,12 +201,17 @@ layout gets wrong:
 
 | for | keys |
 |---|---|
-| a block (fixed frames) | `size_scale` (x fitted size), `tracking_em` (fixed), `word_space`, `anchor` (`left`/`right`/`center`), `max_width` (x frame width, replaces the 1.0-1.3 candidates and the neighbour limit) |
-| a paragraph of body text | `first_line`: `indent` / `flush`; else the book's indent, or none where the original has none (two lines or more, the first near the edge of the column and not right of the others; `_indent_of`, 0.109) |
+| a text block | `size_scale` (x fitted size), `tracking_em` (fixed), `word_space`, `anchor` (`left`/`right`/`center`), `max_width` (x frame width, replaces the 1.0-1.3 candidates and the neighbour limit), `max_height` (x frame height: the lines are spread over it; 0.110). A paragraph of body text with one of these is set by `_framed_unit`, see below |
+| a paragraph of body text | `first_line`: `indent` / `flush`; else the book's indent, or none where the original has none (two lines or more, the first near the edge of the column and not right of the others; `paragraph_indent`, 0.109) |
 | any text block | `keep_original`: keep the scan's pixels (the whole unit, also on other pages) |
 | a page (body text) | `size_factor`, `track_delta_em`: replace the automatic per-page fit |
 | any block, also illustrations and printed marks | `dx`, `dy`: moved by hand, working px |
 | a page (its running text without a block there: the end of a paragraph from the page before) | `body_dx`, `body_dy`: moved by hand |
+
+**A paragraph in a frame of its own** (0.110, `layout._framed_unit`): the flow places stand-in lines for it, as many as its height takes
+(`_Flow._room`), so the text around it, the headings and the page fit all reckon with it; afterwards its own lines replace them. Its size and
+letter-spacing are those the page got, times what was set by hand. The last run on a page may use the free room down to the next line, picture or heading; when
+that is not enough the lines come closer, then the type gets smaller (never when the size was set by hand).
 
 **Moves** (0.104, `moves.py`): `moves.place` shifts the lines, dots, pictures and kept pixels of the finished plan; nothing else gives way. It can
 be called again with other moves for the same plan, so the window needs no new layout. `plan['pages'][i]['moved']` = `{block or 'body': [dx, dy]}`; a
