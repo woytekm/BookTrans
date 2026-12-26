@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.113 — A page in one request
+
+- *Run translation* with Claude sends the texts of a page together instead of one request for each paragraph, so the long instructions go once a page. On seven sample pages this took between 15 and 45 % of the tokens, and less time, and names were more consistent within a page. Every text is still checked and kept on its own: only one with a problem is asked again, a changed paragraph goes without the others (the finished texts of its page are shown to Claude for their wording), and an answer that is not exactly the list asked for is dropped and its texts are sent one by one. Local models get one text at a time as before (`--per-request`).
+- Glossary: new field *Only when it means* for a German word that also means something else. Claude is told the meaning, and a translation without the Polish word is not sent again. *Gewände* (węgar, the side of a door) has it from the start: robes, and words like *umgewandelt*, were taken for it, asked three times and marked with a false warning.
+- Finished translations stay valid, also those of words that get a meaning. False warnings disappear with the next *Run translation*.
+
 ## 0.112 — Headings stay in their place
 
 - A line alone in the middle of the column with letters clearly larger than the text (1.4 × or more) is set as a heading: in its printed size, at its printed place, bold. Until now only headings printed in capitals were known; the others were set as small running text (*B. Arten des Wintersports.*, Winterführer page 16). Nothing has to be read or translated again.

@@ -96,10 +96,10 @@ def main():
             ctx = T.last_sentence(prev[role]) if role == 'paragraph' and role in prev else None
             prev[role] = text
             if status == 'translate' and text.strip():
-                blocks.append((text, role, upper, ctx, G.prompt_block(m.find(text))))
+                blocks.append((text, role, upper, ctx, {G.prompt_block(m.find(text, new), new) for new in (True, False)}))
         for bl, base in bases:
             for rl, rules in ruless:
-                hits = sum(T.key_of(model, base, rules, blk, role, upper, text, ctx) in keys
+                hits = sum(any(T.key_of(model, base, rules, b, role, upper, text, ctx) in keys for b in blk)
                            for text, role, upper, ctx, blk in blocks)
                 if hits:
                     found[(bl, rl, gl_label)] = hits

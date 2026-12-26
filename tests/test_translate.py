@@ -472,3 +472,125 @@ def test_units_made_with_an_own_prompt_are_marked_and_an_old_wording_is_reused(t
     unit = T.run(_doc(), b, call=call)['units']['u0002']
     assert unit['own_prompt'] == T.own_mark('Another prompt:', T.read(a.rules)) and n[1].startswith('Another prompt:')
     assert 'own_prompt' not in T.run(_doc(), a, call=call)['units']['u0002'] and len(n) == 2     # back: from the cache
+
+
+# ---------------------------------------------------------------- the texts of a page in one request
+def _pdoc():
+    blk = lambda uid: {'kind': 'text', 'unit_id': uid, 'role': 'paragraph', 'translation_status': 'translate',
+                       'typography': {'uppercase_ratio': 0.0}}
+    texts = ['Das Portal in Pitschen.', 'Der Turm ist hoch.', 'Die Kirche steht noch.', 'Eine andere Seite.', 'Das Ende.']
+    return {'pages': [{'blocks': [blk('u1'), blk('u2'), blk('u3')]}, {'blocks': [blk('u3'), blk('u4'), blk('u5')]}],
+            'units': [{'unit_id': 'u%d' % n, 'type': 'paragraph', 'text': t} for n, t in enumerate(texts, 1)]}
+
+
+PL = {'Das Portal in Pitschen.': 'Portal w Byczynie.', 'Der Turm ist hoch.': 'Wieża jest wysoka.',
+      'Die Kirche steht noch.': 'Kościół jeszcze stoi.', 'Eine andere Seite.': 'Inna strona.', 'Das Ende.': 'Koniec.'}
+
+
+def _answers(log, spoil=None):
+    """A model that answers packages and single texts from ``PL``; ``spoil(rows)`` damages the answer to a package."""
+    def call(p):
+        if 'Texts to translate' not in p:
+            de = p.rsplit('<<<\n', 1)[-1].split('\n>>>')[0]
+            log.append([de])
+            return PL[de]
+        rows = json.loads(p[p.rindex('\n\n') + 2:])
+        log.append([r['de'] for r in rows])
+        out = [{'n': r['n'], 'pl': PL[r['de']]} for r in rows]
+        return '```json\n%s\n```' % json.dumps(spoil(out) if spoil else out, ensure_ascii=False)
+    return call
+
+
+def _pl(res):
+    return [u['pl'] for u in res['units'].values()]
+
+
+def test_the_texts_of_a_page_go_together_with_claude_only(tmp_path):
+    log = []
+    res = T.run(_pdoc(), _args(tmp_path, provider='claude-code'), call=_answers(log))
+    t = list(PL)
+    assert log == [t[:3], t[3:]] and _pl(res) == list(PL.values())              # a text over two pages: with the page it begins on
+    assert not any(u['flags'] for u in res['units'].values())
+    for kw in ({'provider': 'openai'}, {'provider': 'claude-code', 'per_request': 'text'}):
+        log = []
+        T.run(_pdoc(), _args(tmp_path, output=tmp_path / (kw['provider'] + '.json'), **kw), call=_answers(log))
+        assert log == [[x] for x in t]
+    log = []                                                                    # the same cache either way
+    T.run(_pdoc(), _args(tmp_path, provider='openai'), call=_answers(log))
+    assert log == []
+
+
+@pytest.mark.parametrize('spoil', [lambda r: r[:-1], lambda r: r + [{'n': 9, 'pl': 'x'}], lambda r: [dict(x, n=1) for x in r],
+                                   lambda r: [x['pl'] for x in r], lambda r: 'nothing'])
+def test_a_package_answered_wrongly_is_sent_one_by_one(tmp_path, spoil):
+    log = []
+    res = T.run(_pdoc(), _args(tmp_path, provider='claude-code', only=['u1', 'u2']), call=_answers(log, spoil))
+    assert [len(x) for x in log] == [2, 1, 1] and _pl(res) == list(PL.values())[:2]
+
+
+def test_only_a_text_with_a_problem_is_asked_again_and_a_stop_keeps_the_rest(tmp_path):
+    log = []
+    bad = lambda rows: [dict(x, pl='Portal w Pitschen.') if x['n'] == 1 else x for x in rows]
+    res = T.run(_pdoc(), _args(tmp_path, provider='claude-code', only=['u1', 'u2', 'u3']), call=_answers(log, bad))
+    assert [len(x) for x in log] == [3, 1] and _pl(res)[0] == 'Portal w Byczynie.'
+    a = _args(tmp_path, provider='claude-code', only=['u1', 'u2', 'u3'], output=tmp_path / 'stop.json')
+    good = _answers([], bad)
+
+    def stops(p):
+        if 'Texts to translate' not in p:
+            raise T.UsageLimit('stopped')
+        return good(p)
+    with pytest.raises(SystemExit):
+        T.run(_pdoc(), a, call=stops)
+    log = []
+    T.run(_pdoc(), a, call=_answers(log))
+    assert log == [['Das Portal in Pitschen.']]
+
+
+def test_one_changed_text_goes_alone_and_sees_its_page(tmp_path, monkeypatch):
+    a = _args(tmp_path, provider='claude-code')
+    T.run(_pdoc(), a, call=_answers([]))
+    doc = _pdoc()
+    doc['units'][1]['text'] = 'Seht: der Turm. Der Turm ist hoch.'
+    monkeypatch.setitem(PL, 'Seht: der Turm. Der Turm ist hoch.', 'Oto wieża. Wieża jest wysoka.')
+    for only in (None, ['u2']):                                                  # a whole run, and one block in the render window
+        prompts, log = [], []
+        ans = _answers(log)
+        b = _args(tmp_path, provider='claude-code', only=only, force=bool(only))
+        res = T.run(doc, b, call=lambda p: (prompts.append(p), ans(p))[1])
+        assert ['Seht: der Turm. Der Turm ist hoch.'] in log and _pl(res)[1] == 'Oto wieża. Wieża jest wysoka.'
+        p = next(p for p in prompts if 'Seht: der Turm' in p.split('Texts to translate')[-1])
+        assert '"pl": "Portal w Byczynie."' in p and 'Kościół jeszcze stoi.' in p and 'Inna strona' not in p
+
+
+def test_packages_are_limited_and_hold_a_text_once():
+    it = lambda uid, text: {'uid': uid, 'text': text, 'key': text}
+    items = [it('a', 'x' * 50), it('b', 'y' * 40), it('c', 'z' * 40), it('d', 'x' * 50), it('e', 'w' * 200), it('f', 'v')]
+    got = [[x['uid'] for x in g] for g in T.packages(items, dict.fromkeys('abcdef', 0), 100)]
+    assert got == [['a', 'b'], ['c'], ['e'], ['f']]
+
+
+def test_dry_run_writes_one_prompt_for_a_page(tmp_path):
+    T.run(_pdoc(), _args(tmp_path, provider='claude-code', dry_run=True))
+    t = (tmp_path / 't.prompts.txt').read_text(encoding='utf-8')
+    assert t.count('=====\n') == 2 and '===== u1 u2 u3 =====' in t
+
+
+def test_a_meaning_given_to_a_word_keeps_the_finished_translation(tmp_path):
+    g = tmp_path / 'm.csv'
+    doc = _pdoc()
+    doc['units'] = doc['units'][:2]
+    doc['units'][0]['text'], doc['units'][1]['text'] = 'Christus in weißem Gewände.', 'Von zugewanderten Meistern.'
+    n = []
+    call = lambda p: (n.append(p), 'Chrystus w białej szacie.' if 'Christus' in p.split('<<<')[-1] else 'Od przybyłych mistrzów.')[1]
+    g.write_text('de,pl,kind,status,meaning\nGewände,węgar,term,proposed,\n', encoding='utf-8')
+    a = _args(tmp_path, retries=1)
+    a.glossary = [g]
+    res = T.run(doc, a, call=call)
+    assert len(n) == 4 and all(u['flags'] for u in res['units'].values())        # asked twice each, in vain
+    g.write_text('de,pl,kind,status,meaning\nGewände,węgar,term,proposed,the side of a door\n', encoding='utf-8')
+    res = T.run(doc, a, call=call)
+    assert len(n) == 4 and not any(u['flags'] for u in res['units'].values())    # nothing sent, the warnings are gone
+    a.force = True
+    T.run(doc, a, call=call)
+    assert len(n) == 6 and 'only where the German word means: the side of a door' in n[4] and 'węgar' not in n[5]

@@ -92,7 +92,7 @@ work as defaults. Standard library only.
 What it does for every unit with `translation_status: translate` (excluded and review units are skipped):
 
 1. glossary lookup on the German text (see below), only usable entries are given to the model;
-2. **one request per unit** (one `user` message: it works with every chat template, including Gemma's,
+2. **one request per page with Claude** (since 0.113, next section), **one request per unit** with a local model (one `user` message: it works with every chat template, including Gemma's,
    which has no system role): base prompt (`prompts/translate_pl.txt`, the owner's wording), rules
    (`prompts/translate_rules_pl.txt`, editable: answer only with the translation, silent OCR repair,
    no added or dropped sentences, "Abb." -> "il.", footnote superscripts), the glossary list, the kind of
@@ -154,6 +154,28 @@ export ANTHROPIC_API_KEY=...            # never commit or paste a key; create a 
 python translate.py output/book/document.json --provider anthropic --price-in 3 --price-out 15   # use the real prices
 ```
 
+### The texts of a page in one request (since 0.113)
+
+`--per-request auto` (default): `page` for `claude-code` and `anthropic`, `text` for `openai`, because a small local model may
+not keep to a numbered list. `packages` groups the units to send by the page they begin on, at most `PACKAGE_CHARS` (6000)
+German characters (with `anthropic` no more than `--max-tokens`); a longer unit goes alone, the same text goes once.
+
+- `build_package`: base prompt, rules, the glossary lines of all its units, the sentence before the first one, and the units as
+  a JSON list `{n, kind, de}`. When only some units of a page are sent, the finished ones are added for their names and terms
+  (`done_beside`), also in a run with `--only`. A single unit without finished neighbours gets the ordinary prompt.
+- `read_package` accepts only a list with exactly the numbers 1 to n. Anything else is dropped and the units go one by one:
+  with one left out nobody knows whether two were run together.
+- Every unit is then checked, repeated (alone, with the remark), cached and written as before. The good answers of a package
+  are in the cache before the first repeat, so a stopped run does not lose them.
+- The cache key is the one of a single request (the neighbours are not in it): older answers stay valid, and both ways share them.
+
+Measured on 2026-12-26 with Opus, 71 units: Winterführer pages 16, 17, 19, 27: 50 requests, 176 000 tokens, 1.53 USD one by one;
+4 requests, 26 000 tokens, 0.29 USD by page. Denkmäler pages 47, 102, 151: 27 requests, 103 000 tokens, 0.85 USD; 9 requests, 46 000
+tokens, 0.44 USD (12 of these 36 requests were repeats for *Gewände*, see *Words with two meanings*). By page, fewer names stood in two
+forms (4 instead of 11) and damaged words and footnote numbers were understood better from the context; there were single slips
+the other way round. Whether a page gets German or Polish place names differs from run to run when the prompt of the book does
+not say which (the Winterführer's own prompt does not; BookTrans's does). All pages of a book in one request saved little more, and left every name of the Winterführer in German.
+
 ### Partial runs (`--only`, `--pages`) and the output folder (2026-11-18)
 
 - `--pages 1,3-5` selects the units with at least one source block on those pages (a paragraph across a page
@@ -172,7 +194,7 @@ python translate.py output/book/document.json --provider anthropic --price-in 3 
 ### Claude Code as the translation engine (`--provider claude-code`)
 
 Added 2026-11-17 because the local models the owner can run (Gemma 4 12B on a 16 GB Mac) translate too
-poorly (section 7a of `HANDOFF.md`). `translate.py` runs the **Claude Code CLI** once per unit in headless mode,
+poorly (section 7a of `HANDOFF.md`). `translate.py` runs the **Claude Code CLI** once per page (until 0.112: per unit) in headless mode,
 logged in with the owner's Claude subscription: **no API key, no per-token bill**; the tokens count against the
 plan's usage limits instead.
 
@@ -220,7 +242,7 @@ describes the same switch as the chat-template flag `enable_thinking`. `--no-thi
 Studio passes them to the template is unverified, so check the `model call` log line for hidden reasoning.
 `--extra-body JSON` adds any other request field.
 
-Known limits: units are translated independently (one sentence of context only); no batching, no
+Known limits: a local model translates units independently (one sentence of context only), Claude sees one page; no
 streaming; the source stored in the output is the raw OCR text, not the corrected German; a model that
 ignores "answer only with the translation" is only partly caught by `clean()`; the length check cannot
 tell a bad translation of the right length from a good one, so spot checks stay necessary.
@@ -241,8 +263,16 @@ model. The glossary is a plain lookup applied *before* the request and a check a
 3. After translation, `check()` verifies that every given term appears in the Polish text in some
    inflected form (stems compared: `Byczyna` is found in `Byczynie`) and flags the unit if not.
 
+**Words with two meanings** (since 0.113, column `meaning`, in the window *Only when it means*): *Gewände* is the side of a door;
+robes are *Gewand*, *Gewänder*, and in old prints or by the OCR *Gewande*, *Gewände*, so the spelling cannot tell them apart. An
+entry with a meaning goes into the prompt with it (`only where the German word means: ...`), is never reported as missing, and matches
+only capitalised words (*umgewandelt*, *zugewandert* contain *gewande* too). In the Denkmäler 34 units matched: 18 doors, all
+translated with *węgar*, 10 robes and 6 such verbs, which were asked three times and flagged in vain. Giving a word a
+meaning does not send finished units again (`plan` also looks for the key without it). A glossary file from before the column gets
+the meanings of the shipped `terms.csv` for entries with the same German and Polish (`read_rows`).
+
 Cost: negligible memory, no extra model, a few hundred prompt tokens per unit, so it works with a 12B
-model on 16 GB. One unit per request keeps the context small.
+model on 16 GB, where one unit per request keeps the context small.
 
 ### Human corrections of the translation
 
@@ -286,7 +316,7 @@ that unit, so only units that match a new or changed entry are translated again.
 ### File format
 
 `glossary/terms.csv` (UTF-8, several files can be combined, first definition of a (de, kind) wins):
-`de, pl, kind, status, district, variants, note, source`. `kind`: `place` | `term` | `person`; `status`:
+`de, pl, kind, status, district, variants, note, source, meaning`. `kind`: `place` | `term` | `person`; `status`:
 `confirmed` | `proposed` | `disputed` | `ambiguous`; `variants`: other German spellings separated by `;`;
 `district` tells apart places with the same name. The shipped `glossary/terms.csv` seeds the places and
 terms of the two sample spreads (`proposed` unless verified; **the terms are model proposals, not

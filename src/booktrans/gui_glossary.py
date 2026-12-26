@@ -17,8 +17,8 @@ import glossary_harvest as H
 import glossary_store as GS
 from gui_widgets import MUTED, STATUS_COLORS, reveal_in_file_manager
 
-COLS = ('de', 'pl', 'kind', 'status', 'district', 'variants', 'note', 'layer')
-WIDTHS = {'de': 170, 'pl': 170, 'kind': 60, 'status': 80, 'district': 110, 'variants': 120, 'note': 180, 'layer': 110}
+COLS = ('de', 'pl', 'kind', 'status', 'meaning', 'district', 'variants', 'note', 'layer')
+WIDTHS = {'de': 170, 'pl': 170, 'kind': 60, 'status': 80, 'meaning': 150, 'district': 110, 'variants': 120, 'note': 180, 'layer': 110}
 CCOLS = ('de', 'pl', 'kind', 'count', 'alternatives', 'units')
 CWIDTHS = {'de': 180, 'pl': 180, 'kind': 60, 'count': 50, 'alternatives': 200, 'units': 220}
 
@@ -32,7 +32,7 @@ class EntryDialog(tk.Toplevel):
         self.transient(master)
         self.on_ok = on_ok
         e = entry or {}
-        self.v = {k: tk.StringVar(value=e.get(k, '')) for k in ('de', 'pl', 'kind', 'status', 'district', 'variants', 'note', 'source')}
+        self.v = {k: tk.StringVar(value=e.get(k, '')) for k in ('de', 'pl', 'kind', 'status', 'district', 'variants', 'note', 'source', 'meaning')}
         self.v['kind'].set(e.get('kind') or 'term')
         self.v['status'].set(e.get('status') or 'confirmed')
         self.layer = tk.StringVar(value=layer)
@@ -42,6 +42,7 @@ class EntryDialog(tk.Toplevel):
                 ('Polish', ttk.Entry(f, textvariable=self.v['pl'], width=40)),
                 ('Kind', ttk.Combobox(f, textvariable=self.v['kind'], values=GS.KINDS, state='readonly', width=10)),
                 ('Status', ttk.Combobox(f, textvariable=self.v['status'], values=GS.STATUSES, state='readonly', width=12)),
+                ('Only when it means', ttk.Entry(f, textvariable=self.v['meaning'], width=40)),
                 ('District', ttk.Entry(f, textvariable=self.v['district'], width=40)),
                 ('Variants', ttk.Entry(f, textvariable=self.v['variants'], width=40)),
                 ('Note', ttk.Entry(f, textvariable=self.v['note'], width=40)),
@@ -52,7 +53,8 @@ class EntryDialog(tk.Toplevel):
             ttk.Label(f, text=label).grid(row=i, column=0, sticky='w', padx=(0, 8), pady=2)
             w.grid(row=i, column=1, sticky='we', pady=2)
         ttk.Label(f, text='Polish in the nominative.  Variants: other German spellings, separated by ";".  Only confirmed '
-                          'and proposed entries are given to the model.', foreground=MUTED, wraplength=380,
+                          'and proposed entries are given to the model.  Only when it means: for a German word that also means '
+                          'something else, say here which meaning this translation is for; blank = always use it.', foreground=MUTED, wraplength=380,
                   justify='left').grid(row=len(rows), column=0, columnspan=2, sticky='w', pady=(6, 0))
         self.err = ttk.Label(f, text='', foreground=STATUS_COLORS['fail'], wraplength=380, justify='left')
         self.err.grid(row=len(rows) + 1, column=0, columnspan=2, sticky='w')
@@ -136,7 +138,7 @@ class GlossaryWindow(tk.Toplevel):
         for i, r in enumerate(self.rows):
             if lay != 'all' and r['_layer'] != lay:
                 continue
-            if q and not any(q in str(r.get(k, '')).lower() for k in ('de', 'pl', 'variants', 'note', 'district')):
+            if q and not any(q in str(r.get(k, '')).lower() for k in ('de', 'pl', 'meaning', 'variants', 'note', 'district')):
                 continue
             where = r['_layer'] if r['_layer'] == 'project' else 'central: ' + r['_file'].rsplit('/', 1)[-1]
             self.tree.insert('', 'end', iid=str(i), values=[r.get(c, '') for c in COLS[:-1]] + [where],

@@ -12,7 +12,7 @@ For every unit with ``translation_status: translate``:
    ``proposed`` entries become a short list in the prompt,
 2. one request is sent: your base prompt (``prompts/translate_pl.txt``), the rules
    (``prompts/translate_rules_pl.txt``), the glossary list, the end of the preceding unit as context, the
-   kind of text (heading, caption ...) and the text,
+   kind of text (heading, caption ...) and the text; with Claude the texts of a page go together (``--per-request``),
 3. the answer is cleaned and checked (glossary terms present, length ratio, digits); on a failed check the
    request is repeated once or twice with a remark naming the problem,
 4. the result goes to ``translations.json`` (the format ``render.py`` reads, plus ``glossary`` and ``flags``
@@ -77,21 +77,65 @@ def last_sentence(text, limit=300):
     return s[-limit:]
 
 
+CONTEXT = 'For continuity, the preceding text of the book ended with this sentence (do not translate it):\n"%s"'
+
+
+def kind_hint(kind, upper):
+    return KIND_HINT.get(kind, 'a text') + (
+        '; it is set in capitals in the original: answer in normal upper/lower case' if upper else '')
+
+
 def build_prompt(base, rules, glossary_block, kind, upper, text, context=None, remark=None):
     parts = [base, rules]
     if glossary_block:
         parts.append(glossary_block)
-    hint = KIND_HINT.get(kind, 'a text')
-    if upper:
-        hint += '; it is set in capitals in the original: answer in normal upper/lower case'
-    parts.append('This text is %s.' % hint)
+    parts.append('This text is %s.' % kind_hint(kind, upper))
     if context:
-        parts.append('For continuity, the preceding text of the book ended with this sentence (do not translate it):\n'
-                     '"%s"' % context)
+        parts.append(CONTEXT % context)
     if remark:
         parts.append('IMPORTANT: ' + remark)
     parts.append('Text to translate:\n<<<\n%s\n>>>' % text)
     return '\n\n'.join(parts)
+
+
+def build_package(base, rules, items, done=()):
+    """One request for several texts of a page: ``items`` as ``plan`` makes them, ``done`` = ``[(German, Polish)]``, texts of
+    the page that are translated already and are shown only for their wording.  The answer: ``read_package``."""
+    parts = [base, rules]
+    hits = {}
+    for it in items:
+        for e, m in it['hits']:
+            hits.setdefault((e['de'], e['kind']), (e, m))
+    block = G.prompt_block(list(hits.values()))
+    if block:
+        parts.append(block)
+    if items[0]['ctx']:
+        parts.append(CONTEXT % items[0]['ctx'])
+    if done:
+        parts.append('These texts of the same page are translated already. Keep to their names and terms, and do not answer them:\n'
+                     + json.dumps([{'de': de, 'pl': pl} for de, pl in done], ensure_ascii=False, indent=0))
+    rows = [{'n': n, 'kind': kind_hint(it['role'], it['upper']), 'de': it['text']} for n, it in enumerate(items, 1)]
+    parts.append('Texts to translate: %d separate texts of one page of the book, as a JSON list in reading order; "kind" says what '
+                 'each one is. Use the others as context, but translate each one for itself: never move words from one text to '
+                 'another, never join or skip any, even when one breaks off or looks damaged.\n'
+                 'Here the answer is not one translation but a JSON list with exactly %d entries and nothing around it: '
+                 '[{"n": 1, "pl": "..."}, ...]. The rules above apply to every "pl".\n\n%s' % (
+                     len(rows), len(rows), json.dumps(rows, ensure_ascii=False, indent=0)))
+    return '\n\n'.join(parts)
+
+
+def read_package(answer, count):
+    """The ``count`` translations of a package in their order, or None when the answer is not exactly that list: with a text
+    left out or one too many nobody knows which of them were run together."""
+    a = re.sub(r'<think>.*?</think>', '', answer or '', flags=re.S)
+    try:
+        rows = json.loads(a[a.index('['):a.rindex(']') + 1])
+        got = {r['n']: r['pl'] for r in rows}
+    except (ValueError, KeyError, TypeError):
+        return None
+    if len(rows) != count or set(got) != set(range(1, count + 1)) or not all(isinstance(v, str) for v in got.values()):
+        return None
+    return [clean(got[n]) for n in range(1, count + 1)]
 
 
 def clean(answer):
@@ -540,6 +584,7 @@ def plan(doc, a, cache, matcher, base, rules):
         if k != '_meta' and isinstance(v, dict) and v.get('parts'):
             by_text.setdefault(v['parts']['text'], []).append(v['parts'])
     out, prev_by_role = [], {}
+    two_meanings = any(e.get('meaning') for e in matcher.entries)
     for uid, text, role, upper, status in collect(doc):
         if status != 'translate':
             continue
@@ -552,6 +597,9 @@ def plan(doc, a, cache, matcher, base, rules):
         block = G.prompt_block(hits)
         key = key_of(a.model, base, rules, block, role, upper, text, ctx)
         parts = key_parts(a.model, base, rules, block, role, upper, text, ctx)
+        if two_meanings and key not in cache:           # a word was given its meaning since: the finished text stays
+            before = key_of(a.model, base, rules, G.prompt_block(matcher.find(text, False), False), role, upper, text, ctx)
+            key = before if before in cache and not getattr(a, 'force', False) else key
         ready = not text.strip() or bool(key in cache and cache[key].get('pl', '').strip())       # an empty answer is never reused
         why = None
         if getattr(a, 'force', False) and text.strip():
@@ -562,6 +610,43 @@ def plan(doc, a, cache, matcher, base, rules):
                 else 'new text (empty cache)'
         out.append({'uid': uid, 'text': text, 'role': role, 'upper': upper, 'ctx': ctx, 'hits': hits, 'block': block, 'key': key,
                     'parts': parts, 'ready': ready, 'why': why})
+    return out
+
+
+PACKAGE_CHARS = 6000             # German characters in one request; a longer text goes alone
+
+
+def by_page(a):
+    """Whether a run sends the texts of a page together (``--per-request``).  Claude answers a numbered list reliably; a small
+    local model may not."""
+    how = getattr(a, 'per_request', None) or 'auto'
+    return how == 'page' or how == 'auto' and getattr(a, 'provider', 'openai') in ('claude-code', 'anthropic')
+
+
+def first_pages(doc):
+    """{unit id: index of the page it begins on}"""
+    out = {}
+    for n, p in enumerate(doc['pages']):
+        for b in p['blocks']:
+            if b.get('unit_id'):
+                out.setdefault(b['unit_id'], n)
+    return out
+
+
+def packages(items, page_of, limit=PACKAGE_CHARS):
+    """``items`` (in the order of the book) as lists of texts that go into one request: of one page, at most ``limit`` characters,
+    the same text only once (the run gives its answer to the others)."""
+    out, size, page, keys = [], 0, None, set()
+    for it in items:
+        if it['key'] in keys:
+            continue
+        keys.add(it['key'])
+        here = page_of.get(it['uid'])
+        if not out or here is None or here != page or size + len(it['text']) > limit:
+            out.append([])
+            size = 0
+        out[-1].append(it)
+        size, page = size + len(it['text']), here
     return out
 
 
@@ -696,12 +781,51 @@ def run(doc, a, call=None):
 
     prompts_txt = []
     t0 = time.time()
+    page_of = first_pages(doc)
+    limit = PACKAGE_CHARS if getattr(a, 'provider', 'openai') != 'anthropic' else min(PACKAGE_CHARS, a.max_tokens)     # about a token a character
+    group_of = {}
+    if by_page(a):
+        for g in packages([it for it in (todo if a.dry_run else send) if it['text'].strip()], page_of, limit):
+            for it in g:
+                group_of[it['uid']] = g
+    first = {}                                          # {unit id: its answer from a package, not checked yet}
+
+    def done_beside(group):
+        """The finished texts of the page of a package, the nearest first, as far as there is room."""
+        page, mine = page_of.get(group[0]['uid']), {it['uid'] for it in group}
+        at, near = {}, []
+        for n, (uid, text, role, upper, status) in enumerate(units):
+            at[uid] = n
+            e = result['units'].get(uid) or kept.get(uid) or {}
+            if page_of.get(uid, -1) == page and uid not in mine and e.get('source') == text and not e.get('old') and e.get('pl', '').strip():
+                near.append((uid, text, e['pl']))
+        near.sort(key=lambda x: min(abs(at[x[0]] - at[m]) for m in mine))
+        out, room = [], limit - sum(len(it['text']) for it in group)
+        for x in near:
+            room -= len(x[1])
+            if room < 0:
+                break
+            out.append(x)
+        return [(text, pl) for uid, text, pl in sorted(out, key=lambda x: at[x[0]])]
+
+    def ask(prompt, n, uid):
+        try:
+            return call(prompt)
+        except UsageLimit as e:
+            save()
+            raise SystemExit('usage limit reached at %s (%d of %d units done this run): %s\n'
+                             'Everything translated so far is cached; run the same command again when the limit resets.'
+                             % (uid, n - 1, len(todo), e))
+        except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError) as e:
+            raise SystemExit('request to %s failed: %s' % (a.endpoint, e))
+
     if not a.dry_run:                                   # everything that is ready first: a run stopped later has it all
         for it in todo:
             if it['ready']:
                 entry = new_entry(it) if it['text'].strip() else {'source': '', 'pl': '', 'glossary': [], 'flags': []}
                 if it['text'].strip():
-                    entry['pl'] = cache[it['key']]['pl']; entry['flags'] += cache[it['key']].get('flags', [])
+                    entry['pl'] = cache[it['key']]['pl']
+                    entry['flags'] += problems(it['text'], entry['pl'], it['hits'])[0]          # by the checks of today
                 result['units'][it['uid']] = entry
         save()
     for n, it in enumerate(todo, 1):
@@ -710,13 +834,18 @@ def run(doc, a, call=None):
         if not text.strip():                            # emptied by a human (joined into another unit): nothing to translate
             log.info('translate', '[%d/%d] %s empty (joined into another unit by a human): skipped' % (n, len(todo), uid))
             continue
+        if a.dry_run and len(group_of.get(uid, ())) > 1:
+            g = group_of[uid]
+            if g[0]['uid'] == uid:
+                prompts_txt.append('===== %s =====\n%s\n' % (' '.join(x['uid'] for x in g), build_package(base, rules, g)))
+            continue
         if a.dry_run:
             prompts_txt.append('===== %s (%s) =====\n%s\n' % (uid, role, build_prompt(base, rules, block, role, upper, text, ctx)))
             continue
-        again = not it['ready'] and it['why'] != '--force' and cache.get(key, {}).get('pl', '').strip()
+        again = uid not in first and not it['ready'] and it['why'] != '--force' and cache.get(key, {}).get('pl', '').strip()
         if again:                                       # the same text stood earlier in this run
             result['units'][uid] = dict(new_entry(it), pl=cache[key]['pl'])
-            result['units'][uid]['flags'] += cache[key].get('flags', [])
+            result['units'][uid]['flags'] += problems(text, cache[key]['pl'], hits)[0]
             save()
         if it['ready'] or again:
             log.info('translate', '[%d/%d] %s cached' % (n, len(todo), uid))
@@ -724,19 +853,30 @@ def run(doc, a, call=None):
             entry = new_entry(it)
             remark, flags, why = None, [], it['why']
             misses[why] = misses.get(why, 0) + 1
-            log.info('translate', '[%d/%d] %s %s: sending %d chars%s (not cached: %s; waiting for the model ...)' % (
-                n, len(todo), uid, role, len(text), ', cached answer ignored (--force)' if key in cache and getattr(a, 'force', False) else '',
-                why))
+            group = group_of.pop(uid, None)
+            beside = done_beside(group) if group else []
+            if group and (len(group) > 1 or beside):    # the first text of a package: all of them go now
+                log.info('translate', '[%d/%d] %s: sending %d texts of a page together, %d chars%s (waiting for the model ...)' % (
+                    n, len(todo), uid, len(group), sum(len(x['text']) for x in group),
+                    ', with %d finished ones for context' % len(beside) if beside else ''))
+                got = read_package(ask(build_package(base, rules, group, beside), n, uid), len(group))
+                if got is None:
+                    log.info('translate', '  the answer is not a list of %d translations: these texts are sent one by one' % len(group))
+                for x, pl in zip(group, got or ()):
+                    first[x['uid']] = pl
+                    flags, bad = problems(x['text'], pl, x['hits'])
+                    if not bad:                         # kept at once: a stop while another text is asked again loses nothing
+                        cache[x['key']] = {'pl': pl, 'flags': flags, 'parts': x['parts']}
+                if got:
+                    write_whole(cache_path, json.dumps(cache, ensure_ascii=False, indent=1))
+                for x in group:
+                    group_of.pop(x['uid'], None)
+            if uid not in first:
+                log.info('translate', '[%d/%d] %s %s: sending %d chars%s (not cached: %s; waiting for the model ...)' % (
+                    n, len(todo), uid, role, len(text), ', cached answer ignored (--force)' if key in cache and getattr(a, 'force', False) else '',
+                    why))
             for attempt in range(a.retries + 1):
-                try:
-                    answer = clean(call(build_prompt(base, rules, block, role, upper, text, ctx, remark)))
-                except UsageLimit as e:
-                    save()
-                    raise SystemExit('usage limit reached at %s (%d of %d units done this run): %s\n'
-                                     'Everything translated so far is cached; run the same command again when the limit resets.'
-                                     % (uid, n - 1, len(todo), e))
-                except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError) as e:
-                    raise SystemExit('request to %s failed: %s' % (a.endpoint, e))
+                answer = first.pop(uid) if uid in first else clean(ask(build_prompt(base, rules, block, role, upper, text, ctx, remark), n, uid))
                 flags, remark = problems(text, answer, hits)
                 entry['pl'] = answer
                 if not remark:
@@ -759,7 +899,7 @@ def run(doc, a, call=None):
         chars_in = sum(len(x) for x in prompts_txt); chars_src = sum(len(it['text']) for it in todo)
         log.info('translate', 'rough estimate for a real run (about 3.5 characters per token; Polish output about as long as the German): '
                               '%d input tokens, %d output tokens, %d requests (without retries or cache hits)' % (
-                                  chars_in / 3.5, chars_src * 0.96 / 3.0, len(todo)))
+                                  chars_in / 3.5, chars_src * 0.96 / 3.0, len(prompts_txt)))
     else:
         if misses:
             log.info('translate', 'translated anew (not in the cache): ' + '; '.join(
@@ -836,6 +976,9 @@ def parser():
     ap.add_argument('--max-tokens', type=int, default=4096)
     ap.add_argument('--timeout', type=float, default=600, help='seconds per request')
     ap.add_argument('--retries', type=int, default=2, help='extra attempts when a check fails (default 2)')
+    ap.add_argument('--per-request', choices=['auto', 'page', 'text'], default='auto',
+                    help='page: the texts of a page in one request, answered as a numbered list; text: one request for each text; '
+                         'auto (default): page with Claude (claude-code, anthropic), text with a local model')
     ap.add_argument('--only', nargs='*', help='translate only these unit ids (the other units of an existing output are kept)')
     ap.add_argument('--force', action='store_true',
                     help='ignore cached answers: send the selected units (--only / --pages; else the whole book) to the model again; '

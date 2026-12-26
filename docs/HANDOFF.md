@@ -206,7 +206,7 @@ Full detail: `PIPELINE.md`, `RENDERING.md`, `DATA_MODEL.md`.
 ## 7. Translation
 
 `translate.py` reads the units of the book (from `document.corrected.json` when it exists), looks each up in
-the glossary, sends one request per unit (the prompt in `prompts/translate_pl.txt` plus rules, glossary list,
+the glossary, sends one request per page (Claude, since 0.113) or per unit (a local model; the prompt in `prompts/translate_pl.txt` plus rules, glossary list,
 kind of text and the preceding paragraph as context) to the chosen engine (`--provider claude-code`, `openai`
 for LM Studio, or `anthropic`), checks and retries, caches every answer, and writes the translations JSON that
 `render.py` consumes (`TRANSLATION.md`). A repeated run only sends units whose prompt changed; `--pages` /
@@ -228,7 +228,7 @@ model, a Polish spell-check (hunspell) to flag non-words, the model-comparison m
 
 The owner decided to set the local models aside for a while: what runs on his machines is too weak for a
 quality translation. `translate.py --provider claude-code` runs the Claude Code CLI (`~/.local/bin/claude` on the
-Mac, logged in with his Claude subscription; no API key) headless, one call per unit, with the same prompt,
+Mac, logged in with his Claude subscription; no API key) headless, one call per unit (per page since 0.113), with the same prompt,
 glossary, checks, retries and cache as before. A usage limit stops the run cleanly; re-running continues from the
 cache. Details, flags and why not `--bare`: `TRANSLATION.md`, section "Claude Code as the translation engine".
 **Not yet run with a real login.** Next: translate the two sample spreads (one page first: `--pages 1`, or the GUI's
