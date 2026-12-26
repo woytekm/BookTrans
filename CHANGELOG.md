@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.107 — Paragraphs move one by one
+
+- *Move* tab: every paragraph and heading of running text can be selected and moved by itself, like any other block; until now the running text of a page was one piece. *Whole page*, *All above* / *All below* or a frame take several together. When the book is laid out again and lines of a paragraph land on the next page, only those on its own page are moved.
+- The end of a paragraph that began on the page before has no block on this page; it is selected as *text from the page before*.
+- The checks report a paragraph that was moved over its neighbour.
+
 ## 0.106 — A click selects the text you see
 
 - *Block* tab: a click on the rebuilt page selects the block whose translation is drawn there. Until now it went by the place of the blocks in the original, so where running text had shifted a click selected the neighbour, or nothing (*Strona* and the heading below it on the Winterführer's page V). Beside the text, and on the original, the place in the original still counts.

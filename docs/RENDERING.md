@@ -205,13 +205,14 @@ layout gets wrong:
 | any text block | `keep_original`: keep the scan's pixels (the whole unit, also on other pages) |
 | a page (body text) | `size_factor`, `track_delta_em`: replace the automatic per-page fit |
 | any block, also illustrations and printed marks | `dx`, `dy`: moved by hand, working px |
-| a page (running text as one piece) | `body_dx`, `body_dy`: moved by hand |
+| a page (its running text without a block there: the end of a paragraph from the page before) | `body_dx`, `body_dy`: moved by hand |
 
 **Moves** (0.104, `moves.py`): `moves.place` shifts the lines, dots, pictures and kept pixels of the finished plan; nothing else gives way. It can
 be called again with other moves for the same plan, so the window needs no new layout. `plan['pages'][i]['moved']` = `{block or 'body': [dx, dy]}`; a
 page number follows its contents entry (`number_owners`; `refs`: numbers of entries with more lines than printed). On a `scan`
 background the old place of a picture is wiped. A picture has no text for `base`, so its entry keeps its place in the original (`at`): found more than `MOVED_FAR` px
-away, it is another picture and the entry is stale.
+away, it is another picture and the entry is stale. Of running text the lines on the block's own page move (`flow_owners`, 0.107; until then a page's
+running text was one piece, and `body_dx`/`body_dy` moved all of it).
 
 Each entry carries `base`, a hash of the OCR text it was made for (block: its line texts; page: its text blocks). Pages are keyed by
 `source_tiff#page_in_spread` (or `page N`). An entry whose block or page is gone or whose text changed is *stale*: not applied and named
