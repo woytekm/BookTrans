@@ -8,9 +8,9 @@ page redrawn.  *Render book…* runs ``render.py`` as a subprocess for the full-
 (``project.render_command``) -> ``<project>/render/``.
 
 Layout of the window: the page list (with the check counts of every page) on the left; the page in the middle
-(rebuilt, original, or both side by side; click a text block to select it); on the right three tabs: *Book*
-(fonts, letter-spacing, size, word space, indent, page fit, background, ink), *Page* (the page's fit, its checks)
-and *Block* (the selected block: how it is set, its adjustments; its Polish text opens in a window, ``gui_textblock.py``).
+(rebuilt, original, or both side by side; click a text block to select it); on the right four tabs: *Book*
+(fonts, letter-spacing, size, word space, indent, page fit, background, ink), *Page* (the page's fit, its checks),
+*Move* (blocks given another place, ``gui_move.py``) and *Block* (the selected block: how it is set, its adjustments; its Polish text opens in a window, ``gui_textblock.py``).
 """
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -23,6 +23,7 @@ from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHE
 from project import BACKGROUNDS, FONT_KEYS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
+from gui_move import MoveTab
 from gui_textblock import TextBlockWindow
 from typeset import DEFAULT_EXTRA, EXTRA_FONTS, LIBRARY, default_fonts, default_fonts_file, font_spec
 
@@ -170,8 +171,8 @@ class RenderWindow(tk.Toplevel):
         self.zoom_lbl.pack(side='left', padx=6)
         ttk.Checkbutton(bar, text='blocks', variable=self.show_blocks, command=self._overlay).pack(side='left', padx=(8, 0))
         ttk.Checkbutton(bar, text='checks', variable=self.show_checks, command=self._overlay).pack(side='left', padx=(8, 0))
-        ttk.Label(bar, text='click: select a block   drag: move   %s + wheel: zoom   PageUp/Down: pages' % MOD_LABEL,
-                  foreground=MUTED).pack(side='right')
+        self.hint_lbl = ttk.Label(bar, text='', foreground=MUTED)
+        self.hint_lbl.pack(side='right')
 
         pan = ttk.PanedWindow(self, orient='horizontal')
         pan.pack(fill='both', expand=True, padx=10, pady=(0, 4))
@@ -206,7 +207,7 @@ class RenderWindow(tk.Toplevel):
         c = self.canvas
         c.bind('<Configure>', lambda _e: self._schedule_redraw() if self.zoom is None else self._place())
         c.bind('<ButtonPress-1>', self._press_event)
-        c.bind('<B1-Motion>', lambda e: c.scan_dragto(e.x, e.y, gain=1))
+        c.bind('<B1-Motion>', self._motion_event)
         c.bind('<ButtonRelease-1>', self._release_event)
         bind_wheel(c, self._wheel)
         debug_events(c, 'render canvas')
@@ -223,11 +224,21 @@ class RenderWindow(tk.Toplevel):
         self._build_book_tab()
         self._build_page_tab()
         self._build_block_tab()
+        self.move_tab = MoveTab(self)
+        self.nb.add(self.move_tab, text='Move')
+        self.nb.bind('<<NotebookTabChanged>>', lambda _e: self._tab_changed())
+        self._tab_changed()
 
         sb = ttk.Frame(self, padding=(10, 2, 10, 6))
         sb.pack(fill='x')
         self.status_lbl = ttk.Label(sb, text='', foreground=MUTED)
         self.status_lbl.pack(side='left')
+
+    def _tab_changed(self):
+        self.move_tab.shown()
+        self.hint_lbl.configure(text=self.move_tab.HINT if self.move_tab.active() else
+                                'click: select a block   drag: scroll   %s + wheel: zoom   PageUp/Down: pages' % MOD_LABEL)
+        self._overlay()
 
     def _initial_sashes(self):
         """The page list and the tabs at their initial widths; the page gets the rest."""
@@ -403,6 +414,7 @@ class RenderWindow(tk.Toplevel):
         """Read the document, translation and adjustments again and lay out the book."""
         if not self._leave_text():
             return
+        self.move_tab.reset()
         self._gen += 1
         gen = self._gen
         self.status('Loading and laying out the book…')
@@ -451,6 +463,7 @@ class RenderWindow(tk.Toplevel):
 
     def _after_layout(self):
         s = self.session
+        s.place()                                    # moved while the book was being laid out
         rep = s.plan['report']
         n = len(rep.get('checks', []))
         t = s.timings
@@ -462,6 +475,16 @@ class RenderWindow(tk.Toplevel):
         self._fill_book()
         self._fill_edits_row()
         self.show_page(self.pi)
+
+    def moved(self):
+        """Blocks of the page have another place (Move tab): its checks and its picture, without a new layout."""
+        self._fill_tree()
+        if self.tree.exists(str(self.pi)):
+            self.tree.selection_set(str(self.pi))
+            self.tree.see(str(self.pi))
+        self._fill_page_tab()
+        self._fill_block_tab()
+        self._schedule_redraw(10)
 
     def _fill_tree(self):
         rows = self.session.page_rows()
@@ -530,6 +553,7 @@ class RenderWindow(tk.Toplevel):
                 if self.tree.exists(str(self.pi)):
                     self.tree.selection_set(str(self.pi))
                 return
+            self.move_tab.page_left()
             self.sel = None
             self.pi = pi
         if not from_tree and self.tree.exists(str(pi)):
@@ -544,6 +568,7 @@ class RenderWindow(tk.Toplevel):
                                                           '   source %s' % page['source_tiff'] if page.get('source_tiff') else ''))
         self._fill_page_tab()
         self._fill_block_tab()
+        self.move_tab.refresh()
         self.redraw()
 
     def _fill_page_tab(self):
@@ -671,25 +696,27 @@ class RenderWindow(tk.Toplevel):
                 if ch_sel.get('block'):
                     bad[ch_sel['block']] = ch_sel['kind']
         adjusted = {b for b in boxes if s.block_adjustment(b)}
-        landed = s.landed_boxes(self.pi, self.sel) if self.sel in boxes else []
+        moving = self.move_tab.active()
+        sel = None if moving else self.sel
+        landed = s.landed_boxes(self.pi, sel) if sel in boxes else []
         for kind, off, (sx, sy) in self._panels:
             ox, oy = self._origin[0] + off, self._origin[1]
-            if kind == 'rebuilt' and self.sel in boxes:
+            if kind == 'rebuilt' and sel in boxes:
                 # the selection on the rebuilt page: where its translation is drawn (solid), its place in the
                 # original only as a faint dashed frame - body text flows, it can land lines away
                 for box in landed:
                     x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(box, (sx, sy, sx, sy))]
                     c.create_rectangle(ox + x1 - 3, oy + y1 - 2, ox + x2 + 3, oy + y2 + 2, outline=SELECT_OUTLINE,
                                        width=2, tags=('overlay',))
-                x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(boxes[self.sel], (sx, sy, sx, sy))]
+                x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(boxes[sel], (sx, sy, sx, sy))]
                 c.create_rectangle(ox + x1 - 2, oy + y1 - 2, ox + x2 + 2, oy + y2 + 2, outline=SELECT_OUTLINE,
                                    width=1, dash=(3, 4), tags=('overlay',))
             for bid, box in boxes.items():
                 blk = s.block(self.pi, bid)
                 col, width = None, 1
-                if bid == self.sel and kind == 'rebuilt':
+                if bid == sel and kind == 'rebuilt':
                     continue                          # drawn above
-                if bid == self.sel:
+                if bid == sel:
                     col, width = SELECT_OUTLINE, 2
                 elif bid in bad:
                     col, width = CHECK_COLORS[bad[bid]], 2
@@ -699,9 +726,12 @@ class RenderWindow(tk.Toplevel):
                     col = BLOCK_OUTLINE
                 if col is None:
                     continue
-                x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(box, (sx, sy, sx, sy))]
+                mx, my = s.moved(self.pi, bid) if kind == 'rebuilt' else (0, 0)
+                x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(box, (sx + mx, sy + my, sx + mx, sy + my))]
                 c.create_rectangle(ox + x1 - 2, oy + y1 - 2, ox + x2 + 2, oy + y2 + 2, outline=col, width=width,
                                    tags=('overlay',))
+        if moving:
+            self.move_tab.overlay()
 
     # ------------------------------------------------------------------ zoom and mouse
     def set_zoom(self, value):
@@ -720,11 +750,23 @@ class RenderWindow(tk.Toplevel):
             self.canvas.yview_scroll(-direction * 3, 'units')
 
     def _press_event(self, e):
-        self._press = (e.x, e.y)
         self.canvas.focus_set()
+        if self.move_tab.active():
+            self.move_tab.press(e)
+            return
+        self._press = (e.x, e.y)
         self.canvas.scan_mark(e.x, e.y)
 
+    def _motion_event(self, e):
+        if self.move_tab.active():
+            self.move_tab.motion(e)
+        elif self._press is not None:
+            self.canvas.scan_dragto(e.x, e.y, gain=1)
+
     def _release_event(self, e):
+        if self.move_tab.active():
+            self.move_tab.release(e)
+            return
         if self._press is None:
             return
         moved = max(abs(e.x - self._press[0]), abs(e.y - self._press[1]))
@@ -736,13 +778,17 @@ class RenderWindow(tk.Toplevel):
             if pt is None:
                 self.status('Click on the page image to select a block.')
                 return
-            bid = self.session.block_at(self.pi, *pt)
+            bid = self.session.block_at(self.pi, *pt, rebuilt=self.panel_at(self.canvas.canvasx(e.x)) == 'rebuilt')
             if bid is None:
                 self.status('No block at %d, %d (page pixels).' % pt)
             self.select_block(bid)
         except Exception as err:                        # shown, not only printed to the terminal
             self.status('Selecting the block failed: %s: %s' % (type(err).__name__, err), 'fail')
             raise
+
+    def panel_at(self, x):
+        """'original' or 'rebuilt': the page image at the canvas x."""
+        return next((kind for kind, off, _ in reversed(self._panels) if x - self._origin[0] >= off), 'original')
 
     def to_work(self, x, y):
         """Canvas point -> working-pixel point of the page (None outside the page images)."""
@@ -775,7 +821,7 @@ class RenderWindow(tk.Toplevel):
         ok = info is not None and bool(info['unit'])
         self.keep_btn.configure(state='normal' if ok else 'disabled')
         self.block_apply.configure(state='normal' if ok else 'disabled')
-        self.block_clear.configure(state='normal' if ok and info['adjustment'] else 'disabled')
+        self.block_clear.configure(state='normal' if ok and set(info['adjustment']) - {'dx', 'dy'} else 'disabled')
         self.text_btn.configure(state='normal' if ok else 'disabled')
         fig = info.get('figure') if info else None
         self.fig_remove.configure(state='normal' if fig else 'disabled',
@@ -1087,6 +1133,7 @@ class RenderWindow(tk.Toplevel):
     def close(self):
         if not self._leave_text():
             return False
+        self.move_tab.flush()
         self._gen += 1
         if getattr(self.app, 'render_window', None) is self:
             self.app.render_window = None

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.104 — Moving blocks
+
+- The render window has a *Move* tab: blocks and illustrations of a page can be given another place, one or several together. Click or draw a frame to select (Shift adds), *All above* / *All below* extend the selection, then drag, use the arrow keys (1 px, with Shift 10) or type the pixels. *Undo* takes moves back, *Back to original place* resets them. Moves are saved with the other adjustments, count for the collision checks and for the final render and the PDF, and show at once: the book is not laid out again.
+- The dots and the page number of a contents entry go with it. The running text of a page moves as one piece.
+- A contents entry that needs a second line has it one row below the first; it stood almost two rows below, on another entry. Its page number stands beside the last line. Such an entry no longer counts as an overflow, only as a collision when it runs into another one.
+- *Clear* in the *Block* tab leaves the place of the block alone.
+
 ## 0.103 — Marked entries at the edge of a contents page
 
 - A table of contents: a line marked by hand is read whole also where it reaches into the edge of the page that is otherwise ignored (the last line of the Winterführer's page IV lost its lower half and came out as a scrap), and so are its dots and its page number beside the marking.

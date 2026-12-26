@@ -29,6 +29,7 @@ import re
 import numpy as np
 
 import areas
+import moves
 from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags, heading_level, keep_spaces, \
     keep_blank_lines, drop_end_blanks, is_blank
 
@@ -768,10 +769,10 @@ def _plan_line(line, unit, block, role, style, size, track, x, baseline, upper=F
     return d
 
 
-def _leader(page, block, page_plan, uid, size):
+def _leader(page, block, page_plan, uid, size, lower=0.0):
     """The row of dots from the end of a contents entry to its page number.  The dots stand on a grid shared by the page
     (one below the other, as printers set them) and run from the text's baseline to the number's.  An entry whose
-    original line left no room for dots gets them when the translation does and the page's other entries have them."""
+    original line left no room for dots gets them when the translation does and the page's other entries have them.  ``lower``: how far the number is set lower than printed."""
     leader = block.get('leader') or (block['role'] == 'contents_entry' and next(
         (b['leader'] for b in page['blocks'] if b.get('leader') and b['role'] == 'contents_entry'), None))
     if not leader:
@@ -782,7 +783,7 @@ def _leader(page, block, page_plan, uid, size):
     last = max(mine, key=lambda ln: ln['baseline'])
     num, pitch = block['page_ref']['bbox'], leader.get('pitch') or 0.6 * size
     a, b = last['x'] + last['width'] + 0.35 * size, num[0] - 0.35 * size
-    foot = float(np.clip(num[3], last['baseline'] - 0.6 * size, last['baseline'] + 0.6 * size))
+    foot = float(np.clip(num[3] + lower, last['baseline'] - 0.6 * size, last['baseline'] + 0.6 * size))
     xs = [k * pitch for k in range(int(np.ceil(a / pitch)), int(b // pitch) + 1)]
     if len(xs) >= (2 if block.get('leader') else 4):
         page_plan.setdefault('dots', []).append({
@@ -1168,6 +1169,16 @@ def split_rows(page, units):
     return out
 
 
+def _row_step(page):
+    """The usual distance of two printed rows of a table of contents, or None."""
+    tops = sorted(float(ln['bbox'][1]) for b in page['blocks'] if b['kind'] == 'text' and b['role'] == 'contents_entry'
+                  for ln in b.get('lines') or [])
+    tall = [ln['bbox'][3] - ln['bbox'][1] for b in page['blocks'] if b['kind'] == 'text' and b['role'] == 'contents_entry'
+            for ln in b.get('lines') or []]
+    steps = [b - a for a, b in zip(tops, tops[1:]) if b - a >= 0.6 * float(np.median(tall))]
+    return float(np.median(steps)) if len(steps) >= 3 else None
+
+
 ENTRY_LEADING = 1.25             # the closest lines of a contents entry that needs more of them, × the size
 
 
@@ -1214,6 +1225,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
     if size_cap:
         size0 = min(size0, size_cap)
     pitch = t0.get('line_pitch_px') or size0 * 1.5
+    if in_contents and first['role'] == 'contents_entry' and not t0.get('line_pitch_px'):
+        pitch = _row_step(page) or pitch              # a second line stands a row below the first
     col = page['layout']['columns']
     col = col[0] if col else None
     capacity = sum(b['line_count'] for _, b in frames)
@@ -1425,10 +1438,20 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                                                             else tops[0] + kk * pitch)
                 plan_pages[pi]['lines'].append(_plan_line(line, uid, b['block_id'], first['role'], style, size, track, x,
                                                           top + asc, upper=upper,
-                                                          overflow=len(lines) > room and k >= room))
+                                                          # (an entry of a table of contents may run on: only a collision counts)
+                                                          overflow=len(lines) > room and k >= room and first['role'] != 'contents_entry'))
                 li += 1
         if first.get('page_ref'):
-            _leader(page, first, plan_pages[frames[0][0]], uid, size)
+            pp = plan_pages[frames[0][0]]
+            mine = [ln['baseline'] for ln in pp['lines'] if ln['unit'] == uid]
+            lower = round(max(mine) - (line_tops(first)[-1] + asc), 1) if mine else 0.0
+            if lower > 0.5 * size and len(lines) > capacity:      # more lines than printed: the number goes with the last
+                number = next((n for n, b in moves.number_owners(page).items() if b == first['block_id']), None)
+                if number:
+                    pp.setdefault('refs', {})[number] = lower
+            else:
+                lower = 0.0
+            _leader(page, first, pp, uid, size, lower)
         if grows and floors is not None and len(lines) + ex > len(tops):
             mine = [ln for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid]
             foot = tops[-1] + (len(lines) + ex - len(tops)) * pitch + asc + r['desc'] * size
@@ -1485,6 +1508,12 @@ def check_plan(doc, plan):
         H = page.get('height') or 1e9
         obstacles = [(b['block_id'], b['bbox']) for b in solid_blocks(page) if b['kind'] in ('figure', 'graphic')]
         obstacles += [(bid, blocks[bid]['bbox']) for bid in pp.get('keep', []) if bid in blocks]
+        if pp.get('moved'):
+            obstacles = [(bid, moves.shifted(box, moves.offset(pp, bid))) for bid, box in obstacles]
+            for bid, box in obstacles:
+                if bid in pp['moved'] and (box[0] < -1 or box[1] < -1 or box[2] > W + 1 or box[3] > H + 1):
+                    out.append({'page': no, 'kind': 'collision', 'unit': None, 'block': bid, 'with': 'page',
+                                'detail': '%s moved outside the page' % bid})
         lines = pp['lines']
         boxes = [line_box(l, ratios) for l in lines]
         cores = [line_box(l, ratios, core=True) for l in lines]
@@ -1687,6 +1716,8 @@ def make_plan(doc, trans, fonts, settings=None):
         flow = _Flow(doc, tr, fonts, st, chains, body_units, ratios, report, floors)
         flow.run(plan['pages'], unit_info)
         report['units'].extend(unit_info[u] for u in flow.units if u in unit_info)
+    plan['flow_units'] = list(body_units)
+    moves.place(doc, plan, st['blocks'], {int(k): v for k, v in st['pages'].items()})     # blocks moved by hand
     checks, summary = check_plan(doc, plan)
     report['checks'], report['check_summary'] = checks, summary
     for c in checks:

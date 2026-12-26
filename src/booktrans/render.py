@@ -28,6 +28,7 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import log  # noqa: E402
+from moves import offset, shifted  # noqa: E402
 from typeset import (FONT_SETS, HEADING_RANGE, HEADING_SCALE, HTAGS, all_heading_sizes,  # noqa: E402,F401
                      Fonts, font_set, SUP_RAISE, typeset, pieces_of, break_lines, line_words, text_of,  # noqa: E402,F401
                      SINGLE_LETTER, RMIN, RMAX, _HYPH)
@@ -85,6 +86,20 @@ def wipe(arr, box, S):
     return Image.fromarray(np.clip(bg[inner], 0, 255).astype(np.uint8))
 
 
+
+
+def fill_with_paper(arr, box, S):
+    """Image of ``box`` as plain paper, for a picture that is gone from it: the tones beside its four sides run into each
+    other.  (``wipe`` takes the paper from inside the box, where a picture has none.)"""
+    h, w = arr.shape[:2]
+    x1, y1, x2, y2 = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])
+    m = max(3, int(round(8 * S)))
+    sides = [arr[y1:y2, max(0, x1 - m):x1], arr[y1:y2, x2:x2 + m], arr[max(0, y1 - m):y1, x1:x2], arr[y2:y2 + m, x1:x2]]
+    tones = [np.percentile(s.reshape(-1, 3), 70, axis=0) if s.size else None for s in sides]     # paper, not the print on it
+    some = [t for t in tones if t is not None] or [np.percentile(arr.reshape(-1, 3), 80, axis=0)]
+    left, right, top, bottom = [np.mean(some, axis=0) if t is None else t for t in tones]
+    u, v = np.linspace(0, 1, max(1, x2 - x1))[None, :, None], np.linspace(0, 1, max(1, y2 - y1))[:, None, None]
+    return Image.fromarray(np.clip((left * (1 - u) + right * u + top * (1 - v) + bottom * v) / 2, 0, 255).astype(np.uint8))
 
 
 DEFAULT_OUTPUT_DPI = 300.0       # final pages: sharp text at print resolution even from the working images
@@ -225,8 +240,18 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
         return orig.copy(), orig
     blocks = {b['block_id']: b for b in page['blocks']}
     wipe_ids = set(pp.get('wipe', []))
-    for b in page['blocks']:
-        if background == 'scan' and b['block_id'] in wipe_ids:
+    moved = pp.get('moved', {})
+    if background == 'scan':                         # what a human moved leaves its printed place
+        for bid in moved:
+            b = blocks.get(bid)
+            if b and (b['kind'] in ('figure', 'graphic') or bid in pp.get('keep', [])):
+                box = b.get('crop_bbox') or b['bbox']
+                x1, y1, x2, y2 = [int(round(v * S)) for v in (box[0] - 3, box[1] - 3, box[2] + 3, box[3] + 3)]
+                clean = fill_with_paper if b['kind'] == 'figure' else wipe
+                canvas.paste(clean(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
+    # with something moved, the pictures come after everything that is wiped: one can stand where a text was
+    for b, wiping, placing in [(b, True, not moved) for b in page['blocks']] + ([(b, False, True) for b in page['blocks']] if moved else []):
+        if wiping and background == 'scan' and b['block_id'] in wipe_ids:
             # widely set entries of a table of contents: line by line, the paper between them stays
             for box in ([ln['bbox'] for ln in b['lines']] if b['role'] == 'contents_entry' else [b['bbox']]):
                 x1, y1, x2, y2 = [int(round(v * S)) for v in (box[0] - 3, box[1] - 3, box[2] + 3, box[3] + 3)]
@@ -234,12 +259,12 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
             if b.get('leader'):                                # the old row of dots; a new one is drawn
                 x1, y1, x2, y2 = [int(round(v * S)) for v in b['leader']['bbox']]
                 canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
-        if b['kind'] == 'removed' and background == 'scan':    # an illustration removed by hand: wiped from the scan
+        if wiping and b['kind'] == 'removed' and background == 'scan':    # an illustration removed by hand: wiped from the scan
             x1, y1, x2, y2 = [int(round(v * S)) for v in (b['bbox'][0] - 3, b['bbox'][1] - 3, b['bbox'][2] + 3, b['bbox'][3] + 3)]
             canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
-        if b['kind'] in ('figure', 'graphic'):
+        if placing and b['kind'] in ('figure', 'graphic'):
             img = Image.open(base / b['file']).convert('RGB')
-            x1, y1, x2, y2 = b['crop_bbox']
+            x1, y1, x2, y2 = shifted(b['crop_bbox'], offset(pp, b['block_id']))
             size = (int(round((x2 - x1) * S)), int(round((y2 - y1) * S)))
             if img.size != size:
                 img = img.resize(size, Image.LANCZOS)
@@ -253,7 +278,8 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
         x1, y1, x2, y2 = [int(round(v * S)) for v in blocks[bid]['bbox']]
         pad = int(round(2 * S))
         box = (max(0, x1 - pad), max(0, y1 - pad), x2 + pad, y2 + pad)
-        canvas.paste(orig.crop(box), box[:2])
+        dx, dy = (int(round(v * S)) for v in offset(pp, bid))
+        canvas.paste(orig.crop(box), (box[0] + dx, box[1] + dy))
     draw = ImageDraw.Draw(canvas)
     for row in pp.get('dots', []):                  # leaders of a table of contents
         r = max(0.6, row['r'] * S)
