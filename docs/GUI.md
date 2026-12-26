@@ -355,9 +355,9 @@ paragraph indent, page fit, background, ink auto/R,G,B, final resolution; Apply 
 in use, the ink match and the base size); *Page* (the page's body fit: lines, empty lines, pushed paragraphs, size and letter-spacing;
 size factor and letter-spacing change to fix the fit by hand, *Automatic* to clear; *Text ends on this page* (the next text page
 starts a new chapter: nothing runs on, what does not fit is drawn below the text); the page's checks, selecting one outlines its
-block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; for body text *First line* indent / flush, blank = as printed (0.109); for fixed frames size, letter-spacing,
-word space, max width, alignment; for any translated block *keep the original*; body blocks only the latter, the note says to adjust the
-page; *Format text block…* for the Polish text; for a selected illustration *Remove* (*Restore*) and *Turn into text…*, see below). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
+block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; size, letter-spacing, word space, width, height and alignment
+of any translated block (0.110; a paragraph of body text with one of them gets a frame of its own, the note says so and *Clear* puts it back into the flow); for body text *First line* indent / flush,
+blank = as printed (0.109); for any translated block *keep the original*; *Format text block…* for the Polish text; for a selected illustration *Remove* (*Restore*) and *Turn into text…*, see below). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
 applied and the status line names them.
 
 **Move** (the fourth tab, since 0.104; `gui_move.py`, `moves.py`): blocks, illustrations and printed marks of the page given another place, for a

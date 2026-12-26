@@ -106,10 +106,21 @@ def test_click_selects_a_block_and_adjustments_apply(win, monkeypatch):
     w.clear_block()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert s.block_adjustment(cap['block_id']) == {}
-    # a body block: only "keep the original" applies
+    # a paragraph of running text takes them too (0.110)
     body = next(b for b in s.doc['pages'][0]['blocks'] if b.get('role') == 'paragraph' and b.get('unit_id'))
     w.select_block(body['block_id'])
-    assert str(w.block_entries[0].cget('state')) == 'disabled' and 'Page tab' in w.block_note.cget('text')
+    assert all(str(e.cget('state')) != 'disabled' for e in w.block_entries) and 'frame of its own' in w.block_note.cget('text')
+    w.kv['max_width'].set('0.7')
+    w.kv['max_height'].set('1.3')
+    w.apply_block()
+    pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
+    info = s.block_info(0, body['block_id'])
+    assert info['framed'] and info['report']['adjusted'] == ['max_height', 'max_width'] and 'Clear' in w.block_note.cget('text')
+    assert str(w.first_line.cget('state')) == 'readonly'
+    assert any(it['id'] == body['block_id'] for it in s.move_items(0))                      # still moves as a paragraph
+    w.clear_block()
+    pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
+    assert s.block_info(0, body['block_id'])['body']
 
 
 def test_page_adjustment_and_checks_list(win):

@@ -369,42 +369,43 @@ class RenderWindow(tk.Toplevel):
         f.columnconfigure(1, weight=1)
         self.block_info = ttk.Label(f, text='Click a text block or an illustration on the page.', wraplength=330, justify='left')
         self.block_info.grid(row=0, column=0, columnspan=3, sticky='w', pady=(0, 8))
-        self.kv = {k: tk.StringVar() for k in ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width', 'first_line')}
+        self.kv = {k: tk.StringVar() for k in ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width', 'max_height', 'first_line')}
         self.kv_keep = tk.BooleanVar(value=False)
         self.block_entries = []
         for r, (key, label, hint) in enumerate((('size_scale', 'Size ×', '0.5 … 1.5'),
                                                 ('tracking_em', 'Letter-spacing', 'em, fixed'),
                                                 ('word_space', 'Word space ×', '0.5 … 3'),
-                                                ('max_width', 'Max width ×', 'of the frame, 0.5 … 2')), 1):
+                                                ('max_width', 'Width ×', 'of the frame, 0.2 … 3'),
+                                                ('max_height', 'Height ×', '0.2 … 5, spreads the lines')), 1):
             e = ttk.Entry(f, textvariable=self.kv[key], width=10)
             self.block_entries.append(e)
             self._row(f, r, label, e, hint)
         cb = ttk.Combobox(f, textvariable=self.kv['anchor'], values=ANCHORS, state='readonly', width=8)
         self.block_entries.append(cb)
-        self._row(f, 5, 'Alignment', cb, 'blank = as detected')
+        self._row(f, 6, 'Alignment', cb, 'blank = as detected')
         self.first_line = ttk.Combobox(f, textvariable=self.kv['first_line'], values=FIRST_LINES, state='disabled', width=8)
-        self._row(f, 6, 'First line', self.first_line, 'body text; blank = as printed')
+        self._row(f, 7, 'First line', self.first_line, 'body text; blank = as printed')
         self.keep_btn = ttk.Checkbutton(f, text='keep the original (do not set the translation)', variable=self.kv_keep)
-        self.keep_btn.grid(row=7, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self.keep_btn.grid(row=8, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self.block_note = ttk.Label(f, text='', foreground=NOTE_FG, wraplength=330, justify='left')
-        self.block_note.grid(row=8, column=0, columnspan=3, sticky='w', pady=(4, 0))
-        ttk.Label(f, text='Illustration', font=('TkDefaultFont', 11, 'bold')).grid(row=9, column=0, columnspan=3,
+        self.block_note.grid(row=9, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        ttk.Label(f, text='Illustration', font=('TkDefaultFont', 11, 'bold')).grid(row=10, column=0, columnspan=3,
                                                                                   sticky='w', pady=(8, 0))
         fb = ttk.Frame(f)
-        fb.grid(row=10, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        fb.grid(row=11, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self.fig_remove = ttk.Button(fb, text='Remove', width=14, command=self.toggle_figure)
         self.fig_remove.pack(side='left')
         self.fig_text = ttk.Button(fb, text='Turn into text\u2026', width=14, command=self.figure_to_text)
         self.fig_text.pack(side='left', padx=6)
         kb = ttk.Frame(f)
-        kb.grid(row=11, column=0, columnspan=3, sticky='w', pady=(8, 8))
+        kb.grid(row=12, column=0, columnspan=3, sticky='w', pady=(8, 8))
         self.block_apply = ttk.Button(kb, text='Apply', width=14, command=self.apply_block)
         self.block_apply.pack(side='left')
         self.block_clear = ttk.Button(kb, text='Clear', width=14, command=self.clear_block)
         self.block_clear.pack(side='left', padx=6)
-        ttk.Label(f, text='Text', font=('TkDefaultFont', 11, 'bold')).grid(row=12, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        ttk.Label(f, text='Text', font=('TkDefaultFont', 11, 'bold')).grid(row=13, column=0, columnspan=3, sticky='w', pady=(8, 0))
         self.text_btn = ttk.Button(f, text='Format text block\u2026', width=20, command=self.open_text)
-        self.text_btn.grid(row=13, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self.text_btn.grid(row=14, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self._block_state()
 
     # ------------------------------------------------------------------ status, loading, layout
@@ -818,11 +819,10 @@ class RenderWindow(tk.Toplevel):
             self.nb.select(2)
 
     def _block_state(self, info=None):
-        fixed = info is not None and info['unit'] and not info['body']
-        for e in self.block_entries:
-            e.configure(state=('readonly' if isinstance(e, ttk.Combobox) else 'normal') if fixed else 'disabled')
         ok = info is not None and bool(info['unit'])
-        self.first_line.configure(state='readonly' if ok and info['body'] else 'disabled')
+        for e in self.block_entries:
+            e.configure(state=('readonly' if isinstance(e, ttk.Combobox) else 'normal') if ok else 'disabled')
+        self.first_line.configure(state='readonly' if ok and (info['body'] or info['framed']) else 'disabled')
         self.keep_btn.configure(state='normal' if ok else 'disabled')
         self.block_apply.configure(state='normal' if ok else 'disabled')
         self.block_clear.configure(state='normal' if ok and set(info['adjustment']) - {'dx', 'dy'} else 'disabled')
@@ -868,8 +868,11 @@ class RenderWindow(tk.Toplevel):
             self.block_note.configure(text='Turned into text by hand (Edit text… to change it, Restore for the '
                                            'illustration). Translate this page for a new text.')
         elif info['body']:
-            self.block_note.configure(text='Body text flows through the page: adjust the page fit (Page tab). Here only '
-                                           '“First line” and “keep the original” apply.')
+            self.block_note.configure(text='Body text flows through the page. A size, spacing, width, height or '
+                                           'alignment typed here gives this paragraph a frame of its own.')
+        elif info['framed']:
+            self.block_note.configure(text='In a frame of its own: the text around it no longer flows through it. Clear puts '
+                                           'it back into the flow.')
         elif not info['unit']:
             self.block_note.configure(text='Not translated (no unit): its pixels are kept or dropped as scan noise.')
         self._block_state(info)
@@ -978,12 +981,11 @@ class RenderWindow(tk.Toplevel):
         info = self.session.block_info(self.pi, self.sel)
         try:
             adj = {'keep_original': True if self.kv_keep.get() else None}
-            if not info['body']:
-                for k, what in (('size_scale', 'Size'), ('tracking_em', 'Letter-spacing'), ('word_space', 'Word space'),
-                                ('max_width', 'Max width')):
-                    adj[k] = _num(self.kv[k].get(), what)
-                adj['anchor'] = self.kv['anchor'].get() or None
-            else:
+            for k, what in (('size_scale', 'Size'), ('tracking_em', 'Letter-spacing'), ('word_space', 'Word space'),
+                            ('max_width', 'Width'), ('max_height', 'Height')):
+                adj[k] = _num(self.kv[k].get(), what)
+            adj['anchor'] = self.kv['anchor'].get() or None
+            if info['body'] or info['framed']:
                 adj['first_line'] = self.kv['first_line'].get() or None
             self.session.set_block(self.pi, self.sel, **adj)
         except (ValueError, OSError) as e:

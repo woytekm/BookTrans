@@ -872,8 +872,84 @@ def test_what_is_not_a_heading_between_two_sections(tmp_path):
     fonts = _fonts()
     ratios = {s: fonts.ratios(s) for s in ('regular', 'bold', 'italic')}
     chains = {'u1': [(0, a), (0, b)], 'un': [(0, doc['pages'][0]['blocks'][1])], 'uh': [(0, doc['pages'][0]['blocks'][3])]}
-    flow = L._Flow(doc, trans['units'], fonts, dict(L.DEFAULTS), chains, ['u1'], ratios, {'warnings': []})
+    flow = L._Flow(doc, trans['units'], fonts, dict(L.DEFAULTS), chains, ['u1'], ratios, {'warnings': []},
+                   L.body_type([a, b], fonts, dict(L.DEFAULTS), ratios))
     assert not flow.gates and {s['sec'] for s in flow.slots[0]} == {flow.sec['u1']}
+
+
+def _framed(tmp_path, adj, n_b=5, chars=230, edited=None, extra=()):
+    """Three paragraphs of running text, the middle one adjusted: (plan, {unit: its lines on the page})."""
+    a = _para('a', 'u1', 4, 40, 560, 60)
+    b = _para('b', 'u2', n_b, 40, 560, 60 + 4 * PITCH)
+    c = _para('c', 'u3', 4, 40, 560, 60 + (4 + n_b) * PITCH)
+    doc = _doc(tmp_path, [[a, b, c, *extra]])
+    tr = {'units': {'u1': {'pl': _pl(180)}, 'u2': edited or {'pl': _pl(chars)}, 'u3': {'pl': _pl(180)}}}
+    plan = L.make_plan(doc, tr, _fonts(), {'blocks': {'b': adj} if adj else {}})
+    return plan, {u: [ln for ln in plan['pages'][0]['lines'] if ln['unit'] == u] for u in ('u1', 'u2', 'u3')}
+
+
+@pytest.mark.parametrize('adj', [{'size_scale': 0.8}, {'size_scale': 1.2}, {'max_width': 0.6}, {'max_width': 0.7, 'anchor': 'right'},
+                                 {'anchor': 'center'}, {'tracking_em': 0.1}, {'word_space': 2.0}, {'max_height': 1.4}])
+def test_a_paragraph_of_running_text_takes_the_settings_of_its_block(tmp_path, adj):
+    base, plain = _framed(tmp_path, {})
+    plan, by = _framed(tmp_path, adj)
+    unit = next(u for u in plan['report']['units'] if u['unit'] == 'u2')
+    assert unit['kind'] == 'framed' and unit['adjusted'] == sorted(adj)
+    assert ''.join(_words_of(plan, 'u2')) == ''.join(_words_of(base, 'u2')) and by['u2'] != plain['u2']        # changed, and all of it there
+    size = plan['pages'][0]['body']['size_px']
+    assert by['u2'][0]['size'] == pytest.approx(size * adj.get('size_scale', 1.0), abs=0.05)
+    left, right = min(ln['x'] for ln in by['u2']), max(ln['x'] + ln['width'] for ln in by['u2'])
+    assert right - left <= 520 * adj.get('max_width', 1.0) + 1
+    if adj.get('anchor') == 'right':
+        assert all(ln['x'] + ln['width'] == pytest.approx(right, abs=0.1) for ln in by['u2'])
+    # the text around it stays above and below
+    assert max(ln['baseline'] for ln in by['u1']) < min(ln['baseline'] for ln in by['u2'])
+    assert max(ln['baseline'] for ln in by['u2']) < min(ln['baseline'] for ln in by['u3'])
+    assert not [c for c in plan['report']['checks'] if c['kind'] == 'collision']
+
+
+def test_the_height_of_a_paragraph_spreads_its_lines(tmp_path):
+    span = lambda ls: max(ln['baseline'] for ln in ls) - min(ln['baseline'] for ln in ls)
+    low, high = (_framed(tmp_path, {'max_height': h})[1]['u2'] for h in (1.0, 1.6))
+    assert len(low) == len(high) and span(high) > 1.4 * span(low)
+
+
+def test_a_paragraph_in_a_frame_keeps_its_empty_lines_and_uses_the_free_room(tmp_path):
+    """The list of the Winterführer's page V: more lines than printed, half the page empty below."""
+    pl = '\n\n'.join('%d. Od Nowej Budy' % k for k in range(1, 8))
+    kw = dict(n_b=3, edited={'pl': pl, 'edited': True})
+    a, b = _para('a', 'u1', 4, 40, 560, 60), _para('b', 'u2', 3, 40, 560, 60 + 4 * PITCH)
+    doc = _doc(tmp_path, [[a, b], [_para('d', 'u4', 6, 40, 560, 60)]])
+    tr = {'units': {'u1': {'pl': _pl(180)}, 'u2': kw['edited'], 'u4': {'pl': _pl(280)}}}
+    here = lambda adj: [ln for ln in L.make_plan(doc, tr, _fonts(), {'blocks': adj})['pages'][0]['lines'] if ln['unit'] == 'u2']
+    assert len(here({})) < 7
+    got = here({'b': {'size_scale': 1.0}})
+    assert len(got) == 7 and got[1]['baseline'] - got[0]['baseline'] > 1.5 * PITCH
+    doc['pages'][0]['blocks'].append(_fig('f', (40, 456, 560, 500), tmp_path))                # room for all 13 lines
+    for dy in (0, 15):                                                                    # also when moved down by hand
+        plan = L.make_plan(doc, tr, _fonts(), {'blocks': {'b': {'size_scale': 1.0, 'dy': dy}}})
+        assert not [c for c in plan['report']['checks'] if c['kind'] == 'collision']
+
+
+def test_a_framed_paragraph_that_begins_with_a_single_line_keeps_the_pitch_of_the_page(tmp_path):
+    a, b = _para('a', 'u1', 4, 40, 560, 60), _para('b', 'u2', 1, 40, 560, 60 + 4 * PITCH, last_short=False)
+    b2, c = _para('b2', 'u2', 9, 40, 560, 60 + 5 * PITCH), _para('c', 'u3', 4, 40, 560, 60 + 14 * PITCH)
+    doc = _doc(tmp_path, [[a, b, b2, c]])
+    tr = {'units': {'u1': {'pl': _pl(180)}, 'u2': {'pl': _pl(560)}, 'u3': {'pl': _pl(180)}}}
+    ys = [ln['baseline'] for ln in L.make_plan(doc, tr, _fonts(), {'blocks': {'b': {'size_scale': 1.0}}})['pages'][0]['lines'] if ln['unit'] == 'u2']
+    assert len(ys) > 5 and ys[1] - ys[0] == pytest.approx(PITCH, abs=0.3)
+
+
+def test_a_heading_takes_a_height(tmp_path):
+    h = _head('h', 'uh', 'ABC DEF', 60)
+    h.update(line_count=2, bbox=[40, 60, 560, 60 + PITCH + GH], lines=_lines(2, 40, 560, 60))
+    doc = _doc(tmp_path, [[h, _para('a', 'u1', 4, 40, 560, 300)]])
+    tr = {'units': {'uh': {'pl': _pl(90)}, 'u1': {'pl': _pl(180)}}}
+
+    def span(adj):
+        ys = [ln['baseline'] for ln in L.make_plan(doc, tr, _fonts(), {'blocks': adj})['pages'][0]['lines'] if ln['unit'] == 'uh']
+        return max(ys) - min(ys)
+    assert span({'h': {'max_height': 2.0}}) > 1.5 * span({}) > 0
 
 
 def test_note_numbers_the_font_lacks_are_set_as_small_digits(tmp_path):

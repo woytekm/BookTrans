@@ -23,7 +23,7 @@ from project import FONT_KEYS, ProjectError, _font_path, check_render, heading_s
 from typeset import Fonts, font_set
 
 CHECK_KINDS = ('collision', 'overflow', 'drift', 'blank', 'loose', 'tight')
-FIXED_KEYS = ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width')
+FIXED_KEYS = ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width', 'max_height')
 
 
 def settings_for_layout(r):
@@ -260,16 +260,17 @@ class RenderSession:
         if b['kind'] in ('figure', 'removed'):
             return {'block': bid, 'role': b.get('role'), 'unit': None, 'figure': b['kind'],
                     'state': 'removed by hand (not drawn)' if b['kind'] == 'removed' else 'illustration (scan pixels)',
-                    'body': False, 'report': None, 'adjustment': {}, 'text': '', 'edited': False, 'lines_here': 0}
+                    'body': False, 'framed': False, 'report': None, 'adjustment': {}, 'text': '', 'edited': False, 'lines_here': 0}
         uid = b.get('unit_id')
         unit = next((u for u in (self.plan or {}).get('report', {}).get('units', []) if u['unit'] == uid), None)
         body = unit is not None and unit.get('kind') == 'body'
+        framed = unit is not None and unit.get('kind') == 'framed'
         state = 'kept (original pixels)' if bid in pp.get('keep', []) else \
             'dropped (scan noise)' if bid in pp.get('dropped', []) else \
-            'body text' if body else ('set in its frame' if unit else 'not translated')
+            'body text' if body else 'body text in a frame of its own' if framed else ('set in its frame' if unit else 'not translated')
         if b.get('from_figure') and uid not in self.trans['units']:
             state = 'turned into text by hand; not translated yet (pixels kept): translate this page'
-        return {'block': bid, 'role': b.get('role'), 'unit': uid, 'state': state, 'body': body, 'report': unit,
+        return {'block': bid, 'role': b.get('role'), 'unit': uid, 'state': state, 'body': body, 'framed': framed, 'report': unit,
                 'figure': 'text' if b.get('from_figure') else None,
                 'adjustment': self.block_adjustment(bid),
                 'text': (self.trans['units'].get(uid) or {}).get('pl', '') if uid else '',
