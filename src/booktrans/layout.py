@@ -218,6 +218,55 @@ def looks_like_body(block):
         and block.get('line_count', 0) >= 4 and (t.get('relative_size') or 0) >= 0.9
 
 
+def whole_heading(text):
+    """The level (1-8) of a text that is a heading from end to end (all of it inside ``<h5>``, say), else 0."""
+    text = drop_end_blanks(text or '')                       # empty lines typed after it only make room
+    levels = set(re.findall(r'<h([1-8])>', text))
+    rest = re.sub(r'<h([1-8])>.*?</h\1>', '', text, flags=re.S)
+    return int(levels.pop()) if len(levels) == 1 and not re.sub(r'<[^>]*>', '', rest).strip() else 0
+
+
+def printed_heading(page, block):
+    """A line that stage 2 took for a paragraph (it knows headings in capitals only) and that is a heading: alone, in the
+    middle of the column, its letters clearly larger than those of the text."""
+    cols = page['layout'].get('columns') or []
+    if block.get('line_count', 1) != 1 or len(cols) != 1:
+        return False
+    L, R = cols[0]['left'], cols[0]['right']
+    x1, _, x2, _ = block['bbox']
+    return (block['typography'].get('relative_size') or 0) >= HEADING_SIZE and x1 - L >= 0.03 * (R - L) \
+        and abs((x1 + x2) / 2 - (L + R) / 2) <= 0.1 * (R - L)
+
+
+def with_headings(doc, tr, noise):
+    """The document with the paragraphs that are headings (``printed_heading``, or the whole text marked H1 to H8 by hand)
+    in that role: they stand at their own place, and the running text keeps to its side of them.  ``doc`` itself is left
+    as it is.  -> (document, {unit: level set by hand, or 0})"""
+    parts = {}
+    for page in doc['pages']:
+        for b in page['blocks']:
+            if b['kind'] == 'text' and b.get('unit_id'):
+                parts[b['unit_id']] = parts.get(b['unit_id'], 0) + 1
+    found, pages = {}, []
+    for page in doc['pages']:
+        usable = page.get('type') != 'contents' and has_running_text(page, noise)
+        blocks = []
+        for b in page['blocks']:
+            u = b.get('unit_id')
+            v = tr.get(u)
+            if usable and b['kind'] == 'text' and b['role'] == 'paragraph' and not b.get('set_apart') and parts.get(u) == 1 \
+                    and b['block_id'] not in noise and isinstance(v, dict):
+                level = whole_heading(v.get('pl')) if b.get('line_count', 1) <= 3 else 0
+                big = printed_heading(page, b)
+                if level or big and not re.search(r'<h[1-8]>', v.get('pl') or ''):      # (part of it marked: as running text)
+                    found[u] = level
+                    b = dict(b, role='heading', typography=dict(b['typography'], **({'alignment': 'center'} if big else {})),
+                             **({'anchor': 'center'} if big else {}))
+            blocks.append(b)
+        pages.append(dict(page, blocks=blocks))
+    return (dict(doc, pages=pages) if found else doc), found
+
+
 def _overlap(a1, a2, b1, b2):
     return max(0.0, min(a2, b2) - max(a1, b1))
 
@@ -824,6 +873,7 @@ class _Flow:
             self.report['warnings'].append('body text needs %d more lines than the pages hold: overflow below the last frame' % k)
 
 
+HEADING_SIZE = 1.4                # a line alone with letters this × the text's size is a heading
 HEADING_LEADING = 1.25            # a heading line (<h1>…<h8>) needs this × its size of height
 
 
@@ -1296,7 +1346,7 @@ ENTRY_LEADING = 1.25             # the closest lines of a contents entry that ne
 
 
 def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pages, base=None, size_cap=None,
-                noise=(), emit=True, floors=None, centred=None, title=False, by_hand=False, pushes=None):
+                noise=(), emit=True, floors=None, centred=None, title=False, by_hand=False, pushes=None, sized=None):
     """Set a heading, caption, byline or footnote in its frame.  Captions (``base``: the shared size and spacing of
     their kind, ``size_cap``: the largest size allowed, to match the other captions of the page) take room from the
     free space around them, follow their figure's alignment and are never hyphenated.  A caption that does not fit
@@ -1304,8 +1354,14 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
     the kept gap goes to ``floors`` ({page index: [(x1, x2, top, floor)]}) so the body flow starts below it.
     ``centred``: the widest width of a line of a title page, which stays on its centre (``title_lines``).
     ``title``: a text of a title page; heading sizes set by hand may take the free room around it (``_sized_unit``).
-    ``by_hand``: the text was corrected by a human.  New lines typed in a heading (or another text with a place of its own) add lines to its frame, and the body text below starts lower."""
+    ``by_hand``: the text was corrected by a human.  New lines typed in a heading (or another text with a place of its own) add lines to its frame, and the body text below starts lower.
+    ``sized``: (size, height of an empty line) of a heading whose level was set by hand; it may use the width of the column and more lines than
+    printed, and what stands below it gives way."""
     first = frames[0][1]
+    ends = 0
+    if sized:                                         # (size, height of an empty line typed at the end)
+        ends = (text.count('\n') - drop_end_blanks(text).count('\n')) * sized[1]
+        text, base = re.sub(r'</?h[1-8]>', '', drop_end_blanks(text)), (sized[0], 0.0)
     grows = by_hand and '\n' in text and len(frames) == 1 and not title and first['role'] not in ('caption', 'footnote', 'contents_entry')
     if not grows:
         text = drop_end_blanks(text)
@@ -1338,6 +1394,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
     if size_cap:
         size0 = min(size0, size_cap)
     pitch = t0.get('line_pitch_px') or size0 * 1.5
+    if sized:
+        pitch = size0 * HEADING_LEADING
     if in_contents and first['role'] == 'contents_entry' and not t0.get('line_pitch_px'):
         pitch = _row_step(page) or pitch              # a second line stands a row below the first
     col = page['layout']['columns']
@@ -1378,6 +1436,9 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                     elif anchor == 'right' and ox2 <= fx1:
                         avail = min(avail, fx2 - ox2 - 6)
             Ws = [W0 * k for k in (1.0, 1.06, 1.12, 1.2, 1.3) if W0 * k <= avail + 0.5] or [W0]
+            if sized:
+                cx = (fx1 + fx2) / 2
+                Ws = sorted({*Ws, max(W0, 2 * min(cx - col['left'], col['right'] - cx) if anchor == 'center' or '<c>' in text else avail)})
             if in_contents:                           # up to the page numbers; a centred line to both sides
                 full = 2 * min((fx1 + fx2) / 2 - col['left'], col['right'] - (fx1 + fx2) / 2) if anchor == 'center' else avail
                 Ws += [full] if full > Ws[-1] else []
@@ -1396,6 +1457,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
     hyph = first['role'] not in ('caption', 'heading', 'contents_entry')
     if grows:
         extra += text.count('\n')
+    if sized:
+        extra += 2
     high = adj.get('max_height') if len(frames) == 1 else None
     if high:                                          # a human said how many lines the frame holds
         extra = max(0, lines_of_height(first, high) - capacity)
@@ -1573,6 +1636,10 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         if high and high > 1.0 and pushes is not None:
             foot = tops0[0] + (lines_of_height(first, high) - 1) * pitch + asc + r['desc'] * size
             if foot > first['bbox'][3]:
+                pushes.setdefault(frames[0][0], []).append((x1, x2, first['bbox'][3], foot))
+        elif sized and pushes is not None:
+            foot = max(ln['baseline'] for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid) + r['desc'] * size + ends
+            if foot > first['bbox'][3] + 1:
                 pushes.setdefault(frames[0][0], []).append((x1, x2, first['bbox'][3], foot))
         elif grows and floors is not None and len(lines) + ex > len(tops):
             mine = [ln for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid]
@@ -1883,6 +1950,7 @@ def make_plan(doc, trans, fonts, settings=None):
                     plan['pages'][pi]['keep'].append(b['block_id'])
     report['noise_blocks'] = len(noise)
 
+    doc, headings = with_headings(doc, tr, noise)
     chains = {}                                   # unit -> [(page index, block)] in document order
     for pi, page in enumerate(doc['pages']):
         for b in page['blocks']:
@@ -1955,6 +2023,11 @@ def make_plan(doc, trans, fonts, settings=None):
             keep(chains[u], '%s: no translation; original pixels kept' % u)
             body_units.remove(u)
 
+    kind = body_type([b for u in body_units for _, b in chains[u]], fonts, st, ratios) if body_units else None
+
+    def size_by_hand(u):                          # <h5> in a text: x the size of the running text, as everywhere in it
+        return (kind[0] * fonts.heading_scale[headings[u]], kind[0] * HEADING_LEADING) if headings.get(u) and kind else None
+
     # captions first: one that has to grow into the paragraph under it leaves a floor the body flow starts below
     floors, pushes = {}, {}
     bases = caption_bases(doc, chains, tr, fonts, ratios, st)
@@ -2001,14 +2074,12 @@ def make_plan(doc, trans, fonts, settings=None):
         report['units'].append(_fixed_unit(doc, uid, chains[uid], tr[uid]['pl'].strip(), fonts, ratios, st, report,
                                            plan['pages'], base=bases.get(uid) or entry_type.get(uid), size_cap=cap, noise=noise,
                                            floors=floors, centred=centred.get(chains[uid][0][1]['block_id']), title=own_place(chains[uid]),
-                                           by_hand=bool(tr[uid].get('edited')), pushes=pushes))
+                                           by_hand=bool(tr[uid].get('edited')), pushes=pushes, sized=size_by_hand(uid)))
     unit_info = {}
     # a paragraph with a size, width ... set by hand: the flow keeps its room with stand-in lines
     framed = [u for u in body_units if any(k in st['blocks'].get(b['block_id'], {}) for _, b in chains[u] for k in FRAME_KEYS)]
     body_ids = {b['block_id'] for u in body_units for _, b in chains[u]}
     if body_units:
-        kind = body_type([b for u in body_units for _, b in chains[u]], fonts, st, ratios)
-
         def framed_unit(u, kind, pages=None, at=None):
             return _framed_unit(doc, u, chains[u], tr[u]['pl'].strip(), fonts, ratios, st, kind, body_ids, noise, pages, at)
         flow = _Flow(doc, tr, fonts, st, chains, body_units, ratios, report, kind, floors,

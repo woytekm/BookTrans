@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.112 — Headings stay in their place
+
+- A line alone in the middle of the column with letters clearly larger than the text (1.4 × or more) is set as a heading: in its printed size, at its printed place, bold. Until now only headings printed in capitals were known; the others were set as small running text (*B. Arten des Wintersports.*, Winterführer page 16). Nothing has to be read or translated again.
+- A paragraph marked H1 to H8 from end to end is a heading too. It stays where it was printed, takes the width of the column and, when it needs more height, moves the text below down. Until now it took two or more lines of the running text and slid down into the next block, leaving its own place empty.
+
 ## 0.111 — Blocks get more room
 
 - *Block* tab: *Block height ×* now resizes the area of the block: 2 is room for twice as many lines as printed, at the usual spacing (in 0.110 it only spread the lines). The text and headings below move down into the free part of the sheet, up to the next picture or footnote; when that stops the block, the tab says so. A paragraph that runs over two pages puts more of its lines on the page of the enlarged block.

@@ -157,6 +157,16 @@ Now a paragraph **never starts before the page it started on in the original**, 
   rather than pulling the next page's paragraph back. Text left after the last page is set below the last slot
   (warning "overflow").
 
+### Which paragraphs are headings (since 0.112)
+
+Stage 2 knows headings in capitals only. `layout.with_headings` gives the role `heading` to two more kinds of paragraph, on a
+copy of the document (stages 1 to 4 and the translation stay as they are): a single line in the middle of the column with
+letters at least `HEADING_SIZE` (1.4) × the text's (`printed_heading`), and a text marked `<h1>` to `<h8>` from end to end by hand
+(`whole_heading`). Not on contents pages, on pages without running text, for a text of several blocks or a type set by hand.
+They are fixed frames and part the text into sections. A level set by hand is × the size of the running text; such a heading may
+take the width of the column and more lines, and pushes what is below it down (`_give_way`). Heading words inside a longer
+paragraph still take line slots of the flow.
+
 ### Sections: the text between two headings (since 0.71)
 
 The flow used to ignore headings: a longer translation ran on below the next heading, a shorter one let the next section

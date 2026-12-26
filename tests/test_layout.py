@@ -1160,3 +1160,60 @@ def test_a_title_line_enlarged_by_hand_takes_the_free_room(tmp_path):
     big = [ln for ln in L.make_plan(doc, tr, _fonts())['pages'][0]['lines'] if ln['unit'] == 'u1']
     assert big and all(ln['x'] >= 0 and ln['x'] + ln['width'] <= 600 and ln['baseline'] < 200 for ln in big)
     assert big[0]['size'] >= 0.8 * plain['u1']['size']
+
+
+def _title_page(tmp_path, pl, rel=2.0, x1=150, x2=450, n=1, **kw):
+    """A large line read as a paragraph, a gap, then running text; -> (plan, heading lines, text lines)."""
+    h = _para('h', 'uh', n, x1, x2, 60)
+    h['typography'].update(relative_size=rel, glyph_height_px=GH * rel)
+    h.update(kw)
+    a = _para('a', 'u1', 10, 40, 560, 60 + 4 * PITCH)
+    doc = _doc(tmp_path, [[h, a]])
+    tr = {'units': {'uh': {'pl': pl, 'edited': '<h' in pl}, 'u1': {'pl': _pl(380)}}}
+    plan = L.make_plan(doc, tr, _fonts())
+    assert h['role'] == 'paragraph'                       # the document itself is not changed
+    lines = plan['pages'][0]['lines']
+    return plan, [l for l in lines if l['unit'] == 'uh'], [l for l in lines if l['unit'] == 'u1']
+
+
+def test_a_large_line_in_the_middle_is_a_heading(tmp_path):
+    plan, head, text = _title_page(tmp_path, 'B. Rodzaje sportów')
+    assert 'uh' not in plan['flow_units'] and head[0]['size'] > 1.3 * text[0]['size']
+    assert abs(head[0]['x'] + head[0]['width'] / 2 - 300) < 1
+    for more in ({'rel': 1.2}, {'x1': 40, 'x2': 200}, {'n': 3}, {'set_apart': True}):      # as large as text, at the edge, long
+        plan, head, _ = _title_page(tmp_path, 'B. Rodzaje sportów', **more)
+        assert ('uh' in plan['flow_units']) == ('set_apart' not in more)
+
+
+def test_a_paragraph_marked_as_heading_stays_in_its_place(tmp_path):
+    first = {}
+    for rel in (1.0, 2.0):
+        for tag in ('h8', 'h5', 'h4'):
+            plan, head, text = _title_page(tmp_path, '<b><%s><c>B. Rodzaje</c></%s></b>' % (tag, tag), rel=rel)
+            assert len(head) == 1 and head[0]['block'] == 'h'
+            assert head[0]['baseline'] - head[0]['size'] < 60 + PITCH                 # at its own place, not a block lower
+            first.setdefault(tag, []).append(head[0]['size'])
+            assert text[0]['block'] == 'a'
+    assert all(abs(a - b) < 0.01 for a, b in first.values())                          # x the text's size, whatever was printed
+    assert first['h8'] < first['h5'] < first['h4']
+
+
+def test_a_very_large_heading_moves_the_text_down(tmp_path):
+    _, _, before = _title_page(tmp_path, '<h5>B. Rodzaje</h5>')
+    plan, head, text = _title_page(tmp_path, '<h1>B. Rodzaje sportów zimowych</h1>')
+    assert len(head) >= 2 and text[0]['baseline'] > before[0]['baseline'] + PITCH
+    assert text[0]['baseline'] - text[0]['size'] > head[-1]['baseline']
+    assert not [c for c in plan['report']['checks'] if c['kind'] in ('collision', 'overflow')]
+
+
+def test_an_empty_line_after_a_heading_makes_room_and_keeps_its_size(tmp_path):
+    _, one, text1 = _title_page(tmp_path, '<h4>B. Rodzaje</h4>')
+    _, two, text2 = _title_page(tmp_path, '<h4>B. Rodzaje</h4>\n\n\n')
+    assert [(l['size'], l['baseline']) for l in one] == [(l['size'], l['baseline']) for l in two]
+    assert text2[0]['baseline'] > text1[0]['baseline'] + PITCH
+
+
+def test_whole_heading():
+    assert L.whole_heading('<b><h5><c>B. Rodzaje</c></h5></b>\n') == 5
+    assert L.whole_heading('<h2>A</h2>\n<h2>B</h2>') == 2
+    assert not L.whole_heading('Wstęp <h5>B</h5>') and not L.whole_heading('<h2>A</h2><h3>B</h3>') and not L.whole_heading('B')
