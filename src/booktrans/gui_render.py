@@ -12,6 +12,7 @@ Layout of the window: the page list (with the check counts of every page) on the
 (fonts, letter-spacing, size, word space, indent, page fit, background, ink), *Page* (the page's fit, its checks)
 and *Block* (the selected block: how it is set, its adjustments, the Polish text).
 """
+import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -23,7 +24,7 @@ from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHE
 from project import BACKGROUNDS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
-from typeset import TAG as TAG_RE, default_fonts, default_fonts_file, font_spec
+from typeset import HTAGS, TAG as TAG_RE, default_fonts, default_fonts_file, font_spec
 
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.15, 4.0
 GAP = 16                                             # px between original and rebuilt in the side-by-side view
@@ -271,8 +272,7 @@ class RenderWindow(tk.Toplevel):
         self._row(f, row, 'Word space ×', ttk.Entry(f, textvariable=self.bv['word_space'], width=10), '0.5 … 3'); row += 1
         self._row(f, row, 'Paragraph indent', ttk.Entry(f, textvariable=self.bv['paragraph_indent'], width=10),
                   'em; blank = as original'); row += 1
-        self._row(f, row, 'H1, H2, H3, H4 ×', ttk.Entry(f, textvariable=self.bv['heading_sizes'], width=16),
-                  'of the text size'); row += 1
+        self._row(f, row, 'H1 … H8 ×', ttk.Entry(f, textvariable=self.bv['heading_sizes'], width=30), span=2); row += 1
         ttk.Checkbutton(f, text='fit size and letter-spacing per page', variable=self.bv_fit).grid(
             row=row, column=0, columnspan=3, sticky='w', pady=2); row += 1
         self._row(f, row, 'Background', ttk.Combobox(f, textvariable=self.bv['background'], values=BACKGROUNDS,
@@ -388,18 +388,18 @@ class RenderWindow(tk.Toplevel):
         self.text_revert.pack(side='left', padx=6)
         mk = ttk.Frame(f)
         mk.grid(row=14, column=0, columnspan=3, sticky='w', pady=(4, 0))
-        ttk.Label(mk, text='Mark selection:', foreground=MUTED).pack(side='left', padx=(0, 4))
+        ttk.Label(mk, text='Mark selection:', foreground=MUTED).grid(row=0, column=0, columnspan=4, sticky='w')
         self.markup_btns = []
-        for tag, label in (('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('f2', 'Font B'), ('sup', 'Sup'), ('', 'Plain')):
-            bt = ttk.Button(mk, text=label, width=len(label) + 1, command=lambda t=tag: self.mark_selection(t))
-            bt.pack(side='left', padx=(0, 2))
+        for k, (tag, label) in enumerate((('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('f2', 'Font B'), ('sup', 'Sup'), ('c', 'Centre'), ('', 'Plain'))):
+            bt = ttk.Button(mk, text=label, width=6, command=lambda t=tag: self.mark_selection(t))
+            bt.grid(row=1 + k // 4, column=k % 4, padx=(0, 2), pady=(0, 2))
             self.markup_btns.append(bt)
         hk = ttk.Frame(f)
         hk.grid(row=15, column=0, columnspan=3, sticky='w', pady=(2, 0))
-        ttk.Label(hk, text='Heading size:', foreground=MUTED).pack(side='left', padx=(0, 4))
-        for tag in ('h1', 'h2', 'h3', 'h4'):
-            bt = ttk.Button(hk, text=tag.upper(), width=4, command=lambda t=tag: self.mark_selection(t))
-            bt.pack(side='left', padx=(0, 2))
+        ttk.Label(hk, text='Heading size:', foreground=MUTED).grid(row=0, column=0, sticky='w', padx=(0, 4))
+        for k, tag in enumerate(HTAGS):
+            bt = ttk.Button(hk, text=tag.upper(), width=3, command=lambda t=tag: self.mark_selection(t))
+            bt.grid(row=k // 4, column=1 + k % 4, padx=(0, 2), pady=(0, 2))
             self.markup_btns.append(bt)
         ttk.Label(f, text='German original', foreground=MUTED).grid(row=16, column=0, columnspan=3, sticky='w', pady=(8, 0))
         self.block_german = tk.Text(f, wrap='word', height=5, bg=TEXT_BG, fg=MUTED, relief='flat', state='disabled',
@@ -864,24 +864,29 @@ class RenderWindow(tk.Toplevel):
         self._fill_edits_row()
 
     def mark_selection(self, tag):
-        """Wrap the selected Polish text in ``<tag>…</tag>`` (i, b, sp, f2, sup, h1…h4), or with ``''`` remove the markup tags
-        inside the selection.  The text is not saved: press Save text to see it on the page."""
+        """Wrap the selected Polish text in ``<tag>…</tag>`` (i, b, sp, f2, sup, c, h1…h8), or with ``''`` remove the markup tags
+        inside the selection; another heading size replaces the one that is there.  A heading size, *Centre* and *Plain* go
+        for the whole text when nothing is selected.  The text is not saved: press Save text to see it on the page."""
         t = self.block_text
         if str(t.cget('state')) != 'normal':
             return
         try:
             a, b = t.index('sel.first'), t.index('sel.last')
         except tk.TclError:
-            self.status('Select some words of the translation first, then choose the marking.')
-            return
+            if tag and tag != 'c' and tag not in HTAGS or not t.get('1.0', 'end-1c').strip():
+                self.status('Select some words of the translation first, then choose the marking.')
+                return
+            a, b = '1.0', t.index('end-1c')
         sel = t.get(a, b)
+        if tag == 'c' or tag in HTAGS:                 # one size, centred once
+            sel = re.sub('</?(?:%s)>' % ('c' if tag == 'c' else 'h[1-8]'), '', sel)
         new = TAG_RE.sub('', sel) if not tag else '<%s>%s</%s>' % (tag, sel, tag)
         t.delete(a, b)
         t.insert(a, new)
         t.tag_remove('sel', '1.0', 'end')
         t.tag_add('sel', a, '%s + %d chars' % (a, len(new)))
         self.status('Marked; press Save text to lay it out (tags: <i> italic, <b> bold, <sp> spaced, <f2> font B, '
-                    '<sup> superscript, <h1>…<h4> heading size on its own line).')
+                    '<sup> superscript, <c> centred, <h1>…<h8> heading size, both on their own line).')
 
     def revert_text(self):
         info = self.session.block_info(self.pi, self.sel) if self.sel else None

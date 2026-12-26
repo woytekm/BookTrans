@@ -102,14 +102,19 @@ def test_heading_sizes_are_validated_and_used(demo):
     with pytest.raises(ProjectError, match='heading sizes'):
         s.save_settings({'heading_sizes': '2, 1.5'})
     s.save_settings({'heading_sizes': '3, 2, 1.5, 1.2'})
-    assert s.fonts().heading_scale == {1: 3.0, 2: 2.0, 3: 1.5, 4: 1.2}
+    assert s.fonts().heading_scale == {1: 6.0, 2: 4.8, 3: 3.75, 4: 3.0, 5: 2.0, 6: 1.5, 7: 1.2, 8: 0.9}   # four: before 0.94
+    s.save_settings({'heading_sizes': '3, 2.5, 2, 1.8, 1.5, 1.3, 1.1, 1'})
     uid = s.block(0, 's1-p1')['unit_id']
     s.set_text(uid, '<h1>Wstęp</h1>\n' + s.text_of(uid)[1])
     plan = s.relayout()
     head = [ln for ln in plan['pages'][0]['lines'] if [w[0] for w in ln['words']] == ['Wstęp']]
     assert head and abs(head[0]['size'] - 3.0 * plan['pages'][0]['body']['size_px']) < 0.05
     i = demo.render_command().index('--heading-sizes')
-    assert demo.render_command()[i + 1] == '3,2,1.5,1.2'
+    assert demo.render_command()[i + 1] == '3,2.5,2,1.8,1.5,1.3,1.1,1'
+    demo.render_settings['heading_sizes'] = '2.0, 1.6, 1.3, 1.1'
+    demo.save()
+    from project import Project
+    assert Project.load(demo.root).render_settings['heading_sizes'] == '4.0, 3.2, 2.5, 2.0, 1.6, 1.3, 1.1, 0.9'
 
 
 def test_the_selection_shows_where_its_translation_landed(demo):

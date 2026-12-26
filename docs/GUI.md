@@ -385,13 +385,13 @@ through the visible marks in reading order; *Close* writes nothing. Since 0.63 *
 Enter = Write, Cmd/Ctrl+Enter = Mark as correct, Up / Down = Previous / Next, Esc = Close.
 
 **Correcting the translation by hand** (since 2026-11-19): in the render window's Block tab the Polish of the selected block is
-editable (Enter = a forced line break, kept only in a text corrected by hand; *Mark selection* Italic, Bold, Spaced, Font B, Sup, Plain and *Heading size* H1-H4 - the marked words on their own line at the Book tab's *H1, H2, H3, H4 ×* of the text size); *Translate* (shown instead of *Machine translation* while the unit has no translation, e.g. an illustration turned into text) sends this one unit to the model with the project's translation settings (`translate.py --only`); *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
+editable (Enter = a forced line break, kept only in a text corrected by hand; *Mark selection* Italic, Bold, Spaced, Font B, Sup, Centre, Plain and *Heading size* H1-H8 - the marked words on their own line at the Book tab's *H1 … H8 ×* of the text size; H1-H4 of before 0.94 are H4-H7); *Translate* (shown instead of *Machine translation* while the unit has no translation, e.g. an illustration turned into text) sends this one unit to the model with the project's translation settings (`translate.py --only`); *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
 *Machine translation* removes the correction. The German original is shown below it (read-only). A saved text is run through
 the translation checks (punctuation, `<i>` markup); a problem is reported in the status line, the text is saved anyway. The
 Book tab counts the corrected blocks and lists corrections whose German changed since (*Show…*: their text, *Delete them*).
 `render.py` gets the file too (*Render book…*). *Clear project data* counts it as review work (kept by default). *Mark selection* (since 2026-11-20) wraps the selected words in a markup tag - *Italic* `<i>`, *Bold* `<b>`,
-*Spaced* `<sp>` (Sperrsatz), *Font B* `<f2>`, *Sup* `<sup>` (a note number) - or, with *Plain*, removes the tags inside the
-selection; *Save text* lays it out. The tags can also be typed. Font B is chosen in the Book tab (*Font B*, below Italic).
+*Spaced* `<sp>` (Sperrsatz), *Font B* `<f2>`, *Sup* `<sup>` (a note number), *Centre* `<c>` (on their own lines, centred) - or, with *Plain*, removes the tags inside the
+selection; without a selection *Centre*, *Plain* and the heading sizes go for the whole text; *Save text* lays it out. The tags can also be typed. Font B is chosen in the Book tab (*Font B*, below Italic).
 
 **Glossary window** (since 2026-11-18; `gui_glossary.py`; Project > *Glossary…*, `Cmd/Ctrl+Shift+G`): the central glossary
 folder (shared by all books) with *Change…* / *Show*. Tab *Entries*: every row of the book's layer (`review/glossary.csv`) and

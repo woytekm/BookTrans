@@ -273,8 +273,28 @@ def test_mark_selection_wraps_and_clears_tags(win):
     t.tag_add('sel', '1.3', '1.17')
     w.mark_selection('h2')
     assert t.get('1.0', 'end-1c') == 'ut <h2>ipse advocatus</h2> valeat'
-    assert {'H1', 'H2', 'H3', 'H4'} <= {str(b.cget('text')) for b in w.markup_btns}
-    assert w.bv['heading_sizes'].get() == '2.0, 1.6, 1.3, 1.1'
+    assert {'H%d' % n for n in range(1, 9)} | {'Centre'} <= {str(b.cget('text')) for b in w.markup_btns}
+    assert w.bv['heading_sizes'].get() == '4.0, 3.2, 2.5, 2.0, 1.6, 1.3, 1.1, 0.9'
+    # nothing selected: a size or Centre goes for the whole text, another size replaces the first
+    t.tag_remove('sel', '1.0', 'end')
+    w.mark_selection('h1')
+    assert t.get('1.0', 'end-1c') == '<h1>ut ipse advocatus valeat</h1>'
+    t.tag_remove('sel', '1.0', 'end')
+    w.mark_selection('h3'); t.tag_remove('sel', '1.0', 'end')
+    w.mark_selection('c'); t.tag_remove('sel', '1.0', 'end')
+    w.mark_selection('c')
+    assert t.get('1.0', 'end-1c') == '<c><h3>ut ipse advocatus valeat</h3></c>'
+    t.tag_remove('sel', '1.0', 'end')
+    w.mark_selection('b')                                                  # words are selected first, as before
+    assert t.get('1.0', 'end-1c') == '<c><h3>ut ipse advocatus valeat</h3></c>'
+
+
+def test_the_marking_buttons_fit_the_panel(win):
+    import gui_render as G
+    _, w = win
+    w.update_idletasks()
+    rows = {b.master for b in w.markup_btns}
+    assert max(r.winfo_reqwidth() for r in rows) + 20 <= G.RIGHT_W
 
 
 def test_illustration_is_removed_turned_into_text_and_restored(win, monkeypatch):
