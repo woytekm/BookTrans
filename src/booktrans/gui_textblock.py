@@ -190,5 +190,9 @@ class TextBlockWindow(tk.Toplevel):
         t.insert(a, new)
         t.tag_remove('sel', '1.0', 'end')
         t.tag_add('sel', a, '%s + %d chars' % (a, len(new)))
+        if tag == 'f2' and not str(self.win.project.render_settings.get('f2_font') or '').strip():
+            self.status('Marked, but no Font B is set for this book, so these words will look like ordinary text. Choose one in the '
+                        'render window: Book tab, Font B, …', 'warn')
+            return
         self.status('Marked; press Save text (%s+S) to lay it out (tags: <i> italic, <b> bold, <sp> spaced, <f2> font B, '
                     '<sup> superscript, <c> centred, <h1>…<h8> heading size, both on their own line).' % MOD_LABEL)

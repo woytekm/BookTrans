@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.97 — Font B says when it has no font
+
+- A font chosen with *…* in the *Book* tab is used at once, together with the other values in the tab; before, it did nothing until *Apply*.
+  A path typed into the field still waits for *Apply*.
+- Marking words as *Font B* while the book has no Font B says so and where to choose one. Such words are set in the ordinary font.
+
 ## 0.96 — Start all stages
 
 - ***Start all stages*** in the *Run pipeline* window runs the pipeline with its OCR correction and then the translation, without waiting for you in

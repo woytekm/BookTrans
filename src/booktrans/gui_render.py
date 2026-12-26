@@ -486,8 +486,9 @@ class RenderWindow(tk.Toplevel):
 
     def _browse_font(self, key):
         fn = filedialog.askopenfilename(parent=self, title='Font file', filetypes=[('Fonts', '*.ttf *.otf'), ('All files', '*')])
-        if fn:
+        if fn:                                      # a font picked from the disk shows at once; a typed one waits for Apply
             self.bv[key].set(fn)
+            self.apply_book()
 
     # ------------------------------------------------------------------ pages
     def go(self, delta):
