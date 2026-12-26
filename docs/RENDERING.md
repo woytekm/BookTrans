@@ -201,7 +201,7 @@ layout gets wrong:
 
 | for | keys |
 |---|---|
-| a text block | `size_scale` (x fitted size), `tracking_em` (fixed), `word_space`, `anchor` (`left`/`right`/`center`), `max_width` (x frame width, replaces the 1.0-1.3 candidates and the neighbour limit), `max_height` (x frame height: the lines are spread over it; 0.110). A paragraph of body text with one of these is set by `_framed_unit`, see below |
+| a text block | `size_scale` (x fitted size), `tracking_em` (fixed), `word_space`, `anchor` (`left`/`right`/`center`), `max_width` (x frame width, replaces the 1.0-1.3 candidates and the neighbour limit), `max_height` (x the printed lines: how many the frame has room for; 0.111). A paragraph of body text with one of these is set by `_framed_unit`, see below |
 | a paragraph of body text | `first_line`: `indent` / `flush`; else the book's indent, or none where the original has none (two lines or more, the first near the edge of the column and not right of the others; `paragraph_indent`, 0.109) |
 | any text block | `keep_original`: keep the scan's pixels (the whole unit, also on other pages) |
 | a page (body text) | `size_factor`, `track_delta_em`: replace the automatic per-page fit |
@@ -212,6 +212,11 @@ layout gets wrong:
 (`_Flow._room`), so the text around it, the headings and the page fit all reckon with it; afterwards its own lines replace them. Its size and
 letter-spacing are those the page got, times what was set by hand. The last run on a page may use the free room down to the next line, picture or heading; when
 that is not enough the lines come closer, then the type gets smaller (never when the size was set by hand).
+
+**A higher block** (0.111, `max_height`, `_Flow._resize`): the page gets more line slots right after the block, and the slots and headings below it move
+down (`_give_way`) as far as the sheet is free: to the next picture, footnote or kept text, where a human moved them, or 97 % of the sheet. A paragraph
+on one page stays inside its area (`asked` lines; `caps`: those there is room for); one that crosses pages just finds more slots. Headings and captions
+grow in `_fixed_unit` and push the text below them (`pushes`). `report['units'][…]['area']` is the box the window outlines.
 
 **Moves** (0.104, `moves.py`): `moves.place` shifts the lines, dots, pictures and kept pixels of the finished plan; nothing else gives way. It can
 be called again with other moves for the same plan, so the window needs no new layout. `plan['pages'][i]['moved']` = `{block or 'body': [dx, dy]}`; a

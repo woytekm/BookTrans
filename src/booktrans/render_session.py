@@ -371,6 +371,14 @@ class RenderSession:
             bid = MV.flow_owners(self.doc['pages'][pi], {b['unit_id']})[b['unit_id']]
         return MV.offset(self.plan['pages'][pi], bid)
 
+    def area(self, pi, bid):
+        """The area [x1, y1, x2, y2] on the rebuilt page of a block whose size was set by hand, or None."""
+        b = self.block(pi, bid)
+        unit = next((u for u in (self.plan or {}).get('report', {}).get('units', []) if b and u['unit'] == b.get('unit_id')), {})
+        if not unit.get('area') or unit.get('page_index') != pi:
+            return None
+        return MV.shifted(unit['area'], self.moved(pi, bid))
+
     def move_items(self, pi):
         return MV.items(self.doc, self.plan, pi, lambda ln: L.line_box(ln, self.plan['ratios'])) if self.plan else []
 
