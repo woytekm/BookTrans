@@ -256,19 +256,31 @@ def test_a_real_click_selects_the_block_under_it(win):
     assert w.zoom == 1.0                                   # the key still zooms
 
 
-def test_font_b_without_a_font_says_so_and_a_chosen_font_is_used_at_once(win, monkeypatch):
+def test_fonts_chosen_from_the_list_or_the_disk_are_used_at_once(win, monkeypatch):
     import gui_render
     import gui_textblock as T
     monkeypatch.setattr(T.messagebox, 'askyesnocancel', lambda *_a, **_k: False)     # the marked text is not kept at the end
     app, w = win
+    assert w.session.fonts().paths['f2'].endswith('ArchivoNarrow[wght].ttf@700')      # font B works without being set
     w.select_block(next(b['block_id'] for b in w.session.doc['pages'][0]['blocks'] if b.get('role') == 'paragraph' and b.get('unit_id')))
     w.open_text()
     tw = w.text_window
     tw.text.tag_add('sel', '1.0', '1.3')
     tw.mark_selection('f2')
-    assert 'no Font B is set' in tw.result.cget('text')
     marked = tw.current()
-    font = str(gui_render.default_fonts('antiqua')['regular']).split('@')[0]
+
+    def pick(key, name):
+        assert name in w.font_boxes[key].cget('values')
+        w.font_boxes[key].set(name)
+        w.font_boxes[key].event_generate('<<ComboboxSelected>>')
+        pump(app, lambda: not w._busy)
+    pick('font', 'Old Standard')
+    assert w.project.render_settings['font'] == 'Old Standard' and w.bv['font'].get() == 'Old Standard'
+    assert w.session.fonts().paths['italic'].endswith('OldStandard-Italic.ttf')
+    assert any(a.endswith('OldStandard-Regular.ttf') for a in w.project.render_command())
+    pick('font', gui_render.FONT_DEFAULT)
+    assert w.project.render_settings['font'] == '' == w.bv['font'].get()
+    font = gui_render.default_fonts('antiqua')['regular']
     monkeypatch.setattr(gui_render.filedialog, 'askopenfilename', lambda **k: '')
     w._browse_font('f2_font')                                        # cancelled: nothing changes
     assert not w.project.render_settings['f2_font'] and not w._busy
@@ -277,9 +289,6 @@ def test_font_b_without_a_font_says_so_and_a_chosen_font_is_used_at_once(win, mo
     pump(app, lambda: not w._busy)
     assert w.project.render_settings['f2_font'] == font and w.session.fonts().paths['f2'] == font
     assert tw.current() == marked and '<f2>' in marked               # the unsaved marking is still there
-    tw.text.tag_add('sel', 'end-5c', 'end-1c')
-    tw.mark_selection('f2')
-    assert 'press Save text' in tw.result.cget('text')
 
 
 def test_mark_selection_wraps_and_clears_tags(win, monkeypatch):

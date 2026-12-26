@@ -25,7 +25,7 @@ from pathlib import Path
 
 import scan_settings
 import spreads
-from typeset import HEADING_RANGE, HTAGS, all_heading_sizes
+from typeset import HEADING_RANGE, HTAGS, all_heading_sizes, library_font
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -72,7 +72,7 @@ DEFAULT_RENDER = {
     'font': '',                 # regular TTF or path@weight ('' = the default font, config/fonts.json); relative to the project
     'bold_font': '',
     'italic_font': '',
-    'f2_font': '',              # "font B" for <f2>...</f2> ('' = the regular font)
+    'f2_font': '',              # "font B" for <f2>...</f2> ('' = typeset.DEFAULT_FONT_B)
     'tracking': 'auto',         # auto: fitted | letter-spacing in em, e.g. 0.05
     'size_scale': 1.0,          # multiplies the fitted font size
     'word_space': 1.0,          # multiplies the natural word space
@@ -162,8 +162,8 @@ def glossary_files(spec, base=None):
 
 
 def _font_path(spec, base):
-    """A font setting (``path`` or ``path@weight`` for a variable font) with a relative path made absolute."""
-    s = str(spec)
+    """A font setting (``path`` or ``path@weight`` for a variable font, or the name of a bundled one) with a relative path made absolute."""
+    s = str(library_font(spec) or spec)
     path, wght = (s.rsplit('@', 1) + [''])[:2] if '@' in s else (s, '')
     p = Path(os.path.expanduser(path))
     p = p if p.is_absolute() or base is None else Path(base) / p

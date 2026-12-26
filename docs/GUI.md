@@ -400,7 +400,7 @@ the translation checks (punctuation, `<i>` markup); a problem is reported in the
 Book tab counts the corrected blocks and lists corrections whose German changed since (*Show…*: their text, *Delete them*).
 `render.py` gets the file too (*Render book…*). *Clear project data* counts it as review work (kept by default). *Mark selection* (since 2026-11-20) wraps the selected words in a markup tag - *Italic* `<i>`, *Bold* `<b>`,
 *Spaced* `<sp>` (Sperrsatz), *Font B* `<f2>`, *Sup* `<sup>` (a note number), *Centre* `<c>` (on their own lines, centred) - or, with *Plain*, removes the tags inside the
-selection; without a selection *Centre*, *Plain* and the heading sizes go for the whole text; *Save text* lays it out. The tags can also be typed. Font B is chosen in the Book tab (*Font B*, below Italic); without one the words are set in the regular font, and the window says so when they are marked. A font picked with *…* is applied at once (since 0.97), with the other values of the tab.
+selection; without a selection *Centre*, *Plain* and the heading sizes go for the whole text; *Save text* lays it out. The tags can also be typed. Font B is chosen in the Book tab (*Font B*, below Italic); without one it is Archivo Narrow Bold (since 0.98). The font fields list the bundled fonts by name (`typeset.LIBRARY`; *(default)* empties the field) and *…* takes a file; either is applied at once, with the other values of the tab, a typed value with *Apply*.
 
 **Glossary window** (since 2026-11-18; `gui_glossary.py`; Project > *Glossary…*, `Cmd/Ctrl+Shift+G`): the central glossary
 folder (shared by all books) with *Change…* / *Show*. Tab *Entries*: every row of the book's layer (`review/glossary.csv`) and

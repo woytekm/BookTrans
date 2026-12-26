@@ -29,6 +29,23 @@ BUILTIN_FONTS = {'regular': 'fonts/CrimsonText-Regular.ttf', 'bold': 'fonts/Crim
                  'fraktur': {'regular': 'fonts/GrenzeGotisch[wght].ttf@350', 'bold': 'fonts/GrenzeGotisch[wght].ttf@550',
                              'italic': 'fonts/GrenzeGotisch[wght].ttf@450'}}
 FONT_SETS = ('auto', 'antiqua', 'fraktur')
+# The bundled fonts by name: a font setting or option may be one of these names instead of a file ({kind: {name: file}}).
+# All SIL OFL (fonts/OFL*.txt), all with the Polish letters.
+LIBRARY = {
+    'regular': {'Crimson Text': 'CrimsonText-Regular.ttf', 'Crimson Pro': 'CrimsonPro-Regular.ttf',
+                'Crimson Pro Light': 'CrimsonPro-Light.ttf', 'Old Standard': 'OldStandard-Regular.ttf',
+                'Libre Bodoni': 'LibreBodoni[wght].ttf@400', 'Besley': 'Besley[wght].ttf@400',
+                'Archivo Narrow': 'ArchivoNarrow[wght].ttf@400', 'Abril Fatface': 'AbrilFatface-Regular.ttf',
+                'Grenze Gotisch': 'GrenzeGotisch[wght].ttf@350'},
+    'bold': {'Crimson Text SemiBold': 'CrimsonText-SemiBold.ttf', 'Crimson Text Bold': 'CrimsonText-Bold.ttf',
+             'Crimson Pro SemiBold': 'CrimsonPro-SemiBold.ttf', 'Old Standard Bold': 'OldStandard-Bold.ttf',
+             'Libre Bodoni Bold': 'LibreBodoni[wght].ttf@700', 'Besley Bold': 'Besley[wght].ttf@700',
+             'Besley Black': 'Besley[wght].ttf@900', 'Archivo Narrow Bold': 'ArchivoNarrow[wght].ttf@700',
+             'Grenze Gotisch Bold': 'GrenzeGotisch[wght].ttf@550'},
+    'italic': {'Crimson Text Italic': 'CrimsonText-Italic.ttf', 'Crimson Pro Italic': 'CrimsonPro-Italic.ttf',
+               'Crimson Pro Light Italic': 'CrimsonPro-LightItalic.ttf', 'Old Standard Italic': 'OldStandard-Italic.ttf',
+               'Libre Bodoni Italic': 'LibreBodoni-Italic[wght].ttf@400', 'Besley Italic': 'Besley-Italic[wght].ttf@400'}}
+DEFAULT_FONT_B = 'Archivo Narrow Bold'          # <f2> when a book names no font B
 SINGLE_LETTER = {'a', 'i', 'o', 'u', 'w', 'z'}      # Polish: do not end a line with these
 RMIN, RMAX = 0.75, 2.0           # allowed word-space stretch (1 = natural)
 
@@ -86,7 +103,20 @@ def family_of(regular, style):
     return None
 
 
+def library_font(name):
+    """The file (``path`` or ``path@weight``) of a bundled font by its name in ``LIBRARY``, or None."""
+    key = ' '.join(str(name or '').lower().split())
+    for fonts in LIBRARY.values():
+        for n, spec in fonts.items():
+            if n.lower() == key:
+                return str(ROOT / 'fonts' / spec)
+    return None
+
+
 def _resolve(spec, base=ROOT):
+    known = library_font(spec)
+    if known:
+        return known
     path, wght = font_spec(spec)
     p = Path(os.path.expanduser(path))
     if not p.is_absolute():
@@ -137,7 +167,7 @@ def default_fonts(face='antiqua'):
 class Fonts:
     """The regular, bold and italic font of the rebuilt text.  Without a regular font: the configured default
     for ``face`` (``config/fonts.json`` or ``$BOOKTRANS_FONTS``, see ``default_fonts``).  A font is a TTF/OTF path, or ``path@weight`` for a
-    variable font.  Without bold / italic, siblings of the regular file are used (``X-Regular.ttf`` ->
+    variable font, or the name of a bundled one (``LIBRARY``).  Without bold / italic, siblings of the regular file are used (``X-Regular.ttf`` ->
     ``X-SemiBold.ttf``, ``X-Italic.ttf``), else the regular font itself; nothing is mixed in from another family."""
 
     def __init__(self, regular=None, bold=None, italic=None, f2=None, face='antiqua'):
@@ -149,6 +179,7 @@ class Fonts:
             regular = d['regular']
             bold = bold or d['bold']
             italic = italic or d['italic']
+        regular, bold, italic, f2 = (library_font(x) or x for x in (regular, bold, italic, f2))
         reg = str(regular)
         for spec in (reg, bold, italic, f2):
             if spec and not Path(font_spec(str(spec))[0]).is_file():
@@ -157,7 +188,9 @@ class Fonts:
         self.paths = {'regular': reg,
                       'bold': str(bold) if bold else (family_of(reg, 'bold') or reg),
                       'italic': str(italic) if italic else (family_of(reg, 'italic') or reg),
-                      'f2': str(f2) if f2 else reg}           # "font B" (<f2>): another typeface, e.g. for quotations
+                      'f2': str(f2) if f2 else library_font(DEFAULT_FONT_B)}   # "font B" (<f2>): another typeface, e.g. for run-in titles
+        if not Path(font_spec(self.paths['f2'])[0]).is_file():
+            self.paths['f2'] = reg
         self._cache = {}
         self._ratios = {}
         self._lacks = {}

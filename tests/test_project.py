@@ -363,6 +363,11 @@ def test_font_b_setting_goes_to_render(tmp_path):
     assert DEFAULT_RENDER['f2_font'] == ''
     with pytest.raises(Exception):
         check_render(dict(DEFAULT_RENDER, f2_font=str(tmp_path / 'missing.ttf')))
+    with pytest.raises(Exception):
+        check_render(dict(DEFAULT_RENDER, font='No Such Font'))
+    check_render(dict(DEFAULT_RENDER, font='Old Standard', f2_font='Besley Black'))          # bundled fonts by name
+    import project
+    assert str(project._font_path('Old Standard', tmp_path)).endswith('fonts/OldStandard-Regular.ttf')
 
 
 def test_command_with_spreads_to_redo(tmp_path, scans):
