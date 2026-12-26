@@ -180,6 +180,33 @@ def test_raised_digits_in_a_font_b_without_them():
     assert TS.note_digits('Pogoda⁵', f) == 'Pogoda⁵'
 
 
+def _set(text, W=600, justify=True):
+    f = TS.Fonts('Old Standard')
+    return TS.typeset(TS.keep_spaces(text), f.get('regular', 40), W, 0, justify, fonts_for=lambda st: f.get(st, 40))[0]
+
+
+@pytest.mark.parametrize('a, b', [('Ala ma kota', 'Ala ma    kota'), ('<b>Ala ma</b> kota', '<b>Ala ma </b>   kota')])
+def test_every_typed_space_has_a_width(a, b):
+    one, four = _set(a)[0], _set(b)[0]
+    assert four['width'] - one['width'] == pytest.approx(3 * one['space'])
+    assert not any(TS.KEPT in w[0] for w in TS.line_words(four))                 # never drawn
+
+
+def test_spaces_at_the_start_of_a_line():
+    first, second = _set('  Ala\n    ma kota')
+    for ln, n in ((first, 2), (second, 4)):
+        w = TS.line_words(ln)
+        assert w[0] == ['', pytest.approx(n * ln['space']), {'join': True}] and w[1][0] in ('Ala', 'ma')
+
+
+def test_typed_spaces_at_a_break_and_in_the_rest_of_a_paragraph():
+    text = 'Bardzo długi     wiersz który musi     się złamać     w kilku     miejscach tekstu i dalej     jeszcze'
+    lines = _set(text)
+    assert len(lines) > 2 and all(ln['width'] <= 600.5 for ln in lines)
+    assert all(ln['width'] == pytest.approx(600) for ln in lines[:-1])           # still justified
+    assert TS.text_of(lines) == TS.keep_spaces(text)                             # none lost when it goes on on the next page
+
+
 def test_project_settings(tmp_path):
     scans = tmp_path / 'scans'
     scans.mkdir()

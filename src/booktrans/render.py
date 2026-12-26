@@ -50,7 +50,9 @@ def draw_line(draw, line, font, S, ink, hyph_char='-', fonts=None):
         f = fonts.get(meta['style'], line['size'] * S) if meta.get('style') and fonts else font
         tr = meta.get('track', line.get('track', 0.0)) * S
         y = base - (SUP_RAISE * line['size'] * S if str(meta.get('style', '')).startswith('sup_') else 0.0)
-        if tr > 0:
+        if not t:                             # spaces at the start of a line
+            pass
+        elif tr > 0:
             for k, ch in enumerate(t):
                 draw.text((cx + f.getlength(t[:k]) + tr * k, y), ch, font=f, fill=ink, anchor='ls')
         else:

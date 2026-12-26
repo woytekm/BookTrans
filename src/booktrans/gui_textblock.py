@@ -8,9 +8,14 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from gui_widgets import MOD, MOD_LABEL, MUTED, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG
-from typeset import HTAGS, TAG as TAG_RE
+from typeset import HTAGS, TAG as TAG_RE, strip_tags
 
 MARKS = (('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('f2', 'Font B'), ('sup', 'Sup'), ('c', 'Centre'), ('', 'Plain'))
+
+
+def _trim(text):
+    """A text without spaces after it.  Spaces before it and new lines around it are kept: they show on the page."""
+    return text.rstrip(' \t')
 
 
 class TextBlockWindow(tk.Toplevel):
@@ -71,10 +76,10 @@ class TextBlockWindow(tk.Toplevel):
 
     # ------------------------------------------------------------------ the block shown
     def current(self):
-        return self.text.get('1.0', 'end-1c').strip()
+        return _trim(self.text.get('1.0', 'end-1c'))
 
     def unsaved(self):
-        return self.uid is not None and self.current() != self.loaded.strip()
+        return self.uid is not None and self.current() != _trim(self.loaded)
 
     def refresh(self):
         """Show the block selected in the render window; a text being typed for the same block stays."""
@@ -82,7 +87,7 @@ class TextBlockWindow(tk.Toplevel):
         uid = info['unit'] if info else None
         self.title('Text block %s – page %s' % (info['block'], self.win.session.page_label(self.win.pi)) if info else 'Text block')
         typing = uid is not None and uid == self.uid and self.unsaved()
-        if uid is None or uid != self.uid or not typing and self.current() != info['text'].strip():
+        if uid is None or uid != self.uid or not typing and self.current() != _trim(info['text']):
             self.text.configure(state='normal')
             self.text.delete('1.0', 'end')
             self.text.insert('1.0', info['text'] if info else '')
@@ -136,7 +141,7 @@ class TextBlockWindow(tk.Toplevel):
         if not self.uid:
             return False
         pl = self.current()
-        if not pl:
+        if not strip_tags(pl).strip():
             self.status('An empty text would remove the block\'s translation: use "keep the original" (Block tab) or Machine '
                         'translation instead.', 'warn')
             return False
@@ -185,7 +190,8 @@ class TextBlockWindow(tk.Toplevel):
         sel = t.get(a, b)
         if tag == 'c' or tag in HTAGS:                          # one size, centred once
             sel = re.sub('</?(?:%s)>' % ('c' if tag == 'c' else 'h[1-8]'), '', sel)
-        new = TAG_RE.sub('', sel) if not tag else '<%s>%s</%s>' % (tag, sel, tag)
+        head, sel, tail = re.fullmatch(r'(\n*)(.*?)(\n*)', sel, re.S).groups()       # new lines around it stay outside the tags
+        new = head + (TAG_RE.sub('', sel) if not tag else '<%s>%s</%s>' % (tag, sel, tag)) + tail
         t.delete(a, b)
         t.insert(a, new)
         t.tag_remove('sel', '1.0', 'end')

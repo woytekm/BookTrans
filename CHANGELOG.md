@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.100 — Every typed space and new line counts
+
+- Several spaces in a row, and spaces at the start of a line, now show on the page in a text corrected by hand. Until now they were drawn as one, or not at all. Each extra space has the width of an ordinary word space and is not stretched in a justified line; at the end of a line they take no room. A machine translation is laid out as before.
+- Empty lines typed in a text corrected by hand make empty lines on the page: before the text, inside it and after it. Until now the window removed those around the text when it saved, and the layout dropped those inside it (so since 0.55). An empty line is one line of the text's own size, also in a heading.
+- A new line in a heading outside the text flow gives the heading one more line and lets the text below start lower; before, the type was made smaller and the line was reported as overflow. On a title page such a text takes the free room around it, as with H1 to H8.
+- Empty lines at the end of a text do nothing in captions, footnotes, contents entries and on title pages, nor at the foot of a page.
+- Marking a whole line (Bold, H3 …) no longer takes its line end into the marking. Such a line end in older corrections still does nothing, so finished pages stay as they were.
+- *Format text block…* keeps spaces typed before the first word.
+
 ## 0.99 — Rum Raisin
 
 - New bundled font: Rum Raisin (SIL Open Font License), narrow, dark and rounded, for titles in the manner of the Secession. One weight, no italic.

@@ -143,6 +143,11 @@ Now a paragraph **never starts before the page it started on in the original**, 
   of size factor, 400 per em of letter-spacing that differs from the page before, so facing pages match).
 - The choice looks one page ahead: a candidate is judged by its own cost plus the best cost of the next page
   after it. Candidates are tried in order of visual cost and the search stops when no later one can win.
+- Spaces typed by a human (since 0.100, `typeset.keep_spaces`, edited texts only): of several in a row the first is the word space, which
+  justification stretches; the others, and those at the start of a line, have a fixed width and vanish at the end of a line
+- Empty lines typed by a human (since 0.100, `typeset.keep_blank_lines`) are lines of their own that take a slot and are not drawn;
+  a page neither ends nor begins with one of a paragraph that goes on. A heading in a fixed frame gets a line more for each typed new line, and the body
+  text under it starts lower (`floors`, as for captions); empty lines at the end of a caption, footnote, contents entry or title page text are dropped
 - A paragraph that does not fit is split at a line break; the rest is typeset again with the next page's fit
   (no indent). Orphan: a paragraph's first line alone at the foot moves to the next page. Widow: its last line
   alone at the head of the next page takes one more line with it.

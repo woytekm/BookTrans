@@ -29,7 +29,8 @@ import re
 import numpy as np
 
 import areas
-from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags, heading_level
+from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags, heading_level, keep_spaces, \
+    keep_blank_lines, drop_end_blanks, is_blank
 
 SCHEMA = 'booktrans.layout/1'
 M = 8                            # text is measured at M x the working size (sub-pixel precision)
@@ -553,6 +554,8 @@ class _Flow:
                 else:
                     extra_cost += COST_OVERFLOW * k
             room = n - i
+            while sum(need) > room and is_blank(lines[-1]):     # empty lines typed at the end stay behind at a page's foot
+                lines, need = lines[:-1], need[:-1]
             if sum(need) <= room:
                 placed.append((it, lines, i)); i += sum(need)
                 if it['fresh']:
@@ -561,7 +564,10 @@ class _Flow:
             cut, used = 0, 0
             while cut < len(lines) and used + need[cut] <= room:
                 used += need[cut]; cut += 1
-            if it['fresh'] and cut == 1 and len(lines) > 1:
+            text_above = sum(not is_blank(l) for l in lines[:cut])
+            if not text_above:
+                cut = 0
+            elif it['fresh'] and text_above == 1 and len(lines) - cut > 0:
                 cut = 0; breaks += 1; orphan = it['unit']  # orphan: the first line alone at the foot
             elif len(lines) - cut == 1 and cut >= 2:
                 cut -= 1; breaks += 1                      # widow: the last line alone at the next head
@@ -569,6 +575,8 @@ class _Flow:
                 placed.append((it, lines[:cut], i)); i += sum(need[:cut])
                 if it['fresh']:
                     started.append(it['unit'])
+                while is_blank(lines[cut]):                    # nor does the next page begin with one
+                    cut += 1
                 new_carry = {'unit': it['unit'], 'text': text_of(lines[cut:]), 'fresh': False,
                              'lines': len(lines) - cut}
             break
@@ -633,6 +641,8 @@ class _Flow:
                                      self.indent if it['fresh'] else 0.0)
             for line in lines:
                 k += line_need(line, size, slot['pitch'])
+                if is_blank(line):
+                    continue
                 plan_pages[pi]['lines'].append(_plan_line(line, it['unit'], slot['block'], 'paragraph', 'regular', size,
                                                           track, _middle(line, slot['x1'], slot['x1'], slot['x2']), slot['top'] + k * slot['pitch'] + r['asc'] * size,
                                                           overflow=True))
@@ -661,6 +671,8 @@ class _Flow:
                 j = i0
                 for k, line in enumerate(lines):
                     j += line_need(line, st['size'], slots[min(j, len(slots) - 1)]['pitch'])
+                    if is_blank(line):
+                        continue
                     s = slots[min(j - 1, len(slots) - 1)]          # a heading line sits on the last of its slots
                     plan_pages[pi]['lines'].append(_plan_line(line, u, s['block'], 'paragraph', 'regular', st['size'],
                                                               st['track'], _middle(line, s['x1'], s['x1'], s['x2']),
@@ -712,14 +724,16 @@ def line_need(line, size, pitch):
 
 def _forced_breaks_only_by_hand(units):
     """A newline in a text corrected by hand (``edited``, ``text_edits.py``) is a forced line break; in a machine
-    translation it is a space (a model's stray newline must not break a line)."""
+    translation it is a space (a model's stray newline must not break a line).  Likewise several spaces in a row and spaces
+    at the start of a line, and empty lines: all of them count in a text corrected by hand (``typeset.keep_spaces``,
+    ``keep_blank_lines``)."""
     out = {}
     for u, v in units.items():
         pl = v.get('pl') if isinstance(v, dict) else None
-        if isinstance(pl, str) and '\n' in pl:
-            pl = '\n'.join(ln.strip() for ln in pl.strip().split('\n') if ln.strip()) if v.get('edited') \
-                else ' '.join(pl.split())
-            v = dict(v, pl=pl)
+        if isinstance(pl, str) and v.get('edited'):
+            v = dict(v, pl=keep_spaces(keep_blank_lines(pl)))
+        elif isinstance(pl, str) and '\n' in pl:
+            v = dict(v, pl=' '.join(pl.split()))
         out[u] = v
     return out
 
@@ -1056,6 +1070,7 @@ def _sized_unit(page, uid, b, text, fonts, ratios, plan_page, noise, style, uppe
     """A line of a title page with heading sizes set by hand (``<h1>``…``<h8>``), or too long for its frame: it takes the free room around it, about
     the place it was printed, and is made no larger than that room holds.  -> its report entry, or None (not even at the
     size of the original)."""
+    text = drop_end_blanks(text)
     lo, hi, top, bottom = _free_box(page, b, noise, anchor)
     if max_width:
         keep = max_width * (b['bbox'][2] - b['bbox'][0])
@@ -1074,8 +1089,12 @@ def _sized_unit(page, uid, b, text, fonts, ratios, plan_page, noise, style, uppe
         size *= 0.97
     else:
         return None
-    y = min(max((b['bbox'][1] + b['bbox'][3] - sum(heights)) / 2, top), bottom - sum(heights))
+    lead = next((k for k, ln in enumerate(lines) if not is_blank(ln)), 0)       # empty lines above it move the text down
+    y = min(max((b['bbox'][1] + b['bbox'][3] - sum(heights[lead:])) / 2, top), bottom - sum(heights))
     for ln, h in zip(lines, heights):
+        if is_blank(ln):
+            y += h
+            continue
         width, own = ln['width'] / M, size * ln['scale']
         x = lo if anchor == 'left' else hi - width if anchor == 'right' else (lo + hi - width) / 2
         plan_page['lines'].append(_plan_line(ln, uid, b['block_id'], b['role'], style, size, 0.0, _middle(ln, x, lo, hi),
@@ -1153,15 +1172,19 @@ ENTRY_LEADING = 1.25             # the closest lines of a contents entry that ne
 
 
 def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pages, base=None, size_cap=None,
-                noise=(), emit=True, floors=None, centred=None, title=False):
+                noise=(), emit=True, floors=None, centred=None, title=False, by_hand=False):
     """Set a heading, caption, byline or footnote in its frame.  Captions (``base``: the shared size and spacing of
     their kind, ``size_cap``: the largest size allowed, to match the other captions of the page) take room from the
     free space around them, follow their figure's alignment and are never hyphenated.  A caption that does not fit
     over a body paragraph takes up to ``CAPTION_PUSH_LINES`` of its lines instead of overflowing; its ink bottom plus
     the kept gap goes to ``floors`` ({page index: [(x1, x2, top, floor)]}) so the body flow starts below it.
     ``centred``: the widest width of a line of a title page, which stays on its centre (``title_lines``).
-    ``title``: a text of a title page; heading sizes set by hand may take the free room around it (``_sized_unit``)."""
+    ``title``: a text of a title page; heading sizes set by hand may take the free room around it (``_sized_unit``).
+    ``by_hand``: the text was corrected by a human.  New lines typed in a heading (or another text with a place of its own) add lines to its frame, and the body text below starts lower."""
     first = frames[0][1]
+    grows = by_hand and '\n' in text and len(frames) == 1 and not title and first['role'] not in ('caption', 'footnote', 'contents_entry')
+    if not grows:
+        text = drop_end_blanks(text)
     page = doc['pages'][frames[0][0]]
     adj = settings['blocks'].get(first['block_id'], {})
     tracking, size_scale, word_space = settings['tracking'], settings['size_scale'], settings['word_space']
@@ -1237,7 +1260,7 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                           word_space, adj.get('max_width'))
         return res and dict(res, page_index=frames[0][0], **({'adjusted': sorted(adj)} if adj else {}))
     title = title and emit and len(frames) == 1
-    if title and heading_level(re.findall(r'<(h\d)>', text)):
+    if title and (by_hand and '\n' in text or heading_level(re.findall(r'<(h\d)>', text))):
         res = in_free_room()
         if res:
             return res
@@ -1245,6 +1268,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         mw = float(adj['max_width'])
         Ws = sorted({W0 * min(k, mw) for k in (1.0, 1.06, 1.12, 1.2, 1.3)} | {W0 * mw})
     hyph = first['role'] not in ('caption', 'heading', 'contents_entry')
+    if grows:
+        extra += text.count('\n')
     caps = [capacity] + ([capacity + extra] if extra else [])
     tops0 = line_tops(first)
     roomy = caption and len(frames) == 1           # its lines may take the free space, at a leading fitting the size
@@ -1388,6 +1413,9 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                 if li >= len(lines):
                     break
                 line = lines[li]
+                if is_blank(line):
+                    li += 1
+                    continue
                 width = line['width'] / M
                 x = x2 - width if anchor == 'right' else ((x1 + x2) / 2 - width / 2 if anchor == 'center' else x1)
                 x = _middle(line, x, x1, x2)
@@ -1401,6 +1429,11 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                 li += 1
         if first.get('page_ref'):
             _leader(page, first, plan_pages[frames[0][0]], uid, size)
+        if grows and floors is not None and len(lines) + ex > len(tops):
+            mine = [ln for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid]
+            foot = tops[-1] + (len(lines) + ex - len(tops)) * pitch + asc + r['desc'] * size
+            if mine:                                  # the text below starts under the added lines
+                floors.setdefault(frames[0][0], []).append((x1, x2, tops[0], foot))
         if caption and len(frames) == 1:
             mine = [ln for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid]
             _keep_clear_of_figure(page, first, mine, asc, r['desc'] * size, size, noise)
@@ -1647,7 +1680,8 @@ def make_plan(doc, trans, fonts, settings=None):
         cap = page_cap.get((chains[uid][0][0], bases[uid][0])) if uid in bases else None
         report['units'].append(_fixed_unit(doc, uid, chains[uid], tr[uid]['pl'].strip(), fonts, ratios, st, report,
                                            plan['pages'], base=bases.get(uid) or entry_type.get(uid), size_cap=cap, noise=noise,
-                                           floors=floors, centred=centred.get(chains[uid][0][1]['block_id']), title=own_place(chains[uid])))
+                                           floors=floors, centred=centred.get(chains[uid][0][1]['block_id']), title=own_place(chains[uid]),
+                                           by_hand=bool(tr[uid].get('edited'))))
     unit_info = {}
     if body_units:
         flow = _Flow(doc, tr, fonts, st, chains, body_units, ratios, report, floors)

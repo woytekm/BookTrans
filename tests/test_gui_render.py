@@ -233,6 +233,38 @@ def test_block_text_is_corrected_by_hand_and_reverted(win):
     assert not s.text_of(cap['unit_id'])[3] and '0 block(s)' in w.edits_lbl.cget('text')
 
 
+def test_new_lines_and_spaces_around_a_text_are_saved(win):
+    app, w = win
+    s = w.session
+    uid = next(ln['unit'] for ln in s.plan['pages'][0]['lines'] if ln['role'] == 'paragraph')
+    w.select_block(next(ln['block'] for ln in s.plan['pages'][0]['lines'] if ln['unit'] == uid))
+    w.open_text()
+    tw = w.text_window
+    old = s.text_of(uid)[1]
+    first = lambda: next(ln for ln in s.plan['pages'][0]['lines'] if ln['unit'] == uid)['baseline']
+    y = first()
+    assert not tw.unsaved()
+    tw.text.insert('1.0', '\n')
+    assert tw.unsaved() and tw.save()
+    pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
+    assert s.text_of(uid)[1] == '\n' + old and s.text_of(uid)[3] and first() > y + 5
+    assert tw.text.get('1.0', 'end-1c') == '\n' + old and not tw.unsaved()       # it stays in the window
+    tw.text.delete('1.0', '2.0')                                                 # taken out again: the machine's text
+    assert tw.save()
+    pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
+    assert not s.text_of(uid)[3] and first() == y
+    tw.text.delete('1.0', 'end')
+    tw.text.insert('1.0', 'Tytuł\n')
+    tw.text.tag_add('sel', '1.0', '2.0')
+    tw.mark_selection('b')
+    assert tw.current() == '<b>Tytuł</b>\n'                                       # the line end stays outside
+    tw.text.delete('1.0', 'end')
+    tw.text.insert('1.0', '\n \n')                                               # nothing but empty lines: not a text
+    assert not tw.save()
+    tw.text.delete('1.0', 'end')
+    tw.text.insert('1.0', old)
+
+
 def test_a_real_click_selects_the_block_under_it(win):
     """Regression: the zoom key '1' was bound as '<1>', which Tk reads as mouse button 1 - every click zoomed to 100 %
     and replaced the click handler, so no block could be selected."""
