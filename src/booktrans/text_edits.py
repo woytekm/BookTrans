@@ -133,7 +133,7 @@ def set_edit(data, german, uid, pl, machine=None):
     """Store a human text for the unit with this German (``pl`` equal to the ``machine`` text removes the edit).
     -> the fingerprint."""
     fp = fingerprint(german)
-    if machine is not None and pl.strip() == str(machine).strip():
+    if machine is not None and pl.rstrip(' ') in (str(machine).rstrip(' '), str(machine).strip()):
         data['edits'].pop(fp, None)
     else:
         data['edits'][fp] = {'pl': pl, 'unit': uid, 'german': german, 'saved': time.strftime('%Y-%m-%dT%H:%M')}

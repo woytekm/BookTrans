@@ -652,7 +652,7 @@ def test_a_newline_forces_a_line_break_and_survives_text_of():
     ff = lambda st: _fonts().get(st, 8 * 16)
     lines, _ = typeset('<b>— 3 —</b>\nA. <i>Uwagi</i> ogólne.', f, 8 * 300, 0.0, True, fonts_for=ff)
     assert len(lines) == 2 and text_of(lines) == '<b>— 3 —</b>\nA. <i>Uwagi</i> ogólne.'
-    lines, _ = typeset('a\n\n  b', f, 8 * 300, 0.0, True)         # blank lines do not make empty lines
+    lines, _ = typeset('a\n\n  b', f, 8 * 300, 0.0, True)         # empty lines count in a human's text only (keep_blank_lines)
     assert [[w[0] for w in line_words(ln)] for ln in lines] == [['a'], ['b']]
 
 
@@ -674,6 +674,71 @@ def test_newlines_break_lines_only_in_a_text_corrected_by_hand(tmp_path):
     plan = L.make_plan(doc, {'units': {'u1': {'pl': pl, 'edited': True}, 'u2': {'pl': _pl(200)}}}, _fonts())
     lines = [ln for pg in plan['pages'] for ln in pg['lines'] if ln['unit'] == 'u1']
     assert [w[0] for w in lines[-1]['words']] == ['Ostatnia', 'linia.']
+
+
+def test_several_spaces_count_only_in_a_text_corrected_by_hand(tmp_path):
+    h = _para('h', 'uh', 1, 100, 500, 40)
+    h['role'] = 'heading'
+    doc = _doc(tmp_path, [[h, _para('p', 'u1', 6, 40, 560, 140)]])
+    width = {}
+    for text in ('A. Uwagi', '  A.    Uwagi'):
+        for edited in (True, False):
+            plan = L.make_plan(doc, {'units': {'uh': {'pl': text, 'edited': edited}, 'u1': {'pl': _pl(380)}}}, _fonts())
+            ln, = [ln for ln in plan['pages'][0]['lines'] if ln['unit'] == 'uh']
+            width[text, edited] = ln['width'] / ln['size']
+    assert width['  A.    Uwagi', False] == pytest.approx(width['A. Uwagi', False], abs=0.02)
+    assert width['  A.    Uwagi', True] > width['A. Uwagi', True] + 0.8
+
+
+def _heading_page(tmp_path, text, role='heading', edited=True):
+    h = _para('h', 'uh', 1, 100, 500, 40)
+    h['role'] = role
+    doc = _doc(tmp_path, [[h, _para('p', 'u1', 14, 40, 560, 80 if role == 'heading' else 62)]])
+    plan = L.make_plan(doc, {'units': {'uh': {'pl': text, 'edited': edited}, 'u1': {'pl': _pl(300)}}}, _fonts())
+    lines = plan['pages'][0]['lines']
+    return [ln for ln in lines if ln['unit'] == 'uh'], [ln for ln in lines if ln['unit'] == 'u1'], plan
+
+
+@pytest.mark.parametrize('role', ['heading', 'paragraph'])
+@pytest.mark.parametrize('tag', ['%s', '<b>%s</b>'])
+def test_empty_lines_typed_by_hand_show_on_the_page(tmp_path, role, tag):
+    one, body, _ = _heading_page(tmp_path, tag % 'Uwagi ogólne', role)
+    step = 22
+    for text, first, last, below in ((tag % '\nUwagi ogólne', 1, 1, 1), ('\n' + tag % 'Uwagi ogólne', 1, 1, 1),
+                                     (tag % 'Uwagi ogólne' + '\n', 0, 0, 1), (tag % 'Uwagi\n\nogólne', 0, 2, 2)):
+        got, under, plan = _heading_page(tmp_path, text, role)
+        assert [w[0] for ln in got for w in ln['words']] == ['Uwagi', 'ogólne'], text
+        assert got[0]['size'] == pytest.approx(one[0]['size'], abs=0.01), text          # not made smaller
+        assert not any(ln.get('overflow') for ln in got)
+        d = [got[0]['baseline'] - one[0]['baseline'], got[-1]['baseline'] - one[0]['baseline'], under[0]['baseline'] - body[0]['baseline']]
+        assert d[0] == pytest.approx(first * step, abs=0.6 * step) and (d[0] > 5) == (first > 0), (text, d)
+        assert d[1] == pytest.approx(last * step, abs=0.7 * step), (text, d)
+        assert under[0]['baseline'] - got[-1]['baseline'] > 0.8 * step, (text, d)
+        assert d[2] >= 0 and (role == 'heading' or d[2] > 5), (text, d)
+        assert got[0]['x'] == pytest.approx(one[0]['x'], abs=0.1) or 'ogólne' not in [w[0] for w in got[0]['words']]
+
+
+def test_a_line_end_marked_with_the_line_is_no_empty_line(tmp_path):
+    a, b, _ = _heading_page(tmp_path, '<b>Uwagi ogólne</b>')
+    c, d, _ = _heading_page(tmp_path, '<b>Uwagi ogólne\n</b>')
+    assert [ln['baseline'] for ln in a + b] == [ln['baseline'] for ln in c + d]
+
+
+def test_empty_lines_of_a_machine_translation_do_not_count(tmp_path):
+    a, b, _ = _heading_page(tmp_path, 'Uwagi ogólne', edited=False)
+    c, d, _ = _heading_page(tmp_path, '\nUwagi\n\nogólne\n', edited=False)
+    assert [ln['baseline'] for ln in a + b] == [ln['baseline'] for ln in c + d]
+
+
+def test_a_page_neither_ends_nor_begins_with_an_empty_line(tmp_path):
+    p1, p2 = _para('p1', 'u1', 6, 40, 560, 100), _para('p2', 'u2', 6, 40, 560, 100)
+    text = _pl(330) + '\n\n\n\n' + _pl(200)
+    plan = L.make_plan(_doc(tmp_path, [[p1], [p2]]), {'units': {'u1': {'pl': text, 'edited': True}, 'u2': {'pl': _pl(100)}}}, _fonts())
+    second = [ln for ln in plan['pages'][1]['lines'] if ln['unit'] == 'u1']
+    top = L.make_plan(_doc(tmp_path, [[p1], [p2]]), {'units': {'u1': {'pl': _pl(330)}, 'u2': {'pl': _pl(100)}}}, _fonts())['pages'][1]['lines'][0]
+    assert second and min(ln['baseline'] for ln in second) == pytest.approx(top['baseline'], abs=1)
+    words = lambda t: ''.join(t.split()).replace('-', '')
+    assert words(''.join(_words_of(plan, 'u1'))) == words(text)
 
 
 # ---------------------------------------------------------------- heading sizes (<h1>…<h8>), centred lines
