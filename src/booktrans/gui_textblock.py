@@ -8,9 +8,10 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from gui_widgets import MOD, MOD_LABEL, MUTED, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG
-from typeset import HTAGS, TAG as TAG_RE, strip_tags
+from typeset import EXTRA_FONTS, HTAGS, TAG as TAG_RE, strip_tags
 
-MARKS = (('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('f2', 'Font B'), ('sup', 'Sup'), ('c', 'Centre'), ('', 'Plain'))
+MARKS = (('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('sup', 'Sup'), ('c', 'Centre'), ('', 'Plain'))
+FONTS = (('font', 'Default font'), *EXTRA_FONTS.items())
 
 
 def _trim(text):
@@ -32,34 +33,34 @@ class TextBlockWindow(tk.Toplevel):
         self.head = ttk.Label(body, text='', font=('TkDefaultFont', 11, 'bold'))
         self.head.grid(row=0, column=0, sticky='w')
         self.markup_btns = []
-        for row, (label, marks) in enumerate((('Mark selection:', MARKS), ('Heading size:', [(t, t.upper()) for t in HTAGS])), 1):
+        for row, (label, marks) in enumerate((('Mark selection:', MARKS), ('Font:', FONTS), ('Heading size:', [(t, t.upper()) for t in HTAGS])), 1):
             f = ttk.Frame(body)
             f.grid(row=row, column=0, sticky='w', pady=(6, 0) if row == 1 else (2, 0))
             ttk.Label(f, text=label, foreground=MUTED, width=13).pack(side='left')
             for tag, name in marks:
-                bt = ttk.Button(f, text=name, width=6 if row == 1 else 3, command=lambda t=tag: self.mark_selection(t))
+                bt = ttk.Button(f, text=name, width=(6, 9, 3)[row - 1], command=lambda t=tag: self.mark_selection(t))
                 bt.pack(side='left', padx=(0, 2))
                 self.markup_btns.append(bt)
         self.text = tk.Text(body, wrap='word', width=60, height=10, bg=TEXT_BG, fg=TEXT_FG, selectbackground=SEL_BG,
                             selectforeground=SEL_FG, insertbackground=TEXT_FG, relief='flat', state='disabled', padx=8, pady=6,
                             undo=True, font=('TkDefaultFont', 14))
-        self.text.grid(row=3, column=0, sticky='nsew', pady=(8, 0))
+        self.text.grid(row=4, column=0, sticky='nsew', pady=(8, 0))
         bb = ttk.Frame(body)
-        bb.grid(row=4, column=0, sticky='we', pady=(8, 0))
+        bb.grid(row=5, column=0, sticky='we', pady=(8, 0))
         self.save_btn = ttk.Button(bb, text='Save text', command=self.save)
         self.save_btn.pack(side='left')
         self.revert_btn = ttk.Button(bb, text='Machine translation', width=18, command=self.revert)
         self.revert_btn.pack(side='left', padx=6)
         ttk.Button(bb, text='Close', command=self.close).pack(side='right')
-        ttk.Label(body, text='German original', foreground=MUTED).grid(row=5, column=0, sticky='w', pady=(10, 0))
+        ttk.Label(body, text='German original', foreground=MUTED).grid(row=6, column=0, sticky='w', pady=(10, 0))
         self.german = tk.Text(body, wrap='word', width=60, height=6, bg=TEXT_BG, fg=MUTED, relief='flat', state='disabled',
                               padx=8, pady=6)
-        self.german.grid(row=6, column=0, sticky='nsew', pady=(2, 0))
+        self.german.grid(row=7, column=0, sticky='nsew', pady=(2, 0))
         self.result = ttk.Label(body, text='', foreground=MUTED, justify='left', wraplength=600)
-        self.result.grid(row=7, column=0, sticky='we', pady=(8, 0))
+        self.result.grid(row=8, column=0, sticky='we', pady=(8, 0))
         body.columnconfigure(0, weight=1)
-        body.rowconfigure(3, weight=3, minsize=90)
-        body.rowconfigure(6, weight=1, minsize=50)
+        body.rowconfigure(4, weight=3, minsize=90)
+        body.rowconfigure(7, weight=1, minsize=50)
         body.bind('<Configure>', lambda e: self.result.configure(wraplength=max(200, e.width - 30)))
         self.bind('<Escape>', lambda _e: self.close())
         for key in ('s', 'Return'):
@@ -174,8 +175,9 @@ class TextBlockWindow(tk.Toplevel):
         self.refresh()
 
     def mark_selection(self, tag):
-        """Wrap the selected text in ``<tag>…</tag>`` (i, b, sp, f2, sup, c, h1…h8), or with ``''`` remove the markup tags
-        inside the selection; another heading size replaces the one that is there.  A heading size, *Centre* and *Plain* go
+        """Wrap the selected text in ``<tag>…</tag>`` (i, b, sp, f2 to f4, sup, c, h1…h8), or with ``''`` remove the markup tags
+        inside the selection; another heading size or typeface replaces the one that is there;
+        ``'font'`` puts the words back in the default font and leaves their other markings.  A heading size, *Centre*, *Default font* and *Plain* go
         for the whole text when nothing is selected.  The text is not saved: *Save text* shows it on the page."""
         t = self.text
         if str(t.cget('state')) != 'normal':
@@ -183,18 +185,52 @@ class TextBlockWindow(tk.Toplevel):
         try:
             a, b = t.index('sel.first'), t.index('sel.last')
         except tk.TclError:
-            if tag and tag != 'c' and tag not in HTAGS or not self.current():
+            if tag and tag not in ('c', 'font') + HTAGS or not self.current():
                 self.status('Select some words of the translation first, then choose the marking.')
                 return
             a, b = '1.0', t.index('end-1c')
         sel = t.get(a, b)
         if tag == 'c' or tag in HTAGS:                          # one size, centred once
             sel = re.sub('</?(?:%s)>' % ('c' if tag == 'c' else 'h[1-8]'), '', sel)
+        if tag == 'font':
+            self._default_font(a, b, sel)
+            return
+        if tag in EXTRA_FONTS:                                  # one typeface
+            sel = re.sub('</?(?:%s)>' % '|'.join(EXTRA_FONTS), '', sel)
         head, sel, tail = re.fullmatch(r'(\n*)(.*?)(\n*)', sel, re.S).groups()       # new lines around it stay outside the tags
         new = head + (TAG_RE.sub('', sel) if not tag else '<%s>%s</%s>' % (tag, sel, tag)) + tail
         t.delete(a, b)
         t.insert(a, new)
         t.tag_remove('sel', '1.0', 'end')
         t.tag_add('sel', a, '%s + %d chars' % (a, len(new)))
-        self.status('Marked; press Save text (%s+S) to lay it out (tags: <i> italic, <b> bold, <sp> spaced, <f2> font B, '
+        self.status('Marked; press Save text (%s+S) to lay it out (tags: <i> italic, <b> bold, <sp> spaced, <f2> <f3> <f4> alt font 1 to 3, '
                     '<sup> superscript, <c> centred, <h1>…<h8> heading size, both on their own line).' % MOD_LABEL)
+
+    def _default_font(self, a, b, sel):
+        """The words from ``a`` to ``b`` without an alternative font, also in the middle of words that have one: its tags (and
+        what is open inside them) are closed before the words and opened again after them."""
+        t = self.text
+        before, after = t.get('1.0', a), t.get(b, 'end-1c')
+        open_ = []
+        for m in TAG_RE.finditer(before):
+            name = m.group(1)
+            if not m.group(0).startswith('</'):
+                open_.append(name)
+            elif name in open_:
+                del open_[len(open_) - 1 - open_[::-1].index(name)]
+        k = next((i for i, name in enumerate(open_) if name in EXTRA_FONTS), len(open_))
+        inner = open_[k:]
+        keep = [n for n in inner if n not in EXTRA_FONTS]
+        opened, closed = (lambda ns: ''.join('<%s>' % n for n in ns)), (lambda ns: ''.join('</%s>' % n for n in reversed(ns)))
+
+        def clean(s):                                           # pairs with nothing between them
+            old = None
+            while old != s:
+                old, s = s, re.sub(r'<(\w+)></\1>', '', s)
+            return s
+        sel = re.sub('</?(?:%s)>' % '|'.join(EXTRA_FONTS), '', sel)
+        before, after = clean(before + closed(inner) + opened(keep)), clean(closed(keep) + opened(inner) + after)
+        t.delete('1.0', 'end')
+        t.insert('1.0', before + sel + after)
+        t.tag_add('sel', '1.0 + %d chars' % len(before), '1.0 + %d chars' % len(before + sel))
+        self.status('Default font again; press Save text (%s+S) to lay it out.' % MOD_LABEL)

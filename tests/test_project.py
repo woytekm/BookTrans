@@ -365,7 +365,9 @@ def test_font_b_setting_goes_to_render(tmp_path):
         check_render(dict(DEFAULT_RENDER, f2_font=str(tmp_path / 'missing.ttf')))
     with pytest.raises(Exception):
         check_render(dict(DEFAULT_RENDER, font='No Such Font'))
-    check_render(dict(DEFAULT_RENDER, font='Old Standard', f2_font='Besley Black'))          # bundled fonts by name
+    with pytest.raises(Exception, match='alt font 2: file not found'):
+        check_render(dict(DEFAULT_RENDER, f3_font='No Such Font'))
+    check_render(dict(DEFAULT_RENDER, font='Old Standard', f2_font='Besley Black', f3_font='Rum Raisin'))          # bundled fonts by name
     import project
     assert str(project._font_path('Old Standard', tmp_path)).endswith('fonts/OldStandard-Regular.ttf')
 

@@ -310,6 +310,10 @@ def test_fonts_chosen_from_the_list_or_the_disk_are_used_at_once(win, monkeypatc
     assert w.project.render_settings['font'] == 'Old Standard' and w.bv['font'].get() == 'Old Standard'
     assert w.session.fonts().paths['italic'].endswith('OldStandard-Italic.ttf')
     assert any(a.endswith('OldStandard-Regular.ttf') for a in w.project.render_command())
+    for key, name, file in (('f3_font', 'Besley Black', 'Besley[wght].ttf@900'), ('f4_font', 'Abril Fatface', 'AbrilFatface-Regular.ttf')):
+        pick(key, name)
+        cmd = w.project.render_command()
+        assert w.session.fonts().paths[key[:2]].endswith(file) and cmd[cmd.index('--%s-font' % key[:2]) + 1].endswith(file)
     pick('font', gui_render.FONT_DEFAULT)
     assert w.project.render_settings['font'] == '' == w.bv['font'].get()
     font = gui_render.default_fonts('antiqua')['regular']
@@ -340,8 +344,33 @@ def test_mark_selection_wraps_and_clears_tags(win, monkeypatch):
     t.tag_add('sel', '1.0', 'end-1c')
     tw.mark_selection('')
     assert t.get('1.0', 'end-1c') == 'ut ipse advocatus valeat'
-    assert 'Font B' in [str(b.cget('text')) for b in tw.markup_btns]
-    assert 'f2_font' in w.bv
+    names = {'Default font', 'Alt font 1', 'Alt font 2', 'Alt font 3'}
+    assert names <= {str(b.cget('text')) for b in tw.markup_btns} and {'f2_font', 'f3_font', 'f4_font'} <= set(w.bv)
+    text = lambda: t.get('1.0', 'end-1c')
+
+    def on(word, tag):
+        t.tag_remove('sel', '1.0', 'end')
+        a = t.search(word, '1.0')
+        t.tag_add('sel', a, '%s + %d chars' % (a, len(word)))
+        tw.mark_selection(tag)
+        assert not tag or word in t.get('sel.first', 'sel.last')
+    on('ipse advocatus', 'f2')
+    on('<f2>ipse advocatus</f2>', '')
+    on('ipse advocatus', 'f3')
+    t.tag_add('sel', '1.0', 'end-1c')
+    tw.mark_selection('f4')                                                # one typeface, not one in another
+    assert text() == '<f4>ut ipse advocatus valeat</f4>'
+    on('ipse', 'font')                                                     # in the middle of a longer marking
+    assert text() == '<f4>ut </f4>ipse<f4> advocatus valeat</f4>'
+    on('advocatus', 'b')
+    on('advocatus', 'font')                                                # bold stays
+    assert text() == '<f4>ut </f4>ipse<f4> </f4><b>advocatus</b><f4> valeat</f4>'
+    on('valeat', 'f2')
+    assert text().endswith('<f4> <f2>valeat</f2></f4>')
+    t.tag_remove('sel', '1.0', 'end')
+    tw.mark_selection('font')                                              # nothing selected: the whole text
+    assert text() == 'ut ipse <b>advocatus</b> valeat'
+    t.delete('1.0', 'end'); t.insert('1.0', 'ut ipse advocatus valeat')
     t.tag_remove('sel', '1.0', 'end')
     t.tag_add('sel', '1.3', '1.17')
     tw.mark_selection('h2')

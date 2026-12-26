@@ -146,7 +146,7 @@ def remove(data, fp):
 
 def warnings(pl):
     """What the translation checks would say about a human text (``translate.punctuation_problems`` and
-    ``tag_problems`` with all the renderer's tags: <i> <b> <sp> <f2> <sup>): shown as a warning, the human decides."""
+    ``tag_problems`` with all the renderer's tags: <i> <b> <sp> <f2> to <f4> <sup>): shown as a warning, the human decides."""
     import translate as T
     from typeset import TAGS
     out = list(T.punctuation_problems(pl))
