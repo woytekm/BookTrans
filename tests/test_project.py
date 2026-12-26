@@ -255,7 +255,7 @@ def test_translate_dry_run_on_the_demo_project(tmp_path):
     assert r.returncode == 0, r.stderr
     assert '--pages 1:' in r.stderr and 'dry run:' in r.stderr
     prompts = p.translations_file.with_suffix('.prompts.txt').read_text(encoding='utf-8')
-    assert 'Text to translate' in prompts
+    assert 'Texts to translate' in prompts                                               # Claude: the page in one request
 
 
 def test_translation_notes_say_what_may_surprise(tmp_path, scans, monkeypatch):

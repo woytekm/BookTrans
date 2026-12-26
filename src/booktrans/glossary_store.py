@@ -104,8 +104,7 @@ def read_file(path):
     p = Path(path)
     if not p.exists():
         return []
-    with open(p, encoding='utf-8', newline='') as fh:
-        return [{k: (row.get(k) or '').strip() for k in G.FIELDS} for row in csv.DictReader(fh)]
+    return G.read_rows(p)
 
 
 def write_file(path, rows):

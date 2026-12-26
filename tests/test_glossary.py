@@ -59,3 +59,26 @@ def test_import_marks_ambiguous_and_drops_duplicates(tmp_path):
     by = {(e['de'], e['pl']): e['status'] for e in ents}
     assert by[('Albrechtsdorf', 'Pokrzywnik')] == 'ambiguous' and by[('Albrechtsdorf', 'Wojciechów')] == 'ambiguous'
     assert by[('Alt Damerow', 'Stare Dębno')] == 'proposed' and len(ents) == 3
+
+
+def test_a_word_with_two_meanings_is_explained_and_not_enforced(tmp_path):
+    f = tmp_path / 'g.csv'
+    f.write_text('de,pl,kind,status,meaning\nGewände,węgar,term,proposed,the side of a door\nKämpfer,impost,term,proposed,\n', encoding='utf-8')
+    m = G.Matcher(G.load([f]))
+    names = lambda t, **k: [e['de'] for e, _ in m.find(t, **k)]
+    assert names('Das Türgewände') == names('in weißem Gewände') == names('IM GEWANDE') == ['Gewände']   # only the sentence tells
+    assert names('von zugewanderten Meistern, umgewandelt') == [] and names('zugewanderten', meanings=False) == ['Gewände']
+    hits = m.find('Gewände und Kämpfer')
+    assert '- Gewände = węgar (termin; only where the German word means: the side of a door)' in G.prompt_block(hits)
+    assert G.prompt_block(hits, False).splitlines()[1] == '- Gewände = węgar (termin)'                  # the wording of before
+    assert [e['de'] for e in G.check('szata', hits)] == ['Kämpfer']
+
+
+def test_a_glossary_of_before_takes_the_shipped_meanings(tmp_path):
+    import glossary_store as GS
+    f = tmp_path / 'old.csv'
+    f.write_text('de,pl,kind,status\nGewände,węgar,term,proposed\nGewand,szata,term,proposed\n', encoding='utf-8')
+    rows = GS.read_file(f)
+    assert 'door' in rows[0]['meaning'] and rows[1]['meaning'] == '' and G.load([f])[0]['meaning'] == rows[0]['meaning']
+    GS.upsert(f, dict(rows[0], meaning=''))                     # emptied by a human: it stays empty
+    assert GS.read_file(f)[0]['meaning'] == ''

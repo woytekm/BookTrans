@@ -8,12 +8,15 @@
 
 Glossary files are CSV (UTF-8) with the columns
 
-    de, pl, kind, status, district, variants, note, source
+    de, pl, kind, status, district, variants, note, source, meaning
 
 ``kind``: place | term | person.  ``status``: confirmed | proposed | disputed | ambiguous.  ``variants``:
 other German spellings, separated by ``;``.  ``district``: disambiguates places of the same name.
 Only ``confirmed`` and ``proposed`` entries are given to the model; ``disputed`` and ``ambiguous`` ones
-are only reported for a human.  Several files can be combined; the first definition of a (de, kind) wins.
+are only reported for a human.  ``meaning``: for a German word that has another meaning too (*Gewände*, the side of a
+door, and *Gewand*, a robe, which old prints and the OCR spell alike): what it must mean for this translation to be right.
+The model is told so, its answer is not checked for the word, and only capitalised words (nouns) match: *zugewandert* is
+no *Gewände*.  Several files can be combined; the first definition of a (de, kind) wins.
 
 This is a plain lookup (no embeddings): the text of a unit is normalised (case, umlauts and ß folded,
 because OCR drops diacritics), entries are matched in it (terms also inside compounds: ``Kämpfer`` finds
@@ -30,7 +33,8 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
-FIELDS = ['de', 'pl', 'kind', 'status', 'district', 'variants', 'note', 'source']
+FIELDS = ['de', 'pl', 'kind', 'status', 'district', 'variants', 'note', 'source', 'meaning']
+SHIPPED = Path(__file__).resolve().parent.parent.parent / 'glossary' / 'terms.csv'
 USABLE = ('confirmed', 'proposed')
 _TR = str.maketrans({'ä': 'a', 'ö': 'o', 'ü': 'u', 'Ä': 'a', 'Ö': 'o', 'Ü': 'u', 'ß': 'ss'})
 
@@ -47,23 +51,45 @@ def words(s):
 
 
 # ---------------------------------------------------------------- files
+_MEANINGS = {}
+
+
+def _shipped_meanings():
+    if not _MEANINGS and SHIPPED.exists():
+        with open(SHIPPED, encoding='utf-8', newline='') as fh:
+            for r in csv.DictReader(fh):
+                if (r.get('meaning') or '').strip():
+                    _MEANINGS[(norm(r['de']), norm(r['pl']))] = r['meaning'].strip()
+    return _MEANINGS
+
+
+def read_rows(path):
+    """All rows of one CSV with the columns of ``FIELDS``.  A file from before the column ``meaning`` gets the meanings of
+    the shipped glossary for the entries it has in common with it; the next save writes them down."""
+    with open(path, encoding='utf-8', newline='') as fh:
+        r = csv.DictReader(fh)
+        rows = [{k: (row.get(k) or '').strip() for k in FIELDS} for row in r]
+        if 'meaning' not in (r.fieldnames or []):
+            for row in rows:
+                row['meaning'] = _shipped_meanings().get((norm(row['de']), norm(row['pl'])), '')
+    return rows
+
+
 def load(paths):
     """Entries from one or more CSV files (first definition of a (de, kind) pair wins)."""
     entries, seen = [], set()
     for p in paths:
-        with open(p, encoding='utf-8', newline='') as fh:
-            for row in csv.DictReader(fh):
-                row = {k: (row.get(k) or '').strip() for k in FIELDS}
-                if not row['de'] or not row['pl'] or row['de'].startswith('#'):
-                    continue
-                row['kind'] = row['kind'] or 'term'
-                row['status'] = row['status'] or 'proposed'
-                key = (norm(row['de']), row['kind'])
-                if key in seen:
-                    continue
-                seen.add(key)
-                row['_names'] = [row['de']] + [v.strip() for v in row['variants'].split(';') if v.strip()]
-                entries.append(row)
+        for row in read_rows(p):
+            if not row['de'] or not row['pl'] or row['de'].startswith('#'):
+                continue
+            row['kind'] = row['kind'] or 'term'
+            row['status'] = row['status'] or 'proposed'
+            key = (norm(row['de']), row['kind'])
+            if key in seen:
+                continue
+            seen.add(key)
+            row['_names'] = [row['de']] + [v.strip() for v in row['variants'].split(';') if v.strip()]
+            entries.append(row)
     return entries
 
 
@@ -117,14 +143,17 @@ class Matcher:
                     if len(n) >= 5:
                         self.fuzzy[(n[0], len(n))].append(n)
 
-    def find(self, text):
-        """List of ``(entry, matched text)`` for one German text, ambiguous and disputed ones included."""
+    def find(self, text, meanings=True):
+        """List of ``(entry, matched text)`` for one German text, ambiguous and disputed ones included.  ``meanings=False``:
+        as before 0.113, when an entry could not have a meaning (``translate.plan`` finds older answers with it)."""
         hits, seen = [], set()
         toks = words(text)
         nt = [norm(t) for t in toks]
         # terms: substring of the normalised text (compounds), short ones as whole words
-        flat = ' ' + ' '.join(nt) + ' '
+        every = ' ' + ' '.join(nt) + ' '
+        nouns = ' ' + ' '.join(n for t, n in zip(toks, nt) if t[:1].isupper()) + ' '
         for n, whole, e in self.terms:
+            flat = nouns if meanings and e.get('meaning') and e['de'][:1].isupper() else every
             if (' ' + n + ' ' in flat) if whole else (n in flat):
                 if id(e) not in seen:
                     seen.add(id(e)); hits.append((e, n))
@@ -163,12 +192,13 @@ def usable(hits):
     return [(e, m) for e, m in hits if e['status'] in USABLE]
 
 
-def prompt_block(hits):
-    """Glossary lines for the prompt (usable entries only); empty string when nothing matched."""
+def prompt_block(hits, meanings=True):
+    """Glossary lines for the prompt (usable entries only); empty string when nothing matched.  ``meanings``: see ``find``."""
     lines = []
     for e, _ in usable(hits):
         kind = {'place': 'miejscowość', 'person': 'osoba'}.get(e['kind'], 'termin')
-        lines.append('- %s = %s (%s%s)' % (e['de'], e['pl'], kind, ', ' + e['district'] if e['district'] else ''))
+        only = '; only where the German word means: %s' % e['meaning'] if meanings and e.get('meaning') else ''
+        lines.append('- %s = %s (%s%s%s)' % (e['de'], e['pl'], kind, ', ' + e['district'] if e['district'] else '', only))
     if not lines:
         return ''
     return ('Glossary: use exactly these Polish equivalents (in the nominative; inflect them as the sentence '
@@ -185,9 +215,10 @@ def _stems(pl):
 
 
 def check(pl_text, hits):
-    """Usable glossary hits whose Polish form (any inflection: stems compared) is not in ``pl_text``."""
+    """Usable glossary hits whose Polish form (any inflection: stems compared) is not in ``pl_text``.
+    An entry with a meaning is never missing: whether the word has that meaning here, only the sentence tells."""
     npl = norm(pl_text)
-    return [e for e, _ in usable(hits) if not all(s in npl for s in _stems(e['pl']))]
+    return [e for e, _ in usable(hits) if not e.get('meaning') and not all(s in npl for s in _stems(e['pl']))]
 
 
 # ---------------------------------------------------------------- CLI

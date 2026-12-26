@@ -411,7 +411,7 @@ Book tab counts the corrected blocks and lists corrections whose German changed 
 selection; without a selection *Centre*, *Plain* and the heading sizes go for the whole text; *Save text* lays it out. The row *Font* (since 0.101) has *Alt font 1* `<f2>` (*Font B* before), *Alt font 2* `<f3>`, *Alt font 3* `<f4>` and *Default font*, which takes them off a selection, also in the middle of a longer marking, and leaves the other tags. The tags can also be typed. The alternative fonts are chosen in the Book tab, below Italic; blank they are Archivo Narrow Bold, Libre Bodoni Bold and Rum Raisin. The font fields list the bundled fonts by name (`typeset.LIBRARY`; *(default)* empties the field) and *…* takes a file; either is applied at once, with the other values of the tab, a typed value with *Apply*.
 
 **Glossary window** (since 2026-11-18; `gui_glossary.py`; Project > *Glossary…*, `Cmd/Ctrl+Shift+G`): the central glossary
-folder (shared by all books) with *Change…* / *Show*. Tab *Entries*: every row of the book's layer (`review/glossary.csv`) and
+folder (shared by all books) with *Change…* / *Show*. *Only when it means* (0.113) is for a German word with a second meaning (`TRANSLATION.md`). Tab *Entries*: every row of the book's layer (`review/glossary.csv`) and
 of the central files, searchable, filter by layer, rows hidden by an earlier definition in grey; *Add…*, *Edit…* (double-click),
 *Delete*, *Promote to central*, *Import name list…*. Tab *Candidates*: the harvested names and terms the glossary lacks (German,
 proposed Polish, kind, how often, other forms seen, units); *Accept → central*, *Accept → this book*, *Edit and accept…*, *Reject*
