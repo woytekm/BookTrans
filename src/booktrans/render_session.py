@@ -270,7 +270,8 @@ class RenderSession:
             'body text' if body else 'body text in a frame of its own' if framed else ('set in its frame' if unit else 'not translated')
         if b.get('from_figure') and uid not in self.trans['units']:
             state = 'turned into text by hand; not translated yet (pixels kept): translate this page'
-        return {'block': bid, 'role': b.get('role'), 'unit': uid, 'state': state, 'body': body, 'framed': framed, 'report': unit,
+        role = 'heading' if unit is not None and unit.get('kind') == 'heading' else b.get('role')      # layout.with_headings
+        return {'block': bid, 'role': role, 'unit': uid, 'state': state, 'body': body, 'framed': framed, 'report': unit,
                 'figure': 'text' if b.get('from_figure') else None,
                 'adjustment': self.block_adjustment(bid),
                 'text': (self.trans['units'].get(uid) or {}).get('pl', '') if uid else '',
