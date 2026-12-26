@@ -256,6 +256,32 @@ def test_a_real_click_selects_the_block_under_it(win):
     assert w.zoom == 1.0                                   # the key still zooms
 
 
+def test_font_b_without_a_font_says_so_and_a_chosen_font_is_used_at_once(win, monkeypatch):
+    import gui_render
+    import gui_textblock as T
+    monkeypatch.setattr(T.messagebox, 'askyesnocancel', lambda *_a, **_k: False)     # the marked text is not kept at the end
+    app, w = win
+    w.select_block(next(b['block_id'] for b in w.session.doc['pages'][0]['blocks'] if b.get('role') == 'paragraph' and b.get('unit_id')))
+    w.open_text()
+    tw = w.text_window
+    tw.text.tag_add('sel', '1.0', '1.3')
+    tw.mark_selection('f2')
+    assert 'no Font B is set' in tw.result.cget('text')
+    marked = tw.current()
+    font = str(gui_render.default_fonts('antiqua')['regular']).split('@')[0]
+    monkeypatch.setattr(gui_render.filedialog, 'askopenfilename', lambda **k: '')
+    w._browse_font('f2_font')                                        # cancelled: nothing changes
+    assert not w.project.render_settings['f2_font'] and not w._busy
+    monkeypatch.setattr(gui_render.filedialog, 'askopenfilename', lambda **k: font)
+    w._browse_font('f2_font')
+    pump(app, lambda: not w._busy)
+    assert w.project.render_settings['f2_font'] == font and w.session.fonts().paths['f2'] == font
+    assert tw.current() == marked and '<f2>' in marked               # the unsaved marking is still there
+    tw.text.tag_add('sel', 'end-5c', 'end-1c')
+    tw.mark_selection('f2')
+    assert 'press Save text' in tw.result.cget('text')
+
+
 def test_mark_selection_wraps_and_clears_tags(win, monkeypatch):
     import gui_textblock as T
     monkeypatch.setattr(T.messagebox, 'askyesnocancel', lambda *_a, **_k: False)     # the marked text is not kept
