@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.95 — a window for the text of a block
+
+- ***Format text block…*** in the *Block* tab of the render window opens the translation in its own window, with the marking buttons, the heading
+  sizes, *Save text*, *Machine translation* and the German original. In the tab the buttons had left no room for the text. The button is
+  active when a text block is selected; the window can stay open and shows the block selected on the page.
+- A changed text that is not saved is asked about before another block or page is shown, and before a window closes. Before, it was lost.
+- *Cmd/Ctrl+S* or *Cmd/Ctrl+Enter* saves the text, *Esc* closes the window.
+- A project in a folder for temporary files (a test, a trial script) no longer goes into the list of recent projects. A few of them could push
+  the real ones out of it.
+
 ## 0.94 — title pages keep their lines, H1 to H8, centred text
 
 - **Fixed: lines of a title page landed on a later page.** Lines marked as text areas on a title page without a type were set as running text: all in one

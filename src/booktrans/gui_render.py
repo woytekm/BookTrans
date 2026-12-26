@@ -10,9 +10,8 @@ page redrawn.  *Render book…* runs ``render.py`` as a subprocess for the full-
 Layout of the window: the page list (with the check counts of every page) on the left; the page in the middle
 (rebuilt, original, or both side by side; click a text block to select it); on the right three tabs: *Book*
 (fonts, letter-spacing, size, word space, indent, page fit, background, ink), *Page* (the page's fit, its checks)
-and *Block* (the selected block: how it is set, its adjustments, the Polish text).
+and *Block* (the selected block: how it is set, its adjustments; its Polish text opens in a window, ``gui_textblock.py``).
 """
-import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -24,7 +23,8 @@ from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHE
 from project import BACKGROUNDS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
-from typeset import HTAGS, TAG as TAG_RE, default_fonts, default_fonts_file, font_spec
+from gui_textblock import TextBlockWindow
+from typeset import default_fonts, default_fonts_file, font_spec
 
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.15, 4.0
 GAP = 16                                             # px between original and rebuilt in the side-by-side view
@@ -127,6 +127,7 @@ class RenderWindow(tk.Toplevel):
         self._origin = (0, 0)
         self.sel = None                        # selected block id
         self._translating = False              # a unit is being sent to the model
+        self.text_window = self.text_geometry = None       # the text of the selected block (gui_textblock.py)
         self._gen = 0                          # bumps with every layout / draw request: stale results are ignored
         self._busy = False
         self._redraw_job = None
@@ -373,47 +374,21 @@ class RenderWindow(tk.Toplevel):
         self.block_apply.pack(side='left')
         self.block_clear = ttk.Button(kb, text='Clear', width=14, command=self.clear_block)
         self.block_clear.pack(side='left', padx=6)
-        self.text_head = ttk.Label(f, text='Translation', font=('TkDefaultFont', 11, 'bold'))
-        self.text_head.grid(row=11, column=0, columnspan=3, sticky='w')
-        self.block_text = tk.Text(f, wrap='word', height=8, bg=TEXT_BG, fg=TEXT_FG, selectbackground=SEL_BG,
-                                  selectforeground=SEL_FG, insertbackground=TEXT_FG, relief='flat', state='disabled',
-                                  padx=6, pady=4, undo=True)
-        self.block_text.grid(row=12, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
-        f.rowconfigure(12, weight=3)
-        tb = ttk.Frame(f)
-        tb.grid(row=13, column=0, columnspan=3, sticky='w', pady=(6, 0))
-        self.text_save = ttk.Button(tb, text='Save text', command=self.save_text)
-        self.text_save.pack(side='left')
-        self.text_revert = ttk.Button(tb, text='Machine translation', width=18, command=self.revert_text)
-        self.text_revert.pack(side='left', padx=6)
-        mk = ttk.Frame(f)
-        mk.grid(row=14, column=0, columnspan=3, sticky='w', pady=(4, 0))
-        ttk.Label(mk, text='Mark selection:', foreground=MUTED).grid(row=0, column=0, columnspan=4, sticky='w')
-        self.markup_btns = []
-        for k, (tag, label) in enumerate((('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('f2', 'Font B'), ('sup', 'Sup'), ('c', 'Centre'), ('', 'Plain'))):
-            bt = ttk.Button(mk, text=label, width=6, command=lambda t=tag: self.mark_selection(t))
-            bt.grid(row=1 + k // 4, column=k % 4, padx=(0, 2), pady=(0, 2))
-            self.markup_btns.append(bt)
-        hk = ttk.Frame(f)
-        hk.grid(row=15, column=0, columnspan=3, sticky='w', pady=(2, 0))
-        ttk.Label(hk, text='Heading size:', foreground=MUTED).grid(row=0, column=0, sticky='w', padx=(0, 4))
-        for k, tag in enumerate(HTAGS):
-            bt = ttk.Button(hk, text=tag.upper(), width=3, command=lambda t=tag: self.mark_selection(t))
-            bt.grid(row=k // 4, column=1 + k % 4, padx=(0, 2), pady=(0, 2))
-            self.markup_btns.append(bt)
-        ttk.Label(f, text='German original', foreground=MUTED).grid(row=16, column=0, columnspan=3, sticky='w', pady=(8, 0))
-        self.block_german = tk.Text(f, wrap='word', height=5, bg=TEXT_BG, fg=MUTED, relief='flat', state='disabled',
-                                    padx=6, pady=4)
-        self.block_german.grid(row=17, column=0, columnspan=3, sticky='nsew', pady=(2, 0))
-        f.rowconfigure(17, weight=1)
+        ttk.Label(f, text='Text', font=('TkDefaultFont', 11, 'bold')).grid(row=11, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        self.text_btn = ttk.Button(f, text='Format text block\u2026', width=20, command=self.open_text)
+        self.text_btn.grid(row=12, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self._block_state()
 
     # ------------------------------------------------------------------ status, loading, layout
     def status(self, text, level='info'):
         self.status_lbl.configure(text=text, foreground=STATUS_COLORS.get(level, MUTED))
+        if self._text_window():
+            self.text_window.status(text, level)
 
     def reload(self):
         """Read the document, translation and adjustments again and lay out the book."""
+        if not self._leave_text():
+            return
         self._gen += 1
         gen = self._gen
         self.status('Loading and laying out the book…')
@@ -529,14 +504,18 @@ class RenderWindow(tk.Toplevel):
 
     def show_page(self, pi, from_tree=False):
         s = self.session
-        if s.plan is None:
-            return
         if pi != self.pi:
+            if not self._leave_text():
+                if self.tree.exists(str(self.pi)):
+                    self.tree.selection_set(str(self.pi))
+                return
             self.sel = None
-        self.pi = pi
+            self.pi = pi
         if not from_tree and self.tree.exists(str(pi)):
             self.tree.selection_set(str(pi))
             self.tree.see(str(pi))
+        if s.plan is None:                                   # being laid out: shown when that is done
+            return
         self.prev_btn.configure(state='normal' if pi > 0 else 'disabled')
         self.next_btn.configure(state='normal' if pi < s.page_count() - 1 else 'disabled')
         page = s.doc['pages'][pi]
@@ -577,6 +556,8 @@ class RenderWindow(tk.Toplevel):
         if c is None:
             return
         if c.get('block'):
+            if c['block'] != self.sel and not self._leave_text():
+                return
             self.sel = c['block']
             self._fill_block_tab()
         self._overlay()
@@ -757,9 +738,12 @@ class RenderWindow(tk.Toplevel):
 
     # ------------------------------------------------------------------ blocks
     def select_block(self, bid):
+        if bid != self.sel and not self._leave_text():
+            return
         self.sel = bid
         self._fill_block_tab()
-        self._overlay()
+        if self.session.plan is not None:
+            self._overlay()
         if bid:
             self.nb.select(2)
 
@@ -771,13 +755,7 @@ class RenderWindow(tk.Toplevel):
         self.keep_btn.configure(state='normal' if ok else 'disabled')
         self.block_apply.configure(state='normal' if ok else 'disabled')
         self.block_clear.configure(state='normal' if ok and info['adjustment'] else 'disabled')
-        self.text_save.configure(state='normal' if ok else 'disabled')
-        for bt in getattr(self, 'markup_btns', []):
-            bt.configure(state='normal' if ok else 'disabled')
-        untranslated = ok and not info.get('machine')
-        self.text_revert.configure(state='normal' if ok and (info.get('edited') or untranslated) and not self._translating
-                                   else 'disabled', text='Translate' if untranslated else 'Machine translation')
-        self.block_text.configure(state='normal' if ok else 'disabled')
+        self.text_btn.configure(state='normal' if ok else 'disabled')
         fig = info.get('figure') if info else None
         self.fig_remove.configure(state='normal' if fig else 'disabled',
                                   text='Restore' if fig in ('removed', 'text') else 'Remove')
@@ -790,16 +768,10 @@ class RenderWindow(tk.Toplevel):
             v.set('')
         self.kv_keep.set(False)
         self.block_note.configure(text='')
-        self.block_text.configure(state='normal')
-        self.block_text.delete('1.0', 'end')
-        self.block_german.configure(state='normal')
-        self.block_german.delete('1.0', 'end')
-        self.block_german.configure(state='disabled')
-        self.text_head.configure(text='Translation')
         if info is None:
             self.block_info.configure(text='Click a text block or an illustration on the page.')
-            self.block_text.configure(state='disabled')
             self._block_state(None)
+            self._text_refresh()
             return
         rep = info['report'] or {}
         lines = ['%s   (%s)' % (info['block'], info['role']), 'Unit %s: %s' % (info['unit'] or '–', info['state'])]
@@ -829,84 +801,47 @@ class RenderWindow(tk.Toplevel):
                                            '“keep the original” applies.')
         elif not info['unit']:
             self.block_note.configure(text='Not translated (no unit): its pixels are kept or dropped as scan noise.')
-        self.block_text.insert('1.0', info['text'])
-        self.block_text.edit_reset()
-        self.block_text.edit_modified(False)
-        if info['unit']:
-            german = self.session.text_of(info['unit'])[0]
-            self.block_german.configure(state='normal')
-            self.block_german.insert('1.0', german)
-            self.block_german.configure(state='disabled')
-            self.text_head.configure(text='Translation (corrected by hand; Enter = new line)' if info.get('edited') else
-                                     'Translation (machine; edit and Save text to correct it; Enter = new line)')
         self._block_state(info)
-        if not info['unit']:
-            self.block_text.configure(state='disabled')
+        self._text_refresh()
 
     # ------------------------------------------------------------------ text corrections
-    def save_text(self):
-        """The Polish of the selected block's unit as a human correction (review/text_edits.json), then lay out."""
-        info = self.session.block_info(self.pi, self.sel) if self.sel else None
-        if not info or not info['unit']:
-            return
-        pl = self.block_text.get('1.0', 'end-1c').strip()
-        if not pl:
-            self.status('An empty text would remove the block\'s translation: use "keep the original" or Machine '
-                        'translation instead.', 'warn')
-            return
-        try:
-            warn = self.session.set_text(info['unit'], pl)
-        except (ValueError, OSError) as e:
-            self._error(e)
-            return
-        self.relayout('Text of %s saved%s; laying out the book…' % (
-            info['unit'], ' (check: %s)' % ', '.join(warn) if warn else ''))
-        self._fill_edits_row()
+    def text_info(self):
+        """``block_info`` of the selected block when it is a text with a unit, else None."""
+        info = self.session.block_info(self.pi, self.sel) if self.sel and self.session.doc else None
+        return info if info and info['unit'] else None
 
-    def mark_selection(self, tag):
-        """Wrap the selected Polish text in ``<tag>…</tag>`` (i, b, sp, f2, sup, c, h1…h8), or with ``''`` remove the markup tags
-        inside the selection; another heading size replaces the one that is there.  A heading size, *Centre* and *Plain* go
-        for the whole text when nothing is selected.  The text is not saved: press Save text to see it on the page."""
-        t = self.block_text
-        if str(t.cget('state')) != 'normal':
-            return
-        try:
-            a, b = t.index('sel.first'), t.index('sel.last')
-        except tk.TclError:
-            if tag and tag != 'c' and tag not in HTAGS or not t.get('1.0', 'end-1c').strip():
-                self.status('Select some words of the translation first, then choose the marking.')
-                return
-            a, b = '1.0', t.index('end-1c')
-        sel = t.get(a, b)
-        if tag == 'c' or tag in HTAGS:                 # one size, centred once
-            sel = re.sub('</?(?:%s)>' % ('c' if tag == 'c' else 'h[1-8]'), '', sel)
-        new = TAG_RE.sub('', sel) if not tag else '<%s>%s</%s>' % (tag, sel, tag)
-        t.delete(a, b)
-        t.insert(a, new)
-        t.tag_remove('sel', '1.0', 'end')
-        t.tag_add('sel', a, '%s + %d chars' % (a, len(new)))
-        self.status('Marked; press Save text to lay it out (tags: <i> italic, <b> bold, <sp> spaced, <f2> font B, '
-                    '<sup> superscript, <c> centred, <h1>…<h8> heading size, both on their own line).')
+    def _text_window(self):
+        w = self.text_window
+        return w if w is not None and w.winfo_exists() else None
 
-    def revert_text(self):
-        info = self.session.block_info(self.pi, self.sel) if self.sel else None
-        if not info or not info['unit']:
+    def _text_refresh(self):
+        if self._text_window():
+            self.text_window.refresh()
+
+    def _leave_text(self):
+        """Before another block or page: an unsaved text in the text window is asked about.  -> False to stay."""
+        w = self._text_window()
+        return w is None or w.leave()
+
+    def open_text(self):
+        """The translation of the selected block with its formatting, in a window of its own."""
+        if self.text_info() is None:
             return
-        if not info.get('machine'):                    # no machine translation yet (e.g. a drawing turned into text)
-            self.translate_unit(info['unit'])
-            return
-        try:
-            self.session.revert_text(info['unit'])
-        except (ValueError, OSError) as e:
-            self._error(e)
-            return
-        self.relayout('%s is back to the machine translation; laying out the book…' % info['unit'])
+        if self._text_window():
+            self.text_window.deiconify()
+            self.text_window.lift()
+            self.text_window.text.focus_set()
+        else:
+            self.text_window = TextBlockWindow(self)
+
+    def text_changed(self, message):
+        self.relayout(message)
         self._fill_edits_row()
 
     def translate_unit(self, uid):
         """Send the unit to the model (the project's translation settings) and show its translation."""
         self._translating = True
-        self._block_state(self.session.block_info(self.pi, self.sel) if self.sel else None)
+        self._text_refresh()
         self.status('Translating %s with the model (%s)…' % (uid, self.project.translation.get('provider', '')))
 
         def done(_res, err):
@@ -917,7 +852,7 @@ class RenderWindow(tk.Toplevel):
                 self._fill_block_tab()
                 msg = str(err) if isinstance(err, (ProjectError, OSError)) else '%s: %s' % (type(err).__name__, err)
                 self.status('Translation of %s failed' % uid, 'fail')
-                messagebox.showerror('Translate', msg, parent=self)
+                messagebox.showerror('Translate', msg, parent=self._text_window() or self)
                 return
             self.relayout('%s translated; laying out the book…' % uid)
             self._fill_block_tab()
@@ -945,7 +880,7 @@ class RenderWindow(tk.Toplevel):
         t = tk.Text(w, wrap='word', width=80, height=20, bg=TEXT_BG, fg=TEXT_FG, relief='flat', padx=8, pady=6)
         t.pack(fill='both', expand=True, padx=10, pady=(10, 4))
         t.insert('1.0', 'The German text of these blocks changed after they were corrected, so the corrections are not '
-                        'used.  Copy what you still need into the block (Block tab), then delete them.\n\n')
+                        'used.  Copy what you still need into the block (Block tab, Format text block…), then delete them.\n\n')
         for e in s.orphans:
             t.insert('end', '%s (saved %s, was unit %s):\n%s\n\n' % (e['fingerprint'], e.get('saved', '?'),
                                                                         e.get('unit', '?'), e.get('pl', '')))
@@ -991,7 +926,8 @@ class RenderWindow(tk.Toplevel):
     def toggle_figure(self):
         info = self.session.block_info(self.pi, self.sel) if self.sel else None
         if info and info.get('figure') in ('removed', 'text'):
-            self.restore_figure()
+            if self._leave_text():
+                self.restore_figure()
         elif info and info.get('figure') == 'figure':
             self.remove_figure()
 
@@ -1128,10 +1064,13 @@ class RenderWindow(tk.Toplevel):
         reveal_in_file_manager(d)
 
     def close(self):
+        if not self._leave_text():
+            return False
         self._gen += 1
         if getattr(self.app, 'render_window', None) is self:
             self.app.render_window = None
         self.destroy()
+        return True
 
     def destroy(self):
         self._photo = None

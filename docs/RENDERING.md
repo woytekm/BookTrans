@@ -61,7 +61,7 @@ hyphenated word joined). `report.json` is `plan.report`.
 4. **Lines** from the plan.
 
 **Human text corrections** (since 2026-11-19; `text_edits.py`, `--text-edits review/text_edits.json`, passed by the project's
-render command when the file exists). A human's corrected Polish for a block (render window, Block tab, *Save text*) is kept in
+render command when the file exists). A human's corrected Polish for a block (render window, Block tab, *Format text block…*) is kept in
 its own file, never in `translations.json`, so a new translation run cannot overwrite it. Each correction is the whole text of
 the unit, keyed by a fingerprint of the **German it was translated from** (the translation's `source`, whitespace folded) -
 not by the unit number, which changes when the pipeline runs again. The unit number and save time are stored only for a human
@@ -383,7 +383,7 @@ Font B is a fourth font next to regular, bold and italic: `render.py --f2-font`,
 the render window's Book tab; empty = the regular font.
 
 Where the tags come from: the translation writes `<i>` around titles of cited works (rules file); everything else is
-marked **by a human** in the render window's Block tab (*Mark selection*: Italic, Bold, Spaced, Font B, Sup, Plain) and
+marked **by a human** in the render window (*Format text block…*, *Mark selection*: Italic, Bold, Spaced, Font B, Sup, Plain) and
 kept as a text correction (`review/text_edits.json`). The owner decided (2026-11-20) **not** to detect emphasis or a
 change of typeface in the scan: at the working resolution suggestions would bring more false positives than help.
 

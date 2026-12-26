@@ -295,7 +295,7 @@ and, as a *separate* window per page, an OCR correction window: the original pag
 the pipeline command with a warning before a destructive re-run, the page list (sortable; counts of auto-corrected / uncertain / watch /
 human-decided words per page), three read-only JSON tabs per page (page model, review JSON, marks) with search and *Copy JSON*, and
 the per-page correction window as a shell (page image fitted, counts, opens/reuses/closes correctly). The GUI never writes pipeline output;
-the only file it writes is `project.json` (and `~/.booktrans_gui.json` for recent projects).
+the only file it writes is `project.json` (and `~/.booktrans_gui.json` for recent projects; never one in a temporary folder, `gui.is_temporary`).
 
 **Not verified on real data.** Everything was run on the synthetic demo and under Linux/Xvfb, never on a Mac and never on a real
 book's `document.json`. First things to do: `python envcheck.py`, `python gui.py --demo /tmp/demo`, then a real project. To open an existing
@@ -340,7 +340,7 @@ Also: `--force` (GUI: *re-translate* checkbox) asks the model again for the sele
 **Then 2026-11-18: the render window** (header button *Render pages…*, Project menu, Cmd/Ctrl+Shift+P; `gui_render.py` over the
 toolkit-free `render_session.py`; `GUI.md` section 8, ADR-022): page list with check counts, the rebuilt page beside the scan at any
 zoom, click a block to select it; tabs *Book* (fonts, letter-spacing, size, word space, indent, page fit, background, ink), *Page*
-(the page's fit, its checks) and *Block* (frame adjustments, keep original, the Polish text); every change saved at once and the book
+(the page's fit, its checks) and *Block* (frame adjustments, keep original; the Polish text opens in a window); every change saved at once and the book
 laid out again; *Render book…* runs `render.py` (pages, resolution, PDF) -> `<project>/render/`. Tried on the owner's 14-page book
 (layout 3.7 s). `gui.py --demo` writes a synthetic translation so the window works on the demo.
 
