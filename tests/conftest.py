@@ -13,3 +13,20 @@ def _private_glossary(tmp_path_factory, monkeypatch):
     d = tmp_path_factory.mktemp('central')
     monkeypatch.setenv('BOOKTRANS_CONFIG', str(d / 'config.json'))
     monkeypatch.setenv('BOOKTRANS_GLOSSARY', str(d / 'glossary'))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_dialogs(monkeypatch):
+    """A question no test answers would wait for the person at the screen: it is an error instead.  A test that expects one
+    replaces the function itself."""
+    try:
+        from tkinter import messagebox
+    except ImportError:
+        return
+
+    def dialog(name):
+        def fail(title=None, message=None, **_kw):
+            raise AssertionError('unexpected dialog %s: %s: %s' % (name, title, message))
+        return fail
+    for name in ('showinfo', 'showwarning', 'showerror', 'askquestion', 'askokcancel', 'askyesno', 'askyesnocancel', 'askretrycancel'):
+        monkeypatch.setattr(messagebox, name, dialog(name))

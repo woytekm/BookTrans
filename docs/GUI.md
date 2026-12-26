@@ -349,7 +349,7 @@ size factor and letter-spacing change to fix the fit by hand, *Automatic* to cle
 starts a new chapter: nothing runs on, what does not fit is drawn below the text); the page's checks, selecting one outlines its
 block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; for fixed frames size, letter-spacing,
 word space, max width, alignment; for any translated block *keep the original*; body blocks only the latter, the note says to adjust the
-page; the Polish text; for a selected illustration *Remove* (*Restore*) and *Turn into text…*, see below). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
+page; *Format text block…* for the Polish text; for a selected illustration *Remove* (*Restore*) and *Turn into text…*, see below). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
 applied and the status line names them.
 
 **Illustrations taken from text** (`figure_edits.py`, `review/figure_edits.json`). Stage 1 sometimes takes text for a
@@ -384,8 +384,9 @@ through the visible marks in reading order; *Close* writes nothing. Since 0.63 *
 (`review/ocr_decisions.json`) and goes on like *Next* (since 0.64), and *Next* after the last mark goes on to the first open flag of the next page that has one.
 Enter = Write, Cmd/Ctrl+Enter = Mark as correct, Up / Down = Previous / Next, Esc = Close.
 
-**Correcting the translation by hand** (since 2026-11-19): in the render window's Block tab the Polish of the selected block is
-editable (Enter = a forced line break, kept only in a text corrected by hand; *Mark selection* Italic, Bold, Spaced, Font B, Sup, Centre, Plain and *Heading size* H1-H8 - the marked words on their own line at the Book tab's *H1 … H8 ×* of the text size; H1-H4 of before 0.94 are H4-H7); *Translate* (shown instead of *Machine translation* while the unit has no translation, e.g. an illustration turned into text) sends this one unit to the model with the project's translation settings (`translate.py --only`); *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
+**Correcting the translation by hand** (since 2026-11-19): *Format text block…* in the render window's Block tab opens the Polish of the
+selected block in a window of its own (since 0.95, `gui_textblock.TextBlockWindow`; one per render window, it follows the selection and asks about an
+unsaved text before another block or page is shown; Cmd/Ctrl+S or Cmd/Ctrl+Enter = Save text, Esc = Close). It is editable (Enter = a forced line break, kept only in a text corrected by hand; *Mark selection* Italic, Bold, Spaced, Font B, Sup, Centre, Plain and *Heading size* H1-H8 - the marked words on their own line at the Book tab's *H1 … H8 ×* of the text size; H1-H4 of before 0.94 are H4-H7); *Translate* (shown instead of *Machine translation* while the unit has no translation, e.g. an illustration turned into text) sends this one unit to the model with the project's translation settings (`translate.py --only`); *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
 *Machine translation* removes the correction. The German original is shown below it (read-only). A saved text is run through
 the translation checks (punctuation, `<i>` markup); a problem is reported in the status line, the text is saved anyway. The
 Book tab counts the corrected blocks and lists corrections whose German changed since (*Show…*: their text, *Delete them*).
@@ -447,6 +448,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui_run.py` | no | `ProcessWindow` (Start/Stop, live log); `RunWindow`: Run pipeline, mode `ocrfix`: Apply to text (stage 5 only); `TranslateWindow`: Run translation; `RenderRunWindow`: Render book |
 | `render_session.py` | yes | the render preview: load, lay out, draw a page at any scale, block under a point, adjustments, book settings |
 | `gui_render.py` | no | the render window (page list, page view, Book / Page / Block tabs) |
+| `gui_textblock.py` | no | the text window: the translation of one block, its formatting, the German original |
 | `gui_widgets.py` | no | colours, `JsonView` (read-only JSON with colouring and search), `run_async`, helpers |
 
 Tests: `test_project.py` (32), `test_envcheck.py` (14), `test_pageindex.py` (22), `test_gui_demo.py` (6), `test_render_session.py` (5),

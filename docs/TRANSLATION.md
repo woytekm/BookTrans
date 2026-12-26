@@ -242,7 +242,7 @@ model on 16 GB. One unit per request keeps the context small.
 ### Human corrections of the translation
 
 `translations.json` stays as the translation wrote it. A human's corrections of single blocks are kept in the project's
-`review/text_edits.json` (render window, Block tab) and set over the translation when rendering (`text_edits.py`,
+`review/text_edits.json` (render window, *Format text block…*) and set over the translation when rendering (`text_edits.py`,
 `RENDERING.md` → *Human text corrections*); a new translation run therefore never overwrites them. They follow the German
 text, not the unit number; when the German changes, the correction is listed as orphaned instead of applied.
 

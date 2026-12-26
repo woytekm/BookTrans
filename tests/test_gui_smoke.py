@@ -178,6 +178,20 @@ def test_recent_projects_are_remembered_and_vanished_ones_dropped(app, tmp_path)
     assert app._recent() == [str(app.project.root)]            # a project that no longer exists is not offered
 
 
+def test_temporary_projects_never_reach_the_real_recent_list(app, tmp_path, monkeypatch):
+    """A trial script without the fixture above wrote its projects over the user's list (2026-12-26)."""
+    real = tmp_path / 'home.json'
+    real.write_text('{"recent": ["/books/mine"]}')
+    monkeypatch.setattr(gui, 'HOME_RECENT', real)
+    monkeypatch.setattr(gui, 'RECENT_FILE', real)
+    app._remember(app.project.root)
+    assert real.read_text() == '{"recent": ["/books/mine"]}'
+    assert gui.is_temporary('/tmp/x/p') and not gui.is_temporary(gui.Path.home() / 'Documents' / 'p')
+    monkeypatch.setattr(gui, 'is_temporary', lambda p: False)               # any other project is remembered
+    app._remember(app.project.root)
+    assert app._recent() == [str(app.project.root)]
+
+
 def test_closing_the_project_clears_everything(app):
     app.open_correction()
     app.windows[1].withdraw()

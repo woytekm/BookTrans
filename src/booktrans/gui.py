@@ -17,6 +17,7 @@ import os
 import gc
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -45,7 +46,7 @@ import workflow                                        # noqa: E402
 from pageindex import DocIndex                       # noqa: E402
 from project import Project, ProjectError, tiffs_in, write_json   # noqa: E402
 
-RECENT_FILE = Path.home() / '.booktrans_gui.json'
+RECENT_FILE = HOME_RECENT = Path.home() / '.booktrans_gui.json'
 # (tree column id, heading, width, anchor, key in the page row)
 COLUMNS = [('page', 'Page', 58, 'e', 'page'), ('side', 'Side', 48, 'center', 'side'), ('source', 'Source', 120, 'w', 'source'),
            ('blocks', 'Blocks', 62, 'e', 'text_blocks'), ('figs', 'Figs', 50, 'e', 'figures'), ('auto', 'Auto', 54, 'e', 'auto'),
@@ -104,6 +105,12 @@ def set_app_icon(root):
         return icons[0]
     except (tk.TclError, OSError):                   # no file or an old Tk: the default icon
         return None
+
+
+def is_temporary(path):
+    """True for a folder in one of the system's places for temporary files (tests, throwaway scripts)."""
+    p = Path(path).resolve()
+    return any(Path(t).resolve() in p.parents for t in (tempfile.gettempdir(), '/tmp', '/var/tmp'))
 
 
 class MainWindow(tk.Tk):
@@ -319,6 +326,8 @@ class MainWindow(tk.Tk):
             return []
 
     def _remember(self, path):
+        if RECENT_FILE == HOME_RECENT and is_temporary(path):   # a test project never pushes the user's own out of the list
+            return
         rec = [str(path)] + [p for p in self._recent() if p != str(path)]
         try:
             write_json(RECENT_FILE, {'recent': rec[:8]})
@@ -607,6 +616,9 @@ class MainWindow(tk.Tk):
         for w in (getattr(self, 'prompt_window', None), getattr(self, 'scans_window', None)):
             if w is not None and w.winfo_exists() and not w.close():
                 return False
+        w = getattr(self, 'render_window', None)
+        if w is not None and w.winfo_exists() and not w._leave_text():
+            return False
         dirty = [w for w in self.windows.values() if w.dirty]
         if not dirty:
             return True

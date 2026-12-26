@@ -217,16 +217,18 @@ def test_block_text_is_corrected_by_hand_and_reverted(win):
     s = w.session
     cap = next(b for b in s.doc['pages'][0]['blocks'] if b.get('role') == 'caption' and b.get('unit_id'))
     w.select_block(cap['block_id'])
-    assert str(w.text_save.cget('state')) == 'normal' and str(w.text_revert.cget('state')) == 'disabled'
-    assert w.block_german.get('1.0', 'end-1c')                                     # the German original is shown
-    w.block_text.delete('1.0', 'end')
-    w.block_text.insert('1.0', 'Podpis poprawiony ręcznie')
-    w.save_text()
+    w.open_text()
+    tw = w.text_window
+    assert str(tw.save_btn.cget('state')) == 'normal' and str(tw.revert_btn.cget('state')) == 'disabled'
+    assert tw.german.get('1.0', 'end-1c')                                     # the German original is shown
+    tw.text.delete('1.0', 'end')
+    tw.text.insert('1.0', 'Podpis poprawiony ręcznie')
+    tw.save()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert s.text_of(cap['unit_id'])[3] and '1 block(s) corrected by hand' in w.edits_lbl.cget('text')
     w.select_block(cap['block_id'])
-    assert 'corrected by hand' in w.text_head.cget('text') and str(w.text_revert.cget('state')) == 'normal'
-    w.revert_text()
+    assert 'corrected by hand' in tw.head.cget('text') and str(tw.revert_btn.cget('state')) == 'normal'
+    tw.revert()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert not s.text_of(cap['unit_id'])[3] and '0 block(s)' in w.edits_lbl.cget('text')
 
@@ -254,47 +256,115 @@ def test_a_real_click_selects_the_block_under_it(win):
     assert w.zoom == 1.0                                   # the key still zooms
 
 
-def test_mark_selection_wraps_and_clears_tags(win):
+def test_mark_selection_wraps_and_clears_tags(win, monkeypatch):
+    import gui_textblock as T
+    monkeypatch.setattr(T.messagebox, 'askyesnocancel', lambda *_a, **_k: False)     # the marked text is not kept
     app, w = win
     s = w.session
     para = next(b for b in s.doc['pages'][0]['blocks'] if b.get('role') == 'paragraph' and b.get('unit_id'))
     w.select_block(para['block_id'])
-    t = w.block_text
+    w.open_text()
+    tw = w.text_window
+    t = tw.text
     t.delete('1.0', 'end'); t.insert('1.0', 'ut ipse advocatus valeat')
     t.tag_add('sel', '1.3', '1.17')                                        # "ipse advocatus"
-    w.mark_selection('f2')
+    tw.mark_selection('f2')
     assert t.get('1.0', 'end-1c') == 'ut <f2>ipse advocatus</f2> valeat'
     t.tag_add('sel', '1.0', 'end-1c')
-    w.mark_selection('')
+    tw.mark_selection('')
     assert t.get('1.0', 'end-1c') == 'ut ipse advocatus valeat'
-    assert 'Font B' in [str(b.cget('text')) for b in w.markup_btns]
+    assert 'Font B' in [str(b.cget('text')) for b in tw.markup_btns]
     assert 'f2_font' in w.bv
     t.tag_remove('sel', '1.0', 'end')
     t.tag_add('sel', '1.3', '1.17')
-    w.mark_selection('h2')
+    tw.mark_selection('h2')
     assert t.get('1.0', 'end-1c') == 'ut <h2>ipse advocatus</h2> valeat'
-    assert {'H%d' % n for n in range(1, 9)} | {'Centre'} <= {str(b.cget('text')) for b in w.markup_btns}
+    assert {'H%d' % n for n in range(1, 9)} | {'Centre'} <= {str(b.cget('text')) for b in tw.markup_btns}
     assert w.bv['heading_sizes'].get() == '4.0, 3.2, 2.5, 2.0, 1.6, 1.3, 1.1, 0.9'
     # nothing selected: a size or Centre goes for the whole text, another size replaces the first
     t.tag_remove('sel', '1.0', 'end')
-    w.mark_selection('h1')
+    tw.mark_selection('h1')
     assert t.get('1.0', 'end-1c') == '<h1>ut ipse advocatus valeat</h1>'
     t.tag_remove('sel', '1.0', 'end')
-    w.mark_selection('h3'); t.tag_remove('sel', '1.0', 'end')
-    w.mark_selection('c'); t.tag_remove('sel', '1.0', 'end')
-    w.mark_selection('c')
+    tw.mark_selection('h3'); t.tag_remove('sel', '1.0', 'end')
+    tw.mark_selection('c'); t.tag_remove('sel', '1.0', 'end')
+    tw.mark_selection('c')
     assert t.get('1.0', 'end-1c') == '<c><h3>ut ipse advocatus valeat</h3></c>'
     t.tag_remove('sel', '1.0', 'end')
-    w.mark_selection('b')                                                  # words are selected first, as before
+    tw.mark_selection('b')                                                  # words are selected first, as before
     assert t.get('1.0', 'end-1c') == '<c><h3>ut ipse advocatus valeat</h3></c>'
 
 
-def test_the_marking_buttons_fit_the_panel(win):
-    import gui_render as G
-    _, w = win
-    w.update_idletasks()
-    rows = {b.master for b in w.markup_btns}
-    assert max(r.winfo_reqwidth() for r in rows) + 20 <= G.RIGHT_W
+def test_text_window_opens_for_a_text_block_only_and_follows_the_selection(win):
+    app, w = win
+    blocks = w.session.doc['pages'][0]['blocks']
+    texts = [b for b in blocks if b['kind'] == 'text' and b.get('unit_id')]
+    w.select_block(None)
+    assert str(w.text_btn.cget('state')) == 'disabled'
+    w.open_text()
+    assert w.text_window is None
+    w.select_block('s1-fig1')
+    assert str(w.text_btn.cget('state')) == 'disabled'
+    w.select_block(texts[0]['block_id'])
+    assert str(w.text_btn.cget('state')) == 'normal'
+    w.open_text()
+    tw = w.text_window
+    assert tw.uid == texts[0]['unit_id'] and tw.text.get('1.0', 'end-1c') and tw.german.get('1.0', 'end-1c')
+    w.select_block(texts[1]['block_id'])
+    w.open_text()
+    assert w.text_window is tw and tw.uid == texts[1]['unit_id']           # one window, it shows the block selected now
+    w.select_block('s1-fig1')
+    assert tw.uid is None and tw.current() == '' and str(tw.save_btn.cget('state')) == 'disabled'
+    assert not tw.save()
+
+
+def test_an_unsaved_text_is_asked_about(win, monkeypatch):
+    import gui_textblock as T
+    app, w = win
+    a, b = [x for x in w.session.doc['pages'][0]['blocks'] if x['kind'] == 'text' and x.get('unit_id')][:2]
+    asked, answer = [], []
+    monkeypatch.setattr(T.messagebox, 'askyesnocancel', lambda *_a, **_k: asked.append(1) or answer[-1])
+    w.select_block(a['block_id'])
+    w.open_text()
+    tw = w.text_window
+    old = tw.loaded
+    tw.text.insert('1.0', 'Nowy ')
+    typed = tw.current()
+    w.relayout()                                                           # a layout of the same block keeps what was typed
+    pump(app, lambda: not w._busy)
+    assert tw.current() == typed and tw.unsaved() and not asked
+    answer.append(None)                                                    # Cancel: nothing moves, the main window stays too
+    w.select_block(b['block_id'])
+    w.go(1)
+    assert w.sel == a['block_id'] and w.pi == 0 and tw.current() == typed and len(asked) == 2
+    assert w.tree.selection() == ('0',) and not w.close() and w.winfo_exists() and not app._can_close_windows()
+    answer.append(False)                                                   # No: the text is as it was
+    w.select_block(b['block_id'])
+    assert w.sel == b['block_id'] and tw.uid == b['unit_id'] and w.session.text_of(a['unit_id'])[1] == old
+    w.select_block(a['block_id'])
+    tw.text.insert('1.0', 'Nowy ')
+    answer.append(True)                                                    # Yes: saved, and on to the next page
+    w.go(1)
+    pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
+    assert w.session.text_of(a['unit_id'])[1] == typed and w.pi == 1 and w.head.cget('text').startswith('Page 2')
+    n = len(asked)
+    assert tw.close() and len(asked) == n and not tw.winfo_exists()
+
+
+def test_the_text_field_has_room_at_the_smallest_window(win):
+    app, w = win
+    w.select_block(next(x for x in w.session.doc['pages'][0]['blocks'] if x['kind'] == 'text' and x.get('unit_id'))['block_id'])
+    w.deiconify()
+    w.open_text()
+    tw = w.text_window
+    tw.deiconify()
+    tw.geometry('%dx%d' % tw.minsize())
+    pump(app, lambda: tw.text.winfo_ismapped() and tw.winfo_height() <= tw.minsize()[1] + 2)
+    app.update_idletasks()
+    assert tw.text.winfo_height() >= 60 and tw.german.winfo_height() >= 30
+    for bt in tw.markup_btns + [tw.save_btn, tw.revert_btn]:
+        assert bt.winfo_rootx() + bt.winfo_width() <= tw.winfo_rootx() + tw.winfo_width()
+        assert bt.winfo_rooty() + bt.winfo_height() <= tw.winfo_rooty() + tw.winfo_height()
 
 
 def test_illustration_is_removed_turned_into_text_and_restored(win, monkeypatch):
@@ -328,13 +398,15 @@ def test_illustration_is_removed_turned_into_text_and_restored(win, monkeypatch)
     assert s.figure_text('s1-fig1') == ('paragraph', 'Ein Absatz,\nder als Bild galt.')
     assert w.fig_text.cget('text').startswith('Edit text') and w.fig_remove.cget('text') == 'Restore'
     # no machine translation yet: the button sends it to the model
-    assert w.text_revert.cget('text') == 'Translate' and str(w.text_revert.cget('state')) == 'normal'
+    w.open_text()
+    tw = w.text_window
+    assert tw.revert_btn.cget('text') == 'Translate' and str(tw.revert_btn.cget('state')) == 'normal'
     monkeypatch.setattr(s, 'translate_unit', lambda uid: s.trans_machine['units'].__setitem__(
         uid, {'pl': 'Akapit, który uchodził za obraz.'}) or s._apply_text_edits())
-    w.revert_text()
+    tw.revert()
     pump(app, lambda: not w._translating and not w._busy and 'Laid out' in w.status_lbl.cget('text'))
-    assert w.block_text.get('1.0', 'end-1c') == 'Akapit, który uchodził za obraz.'
-    assert w.text_revert.cget('text') == 'Machine translation' and str(w.text_revert.cget('state')) == 'disabled'
+    assert tw.text.get('1.0', 'end-1c') == 'Akapit, który uchodził za obraz.'
+    assert tw.revert_btn.cget('text') == 'Machine translation' and str(tw.revert_btn.cget('state')) == 'disabled'
     w.toggle_figure()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     assert s.block(0, 's1-fig1')['kind'] == 'figure'
