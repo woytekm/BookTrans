@@ -75,18 +75,19 @@ def test_items_hits_and_what_stands_above():
 
 def test_moves_are_saved_placed_and_the_same_after_a_new_layout(demo):
     s = demo
-    pi = next(i for i in range(3) if any(it['id'] == MV.BODY for it in s.move_items(i)) and
-              any(b['kind'] == 'figure' for b in s.doc['pages'][i]['blocks']))
+    flow = set(s.plan['flow_units'])
+    pi, para = next((i, b['block_id']) for i in range(3) for b in s.doc['pages'][i]['blocks'] if b.get('unit_id') in flow and
+                    b['block_id'] in {it['id'] for it in s.move_items(i)} and any(f['kind'] == 'figure' for f in s.doc['pages'][i]['blocks']))
     found = {it['id']: it for it in s.move_items(pi)}
     fig = next(b['block_id'] for b in s.doc['pages'][pi]['blocks'] if b['kind'] == 'figure')
-    fixed = next(i for i, it in found.items() if i not in (fig, MV.BODY) and s.block(pi, i)['kind'] == 'text')
+    fixed = next(i for i, it in found.items() if i not in (fig, MV.BODY) and s.block(pi, i)['kind'] == 'text' and
+                 s.block(pi, i)['unit_id'] not in flow)
     before = [dict(ln) for ln in s.plan['pages'][pi]['lines']]
-    want = {fig: (12, -7), fixed: (5, 9), MV.BODY: (0, 11)}
+    want = {fig: (12, -7), fixed: (5, 9), para: (0, 11)}
     s.set_moves(pi, want)
     assert s.place() == [pi] and s.place() == []
-    flow = set(s.plan['flow_units'])
     for a, b in zip(before, s.plan['pages'][pi]['lines']):
-        dx, dy = (0, 11) if a['unit'] in flow else (5, 9) if a['block'] == fixed else (0, 0)
+        dx, dy = (0, 11) if a['unit'] == s.block(pi, para)['unit_id'] else (5, 9) if a['unit'] == s.block(pi, fixed)['unit_id'] else (0, 0)
         assert (b['x'], b['baseline']) == pytest.approx((a['x'] + dx, a['baseline'] + dy), abs=.011)
     now = {it['id']: it for it in s.move_items(pi)}
     assert now[fig]['at'] == pytest.approx(MV.shifted(found[fig]['at'], (12, -7))) and now[fig]['home'] == found[fig]['home']
@@ -103,6 +104,31 @@ def test_moves_are_saved_placed_and_the_same_after_a_new_layout(demo):
     assert not s.overrides['blocks'] and not s.overrides['pages'] and 'moved' not in s.plan['pages'][pi]
     with pytest.raises(ValueError):
         s.set_moves(pi, {fig: (99999, 0)})
+
+
+def test_paragraphs_move_one_by_one_and_so_does_the_end_of_one_from_the_page_before(demo):
+    s = demo
+    flow = set(s.plan['flow_units'])
+    pi = max(range(3), key=lambda i: len({ln['unit'] for ln in s.plan['pages'][i]['lines'] if ln['unit'] in flow}))
+    page, lines = s.doc['pages'][pi], s.plan['pages'][pi]['lines']
+    first, second = list(dict.fromkeys(ln['unit'] for ln in lines if ln['unit'] in flow))[:2]
+    gone = next(b for b in page['blocks'] if b.get('unit_id') == first)
+    page['blocks'].remove(gone)                                               # as if it had begun on the page before
+    para = MV.flow_owners(page, flow)[second]
+    was = {u: [ln['baseline'] for ln in lines if ln['unit'] == u] for u in {ln['unit'] for ln in lines}}
+    found = {it['id']: it for it in s.move_items(pi)}
+    assert found[MV.BODY]['label'] == 'text from the page before' and para in found
+    on = next(ln for ln in lines if ln['unit'] == second)
+    assert MV.hit(list(found.values()), on['x'] + on['width'] / 2, on['baseline'] - 3) == para
+    dy = min(was[first]) - min(was[second])                                   # onto the lines above it
+    s.set_moves(pi, {para: (0, dy)})
+    s.place()
+    assert s.moved(pi, para) == (0, dy) and any({c['block'], c['with']} >= {para} for c in s.checks_for(pi) if c['kind'] == 'collision')
+    s.set_moves(pi, {para: (0, 0), MV.BODY: (0, 6)})
+    s.place()
+    for u, ys in was.items():
+        assert [ln['baseline'] for ln in lines if ln['unit'] == u] == pytest.approx([y + 6 * (u == first) for y in ys], abs=.011)
+    assert {it['id']: it for it in s.move_items(pi)}[MV.BODY]['home'] == pytest.approx(found[MV.BODY]['home'], abs=.02)
 
 
 @pytest.mark.parametrize('background', ['paper', 'scan'])

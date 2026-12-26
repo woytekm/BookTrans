@@ -366,7 +366,7 @@ bars): click selects, Shift + click adds or removes, a drag that starts beside e
 below* extend the selection, *Whole page* takes everything. A drag on the rebuilt page moves the selection, the arrow keys move it by 1 px (Shift: 10; saved
 a moment after the last key), the buttons *Left*, *Right*, *Up*, *Down* by the typed pixels (since 0.105; a cross with *Reset* in the middle and *Undo* below since 0.106). *Undo* (or Cmd/Ctrl + Z on the page) takes back move after move, *Reset*
 puts the selection back to its original place. Nothing else gives way, so the book is not laid out again; the checks are counted anew. The dots and page number of a contents
-entry go with it; running text moves as one piece per page. Making room at the foot of a contents page: click the entry that ran on, *+ All above*, drag up.
+entry go with it; running text moves paragraph by paragraph (0.107; the end of one that began on the page before is an item of its own). Making room at the foot of a contents page: click the entry that ran on, *+ All above*, drag up.
 
 **Illustrations taken from text** (`figure_edits.py`, `review/figure_edits.json`). Stage 1 sometimes takes text for a
 drawing; OCR is not run on drawings by itself (real drawings carry labels and letters), so a human decides: click the

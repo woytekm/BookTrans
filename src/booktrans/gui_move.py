@@ -75,7 +75,7 @@ class MoveTab(ttk.Frame):
         self.undo_btn.grid(pady=(12, 3))
         ttk.Label(self, foreground=MUTED, wraplength=350, justify='left',
                   text='Reset: back to the original place. Undo: takes back the last move. A block goes exactly where you put it; nothing else gives way. The dots and the page number of a contents '
-                       'entry go with it. Running text moves as one piece per page. %s+Z on the page: undo.' % MOD_LABEL
+                       'entry go with it. %s+Z on the page: undo.' % MOD_LABEL
                   ).grid(row=8, column=0, sticky='w', pady=(12, 0))
         c = win.canvas
         for key, d in (('Left', (-1, 0)), ('Right', (1, 0)), ('Up', (0, -1)), ('Down', (0, 1))):

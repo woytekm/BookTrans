@@ -1515,6 +1515,10 @@ def check_plan(doc, plan):
                     out.append({'page': no, 'kind': 'collision', 'unit': None, 'block': bid, 'with': 'page',
                                 'detail': '%s moved outside the page' % bid})
         lines = pp['lines']
+        if pp.get('moved'):                               # a paragraph moved over its neighbour: told apart by their own blocks
+            flow = set(plan.get('flow_units', ()))
+            own = moves.flow_owners(page, flow)
+            lines = [dict(l, block=own.get(l['unit'], l['block'])) for l in lines]
         boxes = [line_box(l, ratios) for l in lines]
         cores = [line_box(l, ratios, core=True) for l in lines]
         seen = set()

@@ -365,8 +365,9 @@ class RenderSession:
         if self.plan is None:
             return 0.0, 0.0
         b = self.block(pi, bid)
-        if b and b.get('unit_id') and b['unit_id'] in self.plan.get('flow_units', ()):
-            bid = MV.BODY
+        flow = self.plan.get('flow_units', ())
+        if b and b.get('unit_id') and b['unit_id'] in flow:
+            bid = MV.flow_owners(self.doc['pages'][pi], {b['unit_id']})[b['unit_id']]
         return MV.offset(self.plan['pages'][pi], bid)
 
     def move_items(self, pi):
