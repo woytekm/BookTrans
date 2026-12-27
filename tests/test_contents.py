@@ -270,7 +270,7 @@ def test_entries_marked_by_hand(read):
     read(where)
     area = lambda role, *box: {'kind': 'text', 'role': role, 'box': list(box)}
     marked = [area('entry', 90, 160, 570, 220), area('heading', 90, 230, 330, 252)]
-    regions, _, c = stage1.process_page(page, 'P', 0, 'deu', marked=marked, kind='contents')
+    regions, _, c, _ = stage1.process_page(page, 'P', 0, 'deu', marked=marked, kind='contents')
     ents = [e for e in c['entries'] if e.get('marked')]
     assert [(e['kind'], len(e['lines']), e['number']['text']) for e in ents] == [('entry', 2, '7'), ('heading', 1, '9')]
     assert not regions and len(c['entries']) == 7                            # no region of its own, the rest as always

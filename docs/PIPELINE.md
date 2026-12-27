@@ -18,7 +18,12 @@ This document distinguishes the intended pipeline from the currently implemented
    lists scans read without them once they are there. Page numbers of contents pages and stage 1's coarse text use `deu_latf` only.
 1. Load an RGB representation of the TIFF using Pillow.
 2. Find the fold (a dark line or a brightness step that runs the whole height of the book; `detect_gutter`) and split the open spread into left and right page images.
-3. On each page, use OpenCV thresholding and morphology to propose coarse text regions.
+3. On each page, first look for **large first letters** (`initials.py`, since 0.118; not on contents pages): a connected piece of ink 1.3 to 6 lines
+   high that stands on the baseline of a line of ordinary letters beginning right behind it, with the next line below it at the same left edge,
+   nothing to its left, no other large letter beside it, and clean paper around it. It is read alone (four readings; unreadable: no
+   initial). Stages 1 and 2 then work on a copy of the page without the letter, and stage 2 puts it back in front of the first word
+   (`join`). On 480 pages of five books: all 5 there are, and one wrong candidate, on a map, that is not read as a letter.
+   Then use OpenCV thresholding and morphology to propose coarse text regions.
    The outer side of a page is ignored (65 px, `illustrations.edge_margins`), widened over a detected band of
    **stacked page edges** (`illustrations.book_edge`: vertical lines with an unbroken run of 8 % of the page height,
    starting at the border, up to 15 % of the width; since 2026-11-19) and up to the **page's own edge** (`illustrations.page_edge`:

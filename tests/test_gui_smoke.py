@@ -841,7 +841,7 @@ def test_run_window_offers_to_redo_scans_read_by_an_older_version(edit_app):
     a.run_pipeline()
     w = a.run_window
     w.withdraw()
-    assert w.outdated == ['demo_0001'] and w.what.get() == 'resume'
+    assert w.outdated == {'demo_0001': 'version'} and w.what.get() == 'resume'
     q = w.question                                                 # asked at once
     assert '1 finished scan was read by an older version' in q.winfo_children()[0].winfo_children()[0].cget('text')
     q.cancel_btn.invoke()                                          # back to the run window, nothing chosen
@@ -863,7 +863,7 @@ def test_run_window_offers_to_redo_scans_read_by_an_older_version(edit_app):
     a.run_pipeline()
     a.run_window.withdraw()
     w = a.run_window
-    assert w.outdated == [] and w.question is None and w.changed_lbl.cget('text').startswith('none')
+    assert not w.outdated and w.question is None and w.changed_lbl.cget('text').startswith('none')
     assert str(w.changed_btn.cget('state')) == 'disabled'
     w._set_running(True)
     w._set_running(False)                                          # not switched on by the end of a run
@@ -890,7 +890,7 @@ def test_the_question_about_an_older_version_can_be_switched_off(edit_app):
     a.run_pipeline()
     w = a.run_window
     w.withdraw()
-    assert w.question is None and w.outdated == ['demo_0001']      # still offered and listed in the window
+    assert w.question is None and list(w.outdated) == ['demo_0001']      # still offered and listed in the window
     w.changed_btn.invoke()
     assert w.redo_spec() == (['demo_0001'], None)
     spreads.stamp_reading(stages / 'demo_0001')                    # as after the run
@@ -902,7 +902,7 @@ def test_the_question_about_an_older_version_can_be_switched_off(edit_app):
 def test_changed_pages_are_those_of_an_older_version_and_with_new_settings(edit_app, monkeypatch):
     import spreads
     a = edit_app
-    monkeypatch.setattr(spreads, 'outdated', lambda book, stems: ['demo_0002'])
+    monkeypatch.setattr(spreads, 'outdated_why', lambda book, stems: {'demo_0002': 'data'})
     monkeypatch.setattr(type(a.project), 'scans_to_redo', lambda self: ['demo_0001'])
     a.run_pipeline()
     w = a.run_window

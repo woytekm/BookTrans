@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.118 — Large first letters, the render window as you left it
+
+- A **large first letter** at the start of a chapter is recognised, one that reaches down beside two or more lines as well as one that rises above its line. Such letters used to spoil what stands beside them: *DIESES* was read as *Din*, lines changed places, and a Fraktur *U* was taken for a picture together with the whole line it begins. The letter is now read alone and put back in front of its word.
+- The translation of such a paragraph begins with a large letter, too: as high as printed, or beside as many lines, with the rest of the first word in capitals where the original has it.
+- *Block* tab, *First line*: `letter raised`, `letter 2 lines` to `letter 4 lines` give any paragraph of body text a large first letter; `flush` or `indent` take it away.
+- Only a new reading finds the letters: *Redo* the scans on which chapters begin that way. Nothing else changes in finished books, so they are not listed as outdated. An area marked by hand over such a line has to be deleted first, because a marked area is always a text of its own.
+- The **render window opens as you left it**, for every project: page, view, zoom and place on the page, tab, *blocks* and *checks*, sizes of the window and its parts. Select another page in the main window first and it opens there.
+- *Run pipeline* says why finished scans can be read better: read by an older version of BookTrans, or read before the better Fraktur data (0.114) were installed. It called both an older version.
+
 ## 0.117 — Redo changed pages
 
 - *Run pipeline* has a new choice, **Redo changed pages**, with the list already filled in: the scans read by an older version of BookTrans and those whose scan settings changed since they were read. Scans left out of the book are not in it. The list is found again after every run.

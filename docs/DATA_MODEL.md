@@ -62,6 +62,7 @@ Page fields include:
 
 - `page`, `side` (`L`/`R`), `x_offset`, `width`, `height`
 - `regions[]`
+- `initials[]` (since 0.118, only where there are any): `letter`, `confidence`, `bbox`, `top`, `foot`, `baseline` (of the first line), `lines` beside it, `kind` (`dropped` | `raised`), `gap`, `outline`
 
 Region fields vary by candidate type and currently include:
 
@@ -205,6 +206,7 @@ Written by `booktrans.py`. Top level: `schema_version`, `source_file`, `coordina
 
 `blocks[]` (in `reading_order`): `block_id`, `kind` (`text` | `figure`), `role`, `bbox`.
 - text: `text`, `lines[]` (`bbox`, `text`, `confidence`, `glyph_height_px`, `paragraph_start`, and since schema 1.1 `words[]`: `text`, `bbox` (page pixels, same system as the line box), `conf`; `' '.join` of the word texts is the line `text`; documents made before 1.1 have no `words`), `unit_id`, `continues_from`/`continues_to`, `figure_ids`, `translation_status`, `content_context`, `typography` (`glyph_height_px`, `relative_size`, `line_pitch_px`, `style`, `uppercase_ratio`, `alignment` [`justified`/`left`/`center`], `alignment_measured`, `first_line_indent_px`, `last_line_shortfall_px`, `gap_above_px`).
+- `initial` (since 0.118): the block begins with a large letter: `letter`, `bbox`, `top`, `foot`, `baseline`, `lines`, `kind`, `capitals` (the rest of the first word was in capitals; the text has it as a word);
 - figure: `file` (relative path), `crop_bbox`, `detector`, `captions[]` (block ids).
 - top level (since 0.69): `typeface` (`antiqua` | `fraktur`, the original's type) and `ocr_lang` (the Tesseract language used);
 - table of contents (since 0.69): the page has `type: contents`; text blocks with `role: contents_entry` (or `heading`) may carry

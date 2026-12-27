@@ -317,7 +317,7 @@ def test_scans_read_without_the_data_for_the_words_are_outdated(tmp_path, monkey
     spreads.stamp_reading(st)
     assert spreads.outdated(book, ['a']) == []                         # the data are not there: nothing better to be had
     (tmp_path / (T.WORDS + '.traineddata')).write_bytes(b'x')
-    assert spreads.outdated(book, ['a']) == ['a']
+    assert spreads.outdated(book, ['a']) == ['a'] and spreads.outdated_why(book, ['a']) == {'a': 'data'}
     T.store({'typeface': 'antiqua', 'lang': 'deu'}, book)
     assert spreads.outdated(book, ['a']) == []
     T.store({'typeface': 'fraktur', 'lang': 'deu_latf'}, book)

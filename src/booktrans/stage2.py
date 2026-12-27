@@ -19,6 +19,7 @@ import areas
 import captions
 import contents
 import footnotes
+import initials
 import log
 import typeface
 
@@ -588,6 +589,9 @@ def main():
         marked=[r for r in p['regions'] if r.get('marked') and r['type']=='text']     # text areas marked by hand
         todo=[r for r in p['regions'] if r['type'] in ('text','heading','caption','text_candidate') and r not in marked]
         log.info('stage2','page %d (%s): OCR of %d text regions%s, ocr-scale %.1f' % (p['page'],side,len(todo),' from full-resolution pixels' if fullpage is not None else '',a.ocr_scale))
+        found=p.get('initials') or []        # large first letters: read by stage 1, joined to their line below
+        page=initials.paint_over(page,found)
+        if fullpage is not None: fullpage=initials.paint_over(fullpage,found,f)
         n_done=0
         all_lines=[]; image_boxes=[]
         # Text is OCR'd from a copy of the page with every illustration painted
@@ -632,6 +636,8 @@ def main():
             if n_raw!=len(all_lines): log.info('stage2','  removed %d duplicate lines' % (n_raw-len(all_lines)))
             all_lines.sort(key=lambda z:(z['bbox'][1],z['bbox'][0]))
             all_lines=check_heights(all_lines,image_boxes)
+            for ini in initials.join(all_lines+[l for ls in areas_read.values() for l in ls],found):
+                log.info('stage2','  WARNING: no line found for the large letter %s at %s' % (ini['letter'],ini['bbox']))
             lines,body=classify_lines(all_lines,image_boxes,page.shape[0],page)
             areas.captions_beside(lines,[(areas_read[id(r)],r.get('role')) for r in marked],image_boxes,page.shape[0],page,body)
             n0=len(lines); lines=join_split_rows(lines,page)

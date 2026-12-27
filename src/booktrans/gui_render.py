@@ -21,6 +21,8 @@ from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHE
                          ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto,
                          release_pending_images, reveal_in_file_manager, run_async)
 import added
+import render_overrides
+import view_state
 from added import ADDED_PAGES
 from project import BACKGROUNDS, FONT_KEYS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
 from figure_edits import ROLES as FE_ROLES
@@ -38,7 +40,7 @@ PAGE_COLUMNS = (('page', 'Page', 44, 'e'), ('side', '', 22, 'center'), ('lines',
 LEFT_W, RIGHT_W = 300, 390                           # initial widths of the page list and the tabs
 CHECK_SHORT = {'collision': 'hit', 'overflow': 'over', 'drift': 'drift', 'blank': 'empty', 'loose': 'loose', 'tight': 'tight'}
 ANCHORS = ('', 'left', 'right', 'center')
-FIRST_LINES = ('', 'indent', 'flush')
+FIRST_LINES = ('',) + render_overrides.FIRST_LINES
 
 
 def _num(text, what):
@@ -120,22 +122,28 @@ class RenderWindow(tk.Toplevel):
         super().__init__(app)
         self.app, self.project = app, project
         self.title('Render: %s' % project.name)
-        self.geometry('1500x940')
         self.minsize(900, 560)
         self.session = RenderSession(project)
         self.pi = 0
-        self._want_page = page                 # printed page number to open at (the selected page of the main window)
-        self.view = tk.StringVar(value='both')
-        self.show_blocks = tk.BooleanVar(value=False)
-        self.show_checks = tk.BooleanVar(value=True)
-        self.zoom = None                       # None: fit the window; else display px per working px
+        self._want_page = page or True         # page number to open at (selected in the main window); True: where it was left
+        self._sashes_set = False
+        self._opened_with, self._last = page, view_state.load(project)      # how the window was left, in this project
+        last = self._last
+        self.geometry(view_state.on_screen(last.get('window'), self.winfo_screenwidth(), self.winfo_screenheight()) or '1500x940')
+        self.view = tk.StringVar(value=last.get('view') if last.get('view') in dict(VIEWS) else 'both')
+        self.show_blocks = tk.BooleanVar(value=last.get('blocks') is True)
+        self.show_checks = tk.BooleanVar(value=last.get('checks') is not False)
+        zoom = view_state.number(last.get('zoom'))
+        self.zoom = None if zoom is None else max(ZOOM_MIN, min(ZOOM_MAX, zoom))      # None: fit the window; else display px per working px
+        self._scroll = last.get('scroll') if zoom is not None else None
         self._scale = 1.0
         self._img = self._photo = None
         self._panels = []                      # [(kind, x offset in the image, (dx, dy) content shift in working px)]
         self._origin = (0, 0)
         self.sel = None                        # selected block id
         self._translating = False              # a unit is being sent to the model
-        self.text_window = self.text_geometry = None       # the text of the selected block (gui_textblock.py)
+        self.text_window = None                # the text of the selected block (gui_textblock.py)
+        self.text_geometry = view_state.on_screen(last.get('text_window'), self.winfo_screenwidth(), self.winfo_screenheight())
         self._flow_job, self._flow_pages = None, set()
         self._gen = 0                          # bumps with every layout / draw request: stale results are ignored
         self._busy = False
@@ -231,6 +239,9 @@ class RenderWindow(tk.Toplevel):
         self._build_block_tab()
         self.move_tab = MoveTab(self)
         self.nb.add(self.move_tab, text='Move')
+        tab = self._last.get('tab')
+        if tab in self._tabs():
+            self.nb.select(self._tabs().index(tab))
         self.nb.bind('<<NotebookTabChanged>>', lambda _e: self._tab_changed())
         self._tab_changed()
 
@@ -239,19 +250,53 @@ class RenderWindow(tk.Toplevel):
         self.status_lbl = ttk.Label(sb, text='', foreground=MUTED)
         self.status_lbl.pack(side='left')
 
+    def _tabs(self):
+        return [self.nb.tab(t, 'text') for t in self.nb.tabs()]
+
+    def _view_now(self):
+        """What is remembered of the window for this project (``view_state.py``)."""
+        out = dict(self._last, view=self.view.get(), zoom=self.zoom, blocks=self.show_blocks.get(), checks=self.show_checks.get(),
+                   tab=self._tabs()[self.nb.index('current')], opened_with=self._opened_with, text_window=self.text_geometry)
+        if self.session.doc is not None and self._want_page is None:
+            out['page'], out['page_no'] = render_overrides.page_key(self.session.doc['pages'][self.pi]), self.session.doc['pages'][self.pi]['page']
+        if self.winfo_viewable():                                 # the sizes of a hidden window say nothing
+            out['window'] = self.geometry()
+            if self._sashes_set:
+                out['left'], out['right'] = self.pan.sashpos(0), self.pan.winfo_width() - self.pan.sashpos(1)
+            if self._photo is not None:
+                out['scroll'] = [round(self.canvas.xview()[0], 4), round(self.canvas.yview()[0], 4)]
+        return out
+
+    def _keep_view(self):
+        try:
+            now = self._view_now()
+        except tk.TclError:                                       # half gone already
+            return
+        if now != self._last:
+            self._last = now
+            view_state.save(self.project, now)
+
     def _tab_changed(self):
         self.move_tab.shown()
         self.hint_lbl.configure(text=self.move_tab.HINT if self.move_tab.active() else
                                 'click: select a block   drag: scroll   %s + wheel: zoom   PageUp/Down: pages' % MOD_LABEL)
         self._overlay()
 
-    def _initial_sashes(self):
+    def _initial_sashes(self, tries=40):
         """The page list and the tabs at their initial widths; the page gets the rest."""
         try:
             w = self.pan.winfo_width()
-            if w > LEFT_W + RIGHT_W + 200:
-                self.pan.sashpos(0, LEFT_W)
-                self.pan.sashpos(1, w - RIGHT_W)
+            if w < self.winfo_width() - 40 or w < 200:            # not laid out yet
+                if tries:
+                    self.after(80, self._initial_sashes, tries - 1)
+                return
+            left, right = (max(120, int(view_state.number(self._last.get(k)) or usual)) for k, usual in (('left', LEFT_W), ('right', RIGHT_W)))
+            if w <= left + right + 200:
+                left, right = LEFT_W, RIGHT_W
+            if w > left + right + 200:
+                self.pan.sashpos(0, left)
+                self.pan.sashpos(1, w - right)
+            self._sashes_set = True
         except tk.TclError:
             pass
 
@@ -442,11 +487,22 @@ class RenderWindow(tk.Toplevel):
                 self._error(err)
                 return
             if self._want_page is not None:
-                self.pi = next((i for i, p in enumerate(self.session.doc['pages']) if p['page'] == self._want_page), 0)
+                self.pi = self._first_page()
                 self._want_page = None
             self.pi = min(self.pi, self.session.page_count() - 1)
             self._after_layout()
         run_async(self, work, done)
+
+    def _first_page(self):
+        """The page the window opens at: the last one, unless another page was selected in the main window since."""
+        pages = self.session.doc['pages']
+        if self._want_page not in (True, self._last.get('opened_with')):
+            return next((i for i, p in enumerate(pages) if p['page'] == self._want_page), 0)
+        for same in (lambda p: render_overrides.page_key(p) == self._last.get('page'), lambda p: p['page'] == self._last.get('page_no')):
+            for i, p in enumerate(pages):
+                if same(p):
+                    return i
+        return 0
 
     def _error(self, err):
         msg = str(err) if isinstance(err, (ProjectError, ValueError, OSError)) else '%s: %s' % (type(err).__name__, err)
@@ -711,6 +767,7 @@ class RenderWindow(tk.Toplevel):
             self._photo = SafePhoto(self._img, master=self.canvas)
             self.zoom_lbl.configure(text='%d%%%s' % (round(scale * 100), ' (fit)' if self.zoom is None else ''))
             self._place()
+            self._keep_view()
         run_async(self, work, done)
 
     def _place(self):
@@ -723,6 +780,11 @@ class RenderWindow(tk.Toplevel):
         c.delete('all')
         c.create_image(self._origin[0], self._origin[1], image=self._photo, anchor='nw', tags=('page',))
         c.configure(scrollregion=(0, 0, max(w, iw), max(h, ih)))
+        if self._scroll and self.winfo_viewable():                # the first picture: scrolled as the last one was
+            at, self._scroll = self._scroll, None
+            if isinstance(at, list) and len(at) == 2 and all(view_state.number(v) is not None for v in at):
+                c.xview_moveto(at[0])
+                c.yview_moveto(at[1])
         self._overlay()
 
     def _overlay(self):
@@ -1190,6 +1252,8 @@ class RenderWindow(tk.Toplevel):
         return True
 
     def destroy(self):
+        if self._photo is not None:
+            self._keep_view()
         self._photo = None
         self._img = None
         super().destroy()

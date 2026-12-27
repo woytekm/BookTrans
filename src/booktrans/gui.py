@@ -933,7 +933,9 @@ class MainWindow(tk.Tk):
             w.lift()
             return
         from gui_render import RenderWindow
-        self.render_window = RenderWindow(self, self.project, page=self._selected_page())
+        page, first = self._selected_page(), (self.tree.get_children() or [None])[0]
+        # the first row is selected by itself when a project opens: then the window opens where it was left
+        self.render_window = RenderWindow(self, self.project, page=None if str(page) == first else page)
 
     def change_input(self):
         """Show / change the folder with the TIFF scans (saved in project.json)."""

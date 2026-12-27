@@ -120,6 +120,8 @@ write into it.
 | `src/booktrans/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model). `Fonts.typeset_cache` keeps broken paragraphs from one layout to the next: whatever changes the line breaks must be in the key (`flow.Flow._typeset`) |
 | `src/booktrans/layout.py` | the layout plan of the book: what is a heading, caption, note or text, fixed frames, per-page fit, checks (`RENDERING.md`) |
 | `src/booktrans/flow.py` | where the running text and what stands between it goes, page by page; what a full page does |
+| `src/booktrans/initials.py`, `first_letter.py` | large first letters: found, taken out and joined to their word (stages 1 and 2); set large in the translation |
+| `src/booktrans/view_state.py` | how the render window was left, per project (`view.json`) |
 | `src/booktrans/added.py` | pages added for text without a place: which, how large, their number, drawing them |
 | `src/booktrans/unitmatch.py` | finds the translation of every text by its German when the numbers of the units changed after a new reading |
 | `src/booktrans/render.py` | drawing a page from the plan (canvas, figures, kept text, lines), `render()`, the CLI |
