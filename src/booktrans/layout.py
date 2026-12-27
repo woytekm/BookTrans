@@ -170,9 +170,12 @@ def _junk_line(line, col_width):
 
 def is_noise(block):
     """A text block that is scan noise or a lone mark (``|``, ``N``, a page edge, a figure number): almost no
-    letters, or narrower than a few glyphs with hardly any.  It is not typeset; see ``make_plan``."""
+    letters, or narrower than a few glyphs with hardly any.  It is not typeset; see ``make_plan``.  An area marked by hand as
+    text is none, however short ("von" on a title page), unless nothing was read in it."""
     t = block.get('text') or ' '.join(l.get('text', '') for l in block.get('lines') or [])
     n = _alnum(t)
+    if block.get('marked') and n:
+        return False
     gh = (block.get('typography') or {}).get('glyph_height_px') or 12.0
     return n < 2 or (block['bbox'][2] - block['bbox'][0] < 2.5 * gh and n < 4)
 

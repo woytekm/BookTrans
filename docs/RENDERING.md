@@ -136,7 +136,7 @@ Untranslated body paragraphs keep their pixels.
 
 **Robustness against OCR region errors** (found on the first real book, 14 pages, 2026-11-18):
 
-- *Scan noise read as text* (`layout.is_noise`: fewer than 2 letters, or narrower than 2.5 glyphs with fewer than 4):
+- *Scan noise read as text* (`layout.is_noise`: fewer than 2 letters, or narrower than 2.5 glyphs with fewer than 4; never an area marked by hand in which something was read, 0.128):
   `|` and `N` at the page edges, a page number or figure number read as a paragraph. Never typeset and never part of a
   unit's flow; outside the text column it is dropped (plan `dropped`), inside it its pixels are kept. A unit that stage 4
   joined to such a block (noise at the foot of a page + the real paragraph on the next) starts at its real text.

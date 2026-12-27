@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.128 — Short words marked by hand
+
+- A **text area marked by hand** is always set in the translation, however short it is. A word of up to three letters ("von" alone on a line of a title page) was taken for a stray mark of the scan: it was read and translated, but the page kept the printed German word. Render the book again; nothing has to be read again.
+
 ## 0.127 — Captions that were missed
 
 - A **caption of four lines or more on a page of pictures** was set as running text: the text of the page before flowed into its place and pushed it to the next page. A text that begins like a caption (*Abb. 25*, *52 LEOBSCHÜTZ*), or is smaller than the text of the book, stays a caption. Render the book again; nothing has to be read again.
