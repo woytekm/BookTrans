@@ -90,7 +90,7 @@ class GlossaryWindow(tk.Toplevel):
         ttk.Label(top, text='Central glossary (all books):').pack(side='left')
         self.dir_lbl = ttk.Label(top, text='', foreground=MUTED)
         self.dir_lbl.pack(side='left', padx=6)
-        ttk.Button(top, text='Change…', command=self.change_dir).pack(side='left')
+        ttk.Button(top, text='Settings…', command=lambda: self.app.open_settings('program')).pack(side='left')
         ttk.Button(top, text='Show', command=lambda: reveal_in_file_manager(GS.ensure_central())).pack(side='left', padx=4)
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill='both', expand=True, padx=10, pady=(0, 8))
@@ -201,13 +201,6 @@ class GlossaryWindow(tk.Toplevel):
         self.reload()
         self.status.configure(text='Imported %d names into %s (proposed; %d the glossary already had were left alone).'
                                    % (added, GS.central_dir() / GS.PLACES_FILE, skipped))
-
-    def change_dir(self):
-        d = filedialog.askdirectory(parent=self, title='Central glossary folder (shared by all books)',
-                                    initialdir=str(GS.central_dir()))
-        if d:
-            GS.set_central_dir(d)
-            self.reload()
 
     # ------------------------------------------------------------------ candidates
     def _build_candidates(self):

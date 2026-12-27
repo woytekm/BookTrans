@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.123 — One window for all settings
+
+- **Project › Settings…** (Cmd+comma) has every setting of the book in one place: a list of areas at the left (*Project, Reading, OCR correction, Translation, Prompt, Fonts, Text, Page and PDF, Program*), the settings of the chosen one at the right. Each area says what a change costs: only new pages, a new translation, or reading the scans again.
+- *Page position*, *Added pages* and *Background* are choices in words instead of short lists.
+- The window can stay open beside the render window: *Apply* and a newly chosen font show at once.
+- Areas with changes that are not saved yet have a dot. Closing the window asks about them, and so does a run that would use them. With a wrong value nothing is saved, and the window goes to its area.
+- *Run pipeline*, *Apply to text*, *Run translation* and *Render book…* show the settings in one line with a *Settings…* button; only what is meant for the one run is still chosen there. The **Book tab** of the render window is gone; the fonts in use, the ink and the blocks corrected by hand are at the foot of the *Page* tab.
+- *Program* has the central glossary folder and the question about scans that can be read better, so that *Don't ask again* can be taken back.
+
 ## 0.122 — Hidden lists in the Book tab
 
 - *Render › Book*: the lists for **Page position** and **Added pages** are back. In a narrow panel the hint beside them took all the room and the lists had no width at all, so only the hints were left.

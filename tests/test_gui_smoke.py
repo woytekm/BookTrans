@@ -277,6 +277,13 @@ def test_command_dialog_warns_before_a_destructive_rerun(app):
     d.destroy()
 
 
+def _settings(app, area=None):
+    app.open_settings(area)
+    d = app.settings_window
+    d.withdraw()
+    return d
+
+
 def test_run_window_runs_the_project_command_and_reports_the_result(app, monkeypatch):
     import sys
     import time
@@ -284,7 +291,10 @@ def test_run_window_runs_the_project_command_and_reports_the_result(app, monkeyp
     app.run_pipeline()
     w = app.run_window
     assert w is app.run_window and (app.run_pipeline() or app.run_window is w)       # one window, reused
-    w.v['scale'].set('1.5')
+    assert 'scale auto' in w.settings_lbl.cget('text')
+    d = _settings(app)
+    d.vars['params', 'scale'].set('1.5')
+    assert d.apply() and app.project.params['scale'] == '1.5' and 'scale 1.5' in w.settings_lbl.cget('text')
     done = []
     w.on_done = lambda: done.append(1)
     monkeypatch.setattr(app.project, 'command', lambda resume=False, redo='': [sys.executable, '-c', 'print("stage1 hello"); print("done")'])
@@ -297,7 +307,6 @@ def test_run_window_runs_the_project_command_and_reports_the_result(app, monkeyp
         time.sleep(0.02)
     text = w.log.get('1.0', 'end')
     assert done and 'stage1 hello' in text and 'finished' in w.state.cget('text')
-    assert app.project.params['scale'] == '1.5'               # the parameters set in the window are saved to project.json
     assert str(w.start_btn.cget('state')) == 'normal' and str(w.stop_btn.cget('state')) == 'disabled'
 
 
@@ -367,7 +376,7 @@ def test_start_all_stages_does_not_translate_an_old_corrected_text(app, monkeypa
         pump(app, lambda: done, timeout=20)
         assert 'translate' not in calls and w.state.cget('text').startswith('OCR correction: FAILED after')
         assert 'nothing was translated' in w.log.get('1.0', 'end')
-        w.v['ocrfix'].set('off')                                             # switched off: the raw text, not the old corrected one
+        app.project.params['ocrfix'] = 'off'                                  # switched off: the raw text, not the old corrected one
         monkeypatch.setattr('tkinter.messagebox.askyesno', lambda *a, **k: True)
         w.start_all()
         pump(app, lambda: len(done) == 2, timeout=20)
@@ -390,10 +399,10 @@ def test_start_all_stages_asks_before_anything_runs(app, monkeypatch):
     w.start_all()
     assert '212 of 375 texts will be sent' in asked[0][1] and w.run is None and not calls
     monkeypatch.setattr(app.project, 'translation_notes', lambda raw=False: [])
-    w.v['ocrfix'].set('off')
+    app.project.params['ocrfix'] = 'off'
     w.start_all()
     assert 'switched off' in asked[1][1] and w.run is None
-    w.v['ocrfix'].set('strict')
+    app.project.params['ocrfix'] = 'strict'
     monkeypatch.setattr(translate, 'find_claude', lambda explicit=None: None)
     w.start_all()
     assert 'Claude Code was not found' in errors[0][1] and w.run is None and len(asked) == 2 and not calls
@@ -406,7 +415,7 @@ def test_rerun_ocr_correction_runs_stage_5_alone(app, monkeypatch):
     app.rerun_ocrfix()
     w = app.run_window
     assert w.mode == 'ocrfix' and 'Apply corrections' in w.title() and not hasattr(w, 'resume_btn')
-    assert len(w.controls) == 2                                    # only the OCR-correction mode and "suggest"
+    assert w.settings_lbl.cget('text') == 'OCR correction: strict'
     app.run_pipeline()                                             # the other mode replaces an idle window
     assert app.run_window is not w and app.run_window.mode == 'pipeline'
     app.rerun_ocrfix()
@@ -438,7 +447,7 @@ def test_rerun_ocr_correction_reports_switched_off(app, monkeypatch):
     monkeypatch.setattr(mb, 'showerror', lambda *a, **k: errors.append(a))
     app.rerun_ocrfix()
     w = app.run_window
-    w.v['ocrfix'].set('off')
+    app.project.params['ocrfix'] = 'off'
     w.start()
     assert errors and 'switched off' in errors[0][1] and w.run is None
     app.project.params['ocrfix'] = 'strict'                      # leave the project as the other tests expect it
@@ -453,22 +462,27 @@ def test_translation_window_saves_settings_and_runs(app, monkeypatch):
     app.run_translation()
     w = app.run_window
     assert w.mode == 'translate' and 'translation' in w.title().lower()
-    assert str(w.endpoint_entry.cget('state')) == 'disabled'          # claude-code: no endpoint
-    assert str(w.no_think_btn.cget('state')) == 'disabled'
-    w.v['provider'].set('openai')
-    app.update()
-    assert str(w.endpoint_entry.cget('state')) == 'normal' and str(w.no_think_btn.cget('state')) == 'normal'
-    assert 'LM Studio' in w.model_hint.cget('text')
-    w.v['provider'].set('claude-code')
-    w.v['model'].set('sonnet')
+    w.settings_btn.invoke()
+    d = app.settings_window
+    d.withdraw()
+    tv = {k: v for (g, k), v in d.vars.items() if g == 'translation'}
+    assert d.area == 'translation' and str(d.endpoint_entry.cget('state')) == 'disabled'          # claude-code: no endpoint
+    assert str(d.no_think_btn.cget('state')) == 'disabled'
+    tv['provider'].set('openai')
+    assert str(d.endpoint_entry.cget('state')) == 'normal' and str(d.no_think_btn.cget('state')) == 'normal'
+    assert 'LM Studio' in d.model_hint.cget('text')
+    tv['provider'].set('claude-code')
+    tv['model'].set('sonnet')
     w.v['pages'].set('1')
     errors, asked = [], []
     monkeypatch.setattr(mb, 'showerror', lambda *a, **k: errors.append(a))
     monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a), True)[1])
-    w.v['retries'].set('x')
-    w.start()
-    assert errors and 'retries' in errors[-1][1] and w.run is None
-    w.v['retries'].set('1')
+    tv['retries'].set('x')
+    asked3 = []
+    monkeypatch.setattr(mb, 'askyesnocancel', lambda *a, **k: (asked3.append(a), True)[1])
+    w.start()                                                         # the settings are not saved yet: asks to save them
+    assert asked3 and errors and 'retries' in errors[-1][1] and w.run is None
+    tv['retries'].set('1')
     w.v['pages'].set('3-1')
     w.start()
     assert 'backwards' in errors[-1][1] and w.run is None
@@ -549,9 +563,11 @@ def test_translation_window_warns_about_a_stale_corrected_copy(app, monkeypatch)
         monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a), False)[1])
         w.start()
         assert asked and asked[0][0] == 'Translate anyway?' and w.run is None
-        w.v['source'].set('raw')
-        app.update()
-        assert 'raw' in w.warn.cget('text')
+        d = _settings(app)
+        d.vars['translation', 'source'].set('raw')
+        assert d.apply() and 'raw' in w.warn.cget('text')
+        d.vars['translation', 'source'].set('corrected')
+        assert d.apply()
     finally:
         if had:
             os.utime(p.edits_file, (old, old))
@@ -565,9 +581,12 @@ def test_run_window_rejects_bad_parameters(app, monkeypatch):
     monkeypatch.setattr(mb, 'showerror', lambda *a, **k: errors.append(a))
     app.run_pipeline()
     w = app.run_window
-    w.v['scale'].set('abc')
-    w.start()
-    assert errors and w.run is None
+    app.project.params['scale'] = 'abc'                                # a damaged project.json
+    try:
+        w.start()
+        assert errors and 'scale' in errors[0][1] and w.run is None
+    finally:
+        app.project.params['scale'] = 'auto'
 
 
 def test_compose_marks_draws_every_class_and_reports_hits(app):
@@ -1692,20 +1711,22 @@ def test_the_translation_prompt_is_edited_for_the_project(app, monkeypatch):
     monkeypatch.setattr(p, 'translation_notes', lambda raw=False: ['5 texts: another prompt'] if p.prompt_mark() else [])
     app.run_translation()
     run = app.run_window
-    assert 'default' in run.prompt_lbl.cget('text') and 'another prompt' not in run.warn.cget('text')
-    run.prompt_btn.invoke()
-    w = app.prompt_window
-    w.withdraw()
+    assert 'the default prompt' in run.settings_lbl.cget('text') and 'another prompt' not in run.warn.cget('text')
+    d = _settings(app, 'prompt')
+    w = d.prompt
     try:
-        assert w.text('prompt') == p.default_prompt('prompt') and not w.dirty and str(w.save_btn.cget('state')) == 'disabled'
+        assert w.text('prompt') == p.default_prompt('prompt') and not d.dirty_areas() and str(d.apply_btn.cget('state')) == 'disabled'
         w.texts['prompt'].insert('1.0', 'Upper Silesia. ')
-        w._update()
-        assert w.dirty and 'Not saved' in w.note.cget('text')
+        w.edited()
+        assert d.dirty_areas() == ['prompt'] and 'Not saved' in w.note.cget('text')
         answers.append(None)
-        assert not app._can_close_windows() and w.winfo_exists()              # Cancel: stay
-        w.save_btn.invoke()
+        assert not app._can_close_windows() and d.winfo_exists()              # Cancel: stay
+        answers.append(None)
+        run.start()                                                            # a run asks, too
+        assert run.run is None and not answers
+        d.apply_btn.invoke()
         assert p.prompt_text('prompt').startswith('Upper Silesia. ') and '5 texts' in w.note.cget('text')
-        assert 'own' in run.prompt_lbl.cget('text') and 'another prompt' in run.warn.cget('text')
+        assert "book's own" in run.settings_lbl.cget('text') and 'another prompt' in run.warn.cget('text')
         asked = []
         monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: asked.append(a))
         run.start()                                                            # the whole book: asks, here refused
@@ -1713,7 +1734,104 @@ def test_the_translation_prompt_is_edited_for_the_project(app, monkeypatch):
         w.to_default()
         assert w.dirty
         answers.append(True)
-        assert w.close() and not w.winfo_exists() and not p.prompt_file('prompt').exists()
-        assert 'default' in run.prompt_lbl.cget('text')
+        assert d.close() and not d.winfo_exists() and not p.prompt_file('prompt').exists()
+        assert 'the default prompt' in run.settings_lbl.cget('text')
     finally:
         p.save_prompt('prompt', p.default_prompt('prompt'))
+
+
+def test_every_setting_of_the_book_has_one_place(app):
+    """The settings window has all settings of project.json (except those of single scans), each once."""
+    from project import DEFAULT_PARAMS, DEFAULT_RENDER, DEFAULT_TRANSLATION
+    import gui_settings
+    d = _settings(app)
+    assert {k for g, k in d.vars if g == 'params'} == set(DEFAULT_PARAMS)
+    assert {k for g, k in d.vars if g == 'translation'} == set(DEFAULT_TRANSLATION)
+    assert {k for g, k in d.vars if g == 'render'} == set(DEFAULT_RENDER)
+    assert not d.dirty_areas() and not d.changes('render')                   # as stored: nothing is changed
+    assert set(d.where.values()) | {'prompt'} == {k for k, _name, _cost in gui_settings.AREAS}
+    app.open_settings('page')
+    assert app.settings_window is d and d.area == 'page'                      # one window
+
+
+def test_settings_that_are_not_saved_are_marked_and_asked_about(app, monkeypatch):
+    import tkinter.messagebox as mb
+    p = app.project
+    before = p.file.read_text(encoding='utf-8')
+    d = _settings(app, 'reading')
+    d.vars['params', 'ocr_scale'].set('3')
+    d.vars['render', 'output_dpi'].set('400')
+    assert d.dirty_areas() == ['reading', 'page'] and d.list.item('page', 'text').endswith('•') and not d.list.item('fonts', 'text').endswith('•')
+    answers = []
+    monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: answers.pop(0))
+    monkeypatch.setattr(mb, 'askyesnocancel', lambda *a, **k: answers.pop(0))
+    answers.append(False)
+    d.revert()                                                                # another area has changes, too: asks
+    assert d.dirty_areas() == ['reading', 'page'] and not answers
+    answers.append(True)
+    d.revert()
+    assert not d.dirty_areas() and p.file.read_text(encoding='utf-8') == before
+    d.vars['render', 'output_dpi'].set('400')
+    app.run_pipeline()                                                        # does not use this one: no question
+    assert app.run_window._check_settings('params')
+    scale = p.params['scale']
+    d.vars['params', 'scale'].set('2.25')
+    answers.append(None)
+    assert not app.run_window._check_settings('params') and p.params['scale'] == scale
+    answers.append(False)
+    assert app.run_window._check_settings('params') and p.params['scale'] == scale
+    answers.append(False)
+    assert d.close() and not d.winfo_exists() and p.file.read_text(encoding='utf-8') == before
+
+
+def test_settings_of_a_running_stage_are_not_changed_under_it(app, monkeypatch):
+    import sys
+    import tkinter.messagebox as mb
+    errors = []
+    monkeypatch.setattr(mb, 'showerror', lambda *a, **k: errors.append(a))
+    monkeypatch.setattr(app.project, 'ocrfix_command', lambda: [sys.executable, '-c', 'import time; time.sleep(30)'])
+    app.rerun_ocrfix()
+    w = app.run_window
+    w.start()
+    assert w.run is not None and w.run.running
+    d = _settings(app)
+    d.vars['params', 'ocrfix'].set('aggressive')
+    assert not d.apply() and 'is running' in errors[-1][1] and app.project.params['ocrfix'] == 'strict' and d.area == 'ocrfix'
+    d.vars['params', 'ocrfix'].set('strict')
+    d.vars['render', 'output_dpi'].set('301')
+    assert d.apply() and app.project.render_settings['output_dpi'] == 301     # the pages are another matter
+    d.vars['render', 'output_dpi'].set('300')
+    assert d.apply()
+    w.stop()
+    pump(app, lambda: not w.run.running)
+
+
+def test_the_programs_own_settings(app, monkeypatch, tmp_path):
+    import glossary_store as GS
+    monkeypatch.delenv('BOOKTRANS_GLOSSARY', raising=False)
+    monkeypatch.setenv('BOOKTRANS_CONFIG', str(tmp_path / 'config.json'))
+    d = _settings(app, 'program')
+    v = d.vars['program', 'ask_outdated']
+    assert v.get() is True
+    app._dont_ask_outdated()                                                  # "Don't ask again" in the question
+    assert v.get() is False and not d.dirty_areas()
+    v.set(True)
+    assert d.dirty_areas() == ['program'] and d.apply() and app.remembered('ask_outdated') is True
+    new = tmp_path / 'glossary'
+    monkeypatch.setattr('tkinter.filedialog.askdirectory', lambda **k: str(new))
+    d.change_glossary_dir()
+    assert GS.central_dir() == new.resolve() and new.name in d.central_lbl.cget('text')
+
+
+def test_every_area_fits_the_smallest_settings_window(app):
+    d = _settings(app)
+    d.deiconify()
+    w, h = d.minsize()
+    assert w <= 1000 and h <= 760                                              # a small notebook screen
+    d.geometry('%dx%d' % (w, h))
+    for k, p in d.panels.items():
+        d.show(k)
+        pump(app, lambda: p.winfo_ismapped() and d.winfo_height() == h)
+        app.update_idletasks()
+        assert p.winfo_reqwidth() <= p.winfo_width() and p.winfo_reqheight() <= p.winfo_height(), (k, p.winfo_reqheight(), p.winfo_height())
+        assert d.apply_btn.winfo_rooty() + d.apply_btn.winfo_height() <= d.winfo_rooty() + h

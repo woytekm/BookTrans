@@ -68,14 +68,14 @@ its own file, never in `translations.json`, so a new translation run cannot over
 the unit, keyed by a fingerprint of the **German it was translated from** (the translation's `source`, whitespace folded) -
 not by the unit number, which changes when the pipeline runs again. The unit number and save time are stored only for a human
 reading the file. A correction whose German no longer exists (OCR corrected, text changed) is *orphaned*: not applied, not
-deleted, listed in the Book tab (*Show…*). Saving the machine text again removes the correction; every save keeps one backup
+deleted, listed in the Page tab (*Show…*). Saving the machine text again removes the correction; every save keeps one backup
 (`text_edits.json.bak`). When a new reading changes only a letter or two of the German, the edit goes along (`follow`, against
 the `german` kept with it; same numbers, 96 % of the letters). Applied units carry `edited` and `pl_machine` in the plan's translation view.
 
 **Pages kept as a picture** (scan settings, `type: picture`): `draw_page` returns the scan itself, with no ink cleaning, trimming or
 centring, and such pages do not count for the page size of the `centered` position (`render.shown_as_scanned`).
 
-**Page position** (since 2026-11-18; `--page-position`, project `render.page_position`, *Page position* in the Book tab).
+**Page position** (since 2026-11-18; `--page-position`, project `render.page_position`, *Settings › Page and PDF*).
 `original` (default): the content stays where it is on the scan, so left and right pages keep their different
 margins (gutter / outer edge) and the scan's small shifts - right for a print edition. `centered`: every page gets the
 book's median page size, its content is centred horizontally (by the text column, else by the content box without
@@ -84,7 +84,7 @@ and up / down - better for a PDF read on a screen. The page is drawn as usual an
 preview and its outlines and clicks follow the shift.
 
 **Output resolution** (since 2026-11-18). Final pages are drawn at `--dpi` (default 300, `render.DEFAULT_OUTPUT_DPI`;
-the project's `render.output_dpi`, *Output DPI* in the render window's Book tab): the scale is `dpi / WORK_DPI`, the
+the project's `render.output_dpi`, *Output DPI* in *Settings › Page and PDF*): the scale is `dpi / WORK_DPI`, the
 text is drawn at that size and the scan / figures are resampled to it, from the full-resolution scan when the document
 has one. Before, a document without full-resolution pages was drawn at its working scale (~120-135 DPI), so small text
 (captions) looked pixelated. `--resolution work` still draws at the working scale (quick); previews in the GUI draw at
@@ -455,7 +455,7 @@ Raised digits typed as characters (`¹⁶`) are set as `<sup>16</sup>` when the 
 (`typeset.note_digits`, since 0.71; Crimson Text has ¹ to ⁴ only, the others were empty boxes).
 
 The alternative fonts stand next to regular, bold and italic: `render.py --f2-font` / `--f3-font` / `--f4-font`, project `render.f2_font` …, *Alt font 1* to
-*3* in the render window's Book tab; empty = Archivo Narrow Bold, Libre Bodoni Bold, Rum Raisin (`typeset.EXTRA_FONTS`, `DEFAULT_EXTRA`).
+*3* in *Settings › Fonts*; empty = Archivo Narrow Bold, Libre Bodoni Bold, Rum Raisin (`typeset.EXTRA_FONTS`, `DEFAULT_EXTRA`).
 
 Where the tags come from: the translation writes `<i>` around titles of cited works (rules file); everything else is
 marked **by a human** in the render window (*Format text block…*, *Mark selection*: Italic, Bold, Spaced, Sup, Centre, Plain, and the row *Font*) and

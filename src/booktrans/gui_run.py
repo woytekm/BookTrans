@@ -1,11 +1,13 @@
 """Run windows: start a pipeline program as a subprocess and show its output live.
 
-``RunWindow`` sets the pipeline parameters and runs ``booktrans.py``; its mode ``ocrfix`` runs only stage 5
+The settings of the book are not here but in the settings window (``gui_settings.py``): each window shows its part of them in
+a line, with a button that opens them, and asks about changes there that are not stored before it starts.
+
+``RunWindow`` runs ``booktrans.py``; its mode ``ocrfix`` runs only stage 5
 (``ocrfix.py run``, ``project.ocrfix_command``): the saved edits and decisions of the GUI go into
 ``document.corrected.json`` in seconds, without redoing stage 4.
 
-``TranslateWindow`` sets the translation settings of the project (engine, model, glossary ...; saved in
-``project.json``) and runs ``translate.py`` -> ``translation/translations.json``, for the whole book or some pages.
+``TranslateWindow`` runs ``translate.py`` -> ``translation/translations.json``, for the whole book or some pages.
 
 ``RenderRunWindow`` runs ``render.py`` with the project's render settings and adjustments -> ``render/`` (page images,
 comparisons, layout and report; optionally ``book.pdf``), for the whole book or some pages.
@@ -17,11 +19,11 @@ All share ``ProcessWindow``: Start / Stop, live log, elapsed time, ``on_done`` w
 import time
 import shlex
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 from gui_widgets import CopyText, MUTED, STATUS_COLORS, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font, show_busy
-from project import (LAYOUTS, OCR_LANGS, OCRFIX_MODES, PROVIDERS, TR_SOURCES, PipelineRun, ProjectError, check_params,
-                     check_translation, tiffs_in)
+from gui_settings import summary
+from project import PipelineRun, ProjectError, check_params, check_render, check_translation, tiffs_in
 import spreads
 
 
@@ -31,10 +33,12 @@ class ProcessWindow(tk.Toplevel):
     correction window has unsaved changes: they are not in ``review/`` yet, so a run would not see them."""
 
     WHAT = 'run'                # "Stop the <WHAT> and close this window?"
+    AREA = ''                   # its settings in the settings window (gui_settings.AREAS)
 
     def __init__(self, master, project, title, on_done=None, unsaved=None):
         super().__init__(master)
         self.project = project
+        self.app = getattr(master, 'app', master)          # the main window (RenderRunWindow belongs to the render window)
         self.on_done = on_done
         self.unsaved = unsaved or (lambda: [])
         self.run = None
@@ -94,6 +98,31 @@ class ProcessWindow(tk.Toplevel):
     def _control_state(self, w):
         """State of a settings control when no run is going (subclasses disable what does not apply)."""
         return 'readonly' if isinstance(w, ttk.Combobox) else 'normal'
+
+    # ---- the settings of the book
+    def _settings_row(self, f):
+        row = ttk.Frame(f)
+        row.pack(fill='x', pady=(0, 8))
+        ttk.Label(row, text='Settings').pack(side='left', anchor='n', padx=(0, 8), pady=2)
+        self.settings_btn = ttk.Button(row, text='Settings…', command=lambda: self.app.open_settings(self.AREA))
+        self.settings_btn.pack(side='right', anchor='n', padx=(10, 0))
+        self.settings_lbl = ttk.Label(row, text=summary(self.project, self.AREA), foreground=MUTED, wraplength=660, justify='left')
+        self.settings_lbl.pack(side='left', pady=2)
+
+    def settings_changed(self):
+        self.settings_lbl.configure(text=summary(self.project, self.AREA))
+        if self.run is None or not self.run.running:
+            self._warn()
+
+    def _check_settings(self, *groups):
+        """A run uses the stored settings: ask when the settings window has changes that are not.  -> False to stay."""
+        w = getattr(self.app, 'settings_window', None)
+        if w is None or not w.winfo_exists() or not w.dirty_areas(groups):
+            return True
+        a = messagebox.askyesnocancel(
+            'Unsaved settings', 'The Settings window has changes that are not saved, so this run would not use them.\n\n'
+                                'Save them and run?\n\nNo runs without them, Cancel does not start.', icon='warning', parent=self)
+        return a is not None and (not a or w.apply())
 
     # ---- common
     def _set_running(self, on):
@@ -218,48 +247,23 @@ class RunWindow(ProcessWindow):
         self.mode = mode
         self._redo0 = redo              # suggested spreads (the selected page's scan); the choice stays "keep finished"
         self.WHAT = 'OCR correction' if mode == 'ocrfix' else 'pipeline'
+        self.AREA = 'ocrfix' if mode == 'ocrfix' else 'reading'
         super().__init__(master, project, ('Apply corrections to the text: %s' if mode == 'ocrfix' else 'Run pipeline: %s') % project.name,
                          on_done=on_done, unsaved=unsaved)
         self.question = OutdatedDialog(self, self.outdated, self.choose_changed, dont_ask) \
             if ask and mode == 'pipeline' and self.outdated else None
 
     def _build_settings(self, f):
-        p = self.project.params
-        self.v = {'lang': tk.StringVar(value=p['lang']), 'layout': tk.StringVar(value=p['layout']),
-                  'scale': tk.StringVar(value=str(p['scale'])), 'ocr_scale': tk.StringVar(value=str(p['ocr_scale'])),
-                  'ocrfix': tk.StringVar(value=p['ocrfix']), 'ocr_suggest': tk.BooleanVar(value=bool(p['ocr_suggest'])),
-                  'edge_margin': tk.StringVar(value=str(p.get('edge_margin', 'auto')))}
         self.what = tk.StringVar(value='resume' if self.project.status()['processed'] else 'scratch')
         self.redo = tk.StringVar(value=self._redo0)
         if self.mode == 'pipeline':
             inp = ttk.Frame(f)
-            inp.pack(fill='x', pady=(0, 8))
+            inp.pack(fill='x', pady=(0, 4))
             ttk.Label(inp, text='Input folder').pack(side='left', padx=(0, 8))
             self.input_lbl = ttk.Label(inp, text='')
             self.input_lbl.pack(side='left')
-            b = ttk.Button(inp, text='Change\u2026', command=self._change_input)
-            b.pack(side='left', padx=(10, 0))
-            self.controls.append(b)
             self.refresh_input()
-        g = ttk.Frame(f)
-        g.pack(fill='x')
-        cells = [('OCR language', ttk.Combobox(g, textvariable=self.v['lang'], values=OCR_LANGS, width=9)),
-                 ('Page layout', ttk.Combobox(g, textvariable=self.v['layout'], values=LAYOUTS, state='readonly', width=8)),
-                 ('Scale', ttk.Entry(g, textvariable=self.v['scale'], width=7)),
-                 ('OCR scale', ttk.Entry(g, textvariable=self.v['ocr_scale'], width=7)),
-                 ('Edge margin', ttk.Combobox(g, textvariable=self.v['edge_margin'], values=('auto', '65', '100', '0'), width=6)),
-                 ('OCR correction', ttk.Combobox(g, textvariable=self.v['ocrfix'], values=OCRFIX_MODES, state='readonly', width=10))]
-        if self.mode == 'ocrfix':                     # only what stage 5 uses
-            for _label, w in cells[:-1]:
-                w.destroy()
-            cells = cells[-1:]
-        for i, (label, w) in enumerate(cells):
-            ttk.Label(g, text=label).grid(row=0, column=i, sticky='w', padx=(0, 10))
-            w.grid(row=1, column=i, sticky='w', padx=(0, 10), pady=(0, 4))
-            self.controls.append(w)
-        c = ttk.Checkbutton(g, text='suggest OCR fixes', variable=self.v['ocr_suggest'])
-        c.grid(row=1, column=len(cells), sticky='w')
-        self.controls.append(c)
+        self._settings_row(f)
         if self.mode == 'ocrfix':
             ttk.Label(f, text='Runs only the OCR correction (stage 5) on %s, with your saved edits and decisions '
                               '-> document.corrected.json (the file translate.py reads). Stages 1-4 are not touched.'
@@ -272,7 +276,7 @@ class RunWindow(ProcessWindow):
             self._build_what(f)
             t = self.project.translation
             ttk.Label(f, text='Start: the pipeline, which ends with the OCR correction. Start all stages: then also the translation of '
-                              'new and changed texts (%s), with the settings of the Translate window. Words still marked uncertain are '
+                              'new and changed texts (%s), with the settings in Settings › Translation. Words still marked uncertain are '
                               'translated as they are; correct them later and only their texts are translated again.'
                               % ' '.join(x for x in (t['provider'], str(t.get('model') or '').strip()) if x),
                       foreground=MUTED, wraplength=860, justify='left').pack(anchor='w', pady=(6, 0))
@@ -379,20 +383,10 @@ class RunWindow(ProcessWindow):
         if hasattr(self, 'warn'):
             self._warn()
 
-    def _change_input(self):
-        from gui_dialogs import change_input_dir
-        if change_input_dir(self, self.project):
-            if self.project.status()['processed']:
-                self.what.set('scratch')          # a result of the old folder must not be resumed
-            self.refresh_input()
-            if hasattr(self.master, '_header'):
-                self.master._header()
-
-    def _params(self):
-        v = self.v
-        return {'lang': v['lang'].get().strip(), 'layout': v['layout'].get(), 'scale': v['scale'].get().strip(),
-                'ocr_scale': v['ocr_scale'].get().strip(), 'ocrfix': v['ocrfix'].get(), 'ocr_suggest': v['ocr_suggest'].get(),
-                'edge_margin': v['edge_margin'].get().strip() or 'auto'}
+    def input_changed(self):
+        if self.project.status()['processed']:
+            self.what.set('scratch')              # a result of the old folder must not be resumed
+        self.refresh_input()
 
     def _warn(self):
         if self.mode == 'pipeline' and not (self.run is not None and self.run.running):
@@ -451,35 +445,33 @@ class RunWindow(ProcessWindow):
 
     def _ready_to_translate(self):
         """Everything the translation could ask or complain about, before the first stage: nobody is there to answer later.
-        ``self.v`` has the parameters of this run.  -> False to stay."""
+        -> False to stay."""
         p = self.project
         try:
             check_translation(dict(p.translation), p.root)
         except ProjectError as e:
-            messagebox.showerror('Translation settings', '%s\n\nChange them in the Translate window.' % e, parent=self)
+            messagebox.showerror('Translation settings', '%s\n\nChange them in Settings › Translation.' % e, parent=self)
             return False
         if p.translation['provider'] == 'claude-code':
             import translate
             if not translate.find_claude():
                 messagebox.showerror('Translation', 'Claude Code was not found on this computer: install it, or choose another engine '
-                                                    'in the Translate window.', parent=self)
+                                                    'in Settings › Translation.', parent=self)
                 return False
-        w = getattr(self.master, 'prompt_window', None)
-        if w is not None and w.winfo_exists() and w.dirty and not w.close():      # asks to save: the run reads the saved text
-            return False
         notes = []
         if p.translation.get('source') == 'raw':
             notes.append('The translation is set to the raw OCR text: it does not use the OCR correction and your edits.')
-        elif self.v['ocrfix'].get() == 'off':
+        elif p.params['ocrfix'] == 'off':
             notes.append('The OCR correction is switched off: the raw OCR text would be translated, without your edits.')
-        notes += p.translation_notes(raw=self.v['ocrfix'].get() == 'off')
+        notes += p.translation_notes(raw=p.params['ocrfix'] == 'off')
         return not notes or messagebox.askyesno('Start all stages?', '\n\n'.join(notes) + '\n\nStart?', icon='warning', parent=self)
 
     def start_all(self):
         """The pipeline as chosen in this window, then the translation of what is new or changed."""
-        if self.run is not None and self.run.running or not self._ready_to_translate():
+        if self.run is not None and self.run.running or not self._check_settings('params', 'translation', 'prompt') \
+                or not self._ready_to_translate():
             return
-        prepared = self._prepare()
+        prepared = self._prepare(settings_asked=True)
         if not prepared:
             return
         p = self.project
@@ -506,9 +498,11 @@ class RunWindow(ProcessWindow):
         self._start([('1/2 Pipeline and OCR correction', lambda: prepared), ('OCR correction', correct),
                      ('2/2 Translation', translate)])
 
-    def _prepare(self):
+    def _prepare(self, settings_asked=False):
+        if not settings_asked and not self._check_settings('params'):
+            return None
         try:
-            params = check_params(self._params())
+            check_params(dict(self.project.params))
         except ProjectError as e:
             messagebox.showerror('Parameters', str(e), parent=self)
             return None
@@ -524,8 +518,6 @@ class RunWindow(ProcessWindow):
                                        'A run without --resume deletes\n%s\nincluding its ocr_review.json.\n\nContinue?' % b,
                                        icon='warning', parent=self):
                 return None
-        self.project.data['params'] = params
-        self.project.save()
         if self.mode == 'ocrfix':
             try:
                 return self.project.ocrfix_command(), self.project.ocrfix_command_line()
@@ -639,73 +631,23 @@ class SpreadChooser(tk.Toplevel):
         self.destroy()
 
 
-MODEL_HINT = {'claude-code': 'blank = opus (or sonnet, or a full model id)',
-              'openai': 'blank = the first model LM Studio reports',
-              'anthropic': 'blank = claude-sonnet-5-5'}
-ENDPOINT_HINT = {'claude-code': 'not used (the claude program on this computer)',
-                 'openai': 'blank = $LMSTUDIO_ENDPOINT or http://localhost:1234/v1',
-                 'anthropic': 'blank = https://api.anthropic.com (key in $ANTHROPIC_API_KEY)'}
-
-
 class TranslateWindow(ProcessWindow):
-    """translate.py with the project's translation settings.  ``pages`` (e.g. the selected page) preselects a partial
-    run; pages and dry run are per run and not saved."""
+    """translate.py with the project's translation settings.  What is chosen here is for one run and not saved; ``pages``
+    (e.g. the selected page) preselects a partial run."""
 
     WHAT = 'translation'
+    AREA = 'translation'
     mode = 'translate'
 
-    def __init__(self, master, project, on_done=None, unsaved=None, pages='', harvest=False, edit_prompt=None):
-        self._edit_prompt = edit_prompt
+    def __init__(self, master, project, on_done=None, unsaved=None, pages='', harvest=False):
         self._pages0 = pages
         self._harvest0 = harvest
         super().__init__(master, project, 'Run translation: %s' % project.name, on_done=on_done, unsaved=unsaved)
 
     def _build_settings(self, f):
-        t = self.project.translation
-        self.v = {'provider': tk.StringVar(value=t['provider']), 'model': tk.StringVar(value=t['model']),
-                  'endpoint': tk.StringVar(value=t['endpoint']), 'glossary': tk.StringVar(value=t['glossary']),
-                  'source': tk.StringVar(value=t['source']), 'timeout': tk.StringVar(value=str(t['timeout'])),
-                  'retries': tk.StringVar(value=str(t['retries'])), 'no_think': tk.BooleanVar(value=bool(t['no_think'])),
-                  'pages': tk.StringVar(value=self._pages0 or ''), 'dry_run': tk.BooleanVar(value=False),
+        self.v = {'pages': tk.StringVar(value=self._pages0 or ''), 'dry_run': tk.BooleanVar(value=False),
                   'force': tk.BooleanVar(value=False), 'harvest': tk.BooleanVar(value=bool(self._harvest0))}
-        g = ttk.Frame(f)
-        g.pack(fill='x')
-        self.provider_box = ttk.Combobox(g, textvariable=self.v['provider'], values=PROVIDERS, state='readonly', width=12)
-        self.model_entry = ttk.Entry(g, textvariable=self.v['model'], width=22)
-        cells = [('Engine', self.provider_box), ('Model', self.model_entry),
-                 ('Source text', ttk.Combobox(g, textvariable=self.v['source'], values=TR_SOURCES, state='readonly', width=10)),
-                 ('Timeout (s)', ttk.Entry(g, textvariable=self.v['timeout'], width=7)),
-                 ('Retries', ttk.Entry(g, textvariable=self.v['retries'], width=5))]
-        for i, (label, w) in enumerate(cells):
-            ttk.Label(g, text=label).grid(row=0, column=i, sticky='w', padx=(0, 10))
-            w.grid(row=1, column=i, sticky='w', padx=(0, 10), pady=(0, 2))
-            self.controls.append(w)
-        self.model_hint = ttk.Label(g, text='', foreground=MUTED)
-        self.model_hint.grid(row=2, column=1, columnspan=4, sticky='w', pady=(0, 6))
-
-        e = ttk.Frame(f)
-        e.pack(fill='x')
-        ttk.Label(e, text='Endpoint').grid(row=0, column=0, sticky='w', padx=(0, 10))
-        self.endpoint_entry = ttk.Entry(e, textvariable=self.v['endpoint'], width=40)
-        self.endpoint_entry.grid(row=0, column=1, sticky='w')
-        self.no_think_btn = ttk.Checkbutton(e, text='no thinking (reasoning models)', variable=self.v['no_think'])
-        self.no_think_btn.grid(row=0, column=2, sticky='w', padx=(12, 0))
-        self.endpoint_hint = ttk.Label(e, text='', foreground=MUTED)
-        self.endpoint_hint.grid(row=1, column=1, columnspan=2, sticky='w', pady=(0, 6))
-        ttk.Label(e, text='Glossary').grid(row=2, column=0, sticky='w', padx=(0, 10))
-        ge = ttk.Entry(e, textvariable=self.v['glossary'], width=70)
-        ge.grid(row=2, column=1, columnspan=2, sticky='we')
-        gb = ttk.Button(e, text='Add…', command=self._add_glossary)
-        gb.grid(row=2, column=3, sticky='w', padx=(6, 0))
-        ttk.Label(e, text="CSV files separated by ';'  (blank = this project's own glossary layer + the central glossary)",
-                  foreground=MUTED).grid(row=3, column=1, columnspan=3, sticky='w', pady=(0, 6))
-        ttk.Label(e, text='Prompt').grid(row=4, column=0, sticky='w', padx=(0, 10))
-        self.prompt_lbl = ttk.Label(e, text='', foreground=MUTED)
-        self.prompt_lbl.grid(row=4, column=1, columnspan=2, sticky='w')
-        self.prompt_btn = ttk.Button(e, text='Edit…', command=lambda: self._edit_prompt and self._edit_prompt())
-        self.prompt_btn.grid(row=4, column=3, sticky='w', padx=(6, 0), pady=(0, 6))
-        self.controls += [self.endpoint_entry, self.no_think_btn, ge, gb, self.prompt_btn]
-
+        self._settings_row(f)
         r = ttk.Frame(f)
         r.pack(fill='x', pady=(2, 0))
         ttk.Label(r, text='This run:').pack(side='left')
@@ -730,67 +672,15 @@ class TranslateWindow(ProcessWindow):
         ttk.Label(f, text='Result: %s  (answers are cached beside it, so a repeated or interrupted run only translates '
                           'what changed; a page run keeps the other pages).' % self.project.translations_file,
                   foreground=MUTED, wraplength=860, justify='left').pack(anchor='w', pady=(6, 0))
-        self.v['provider'].trace_add('write', lambda *_: self._provider_changed())
-        self.v['source'].trace_add('write', lambda *_: self._warn())
-        self._provider_changed()
-        self._show_prompt()
-
-    def _provider_changed(self):
-        pr = self.v['provider'].get()
-        self.model_hint.configure(text=MODEL_HINT.get(pr, ''))
-        self.endpoint_hint.configure(text=ENDPOINT_HINT.get(pr, ''))
-        if self.run is None or not self.run.running:
-            self.endpoint_entry.configure(state=self._control_state(self.endpoint_entry))
-            self.no_think_btn.configure(state=self._control_state(self.no_think_btn))
-
-    def _control_state(self, w):
-        pr = self.v['provider'].get()
-        if w is getattr(self, 'endpoint_entry', None) and pr == 'claude-code':
-            return 'disabled'
-        if w is getattr(self, 'no_think_btn', None) and pr != 'openai':
-            return 'disabled'
-        return super()._control_state(w)
-
-    def _add_glossary(self):
-        files = filedialog.askopenfilenames(parent=self, title='Glossary CSV files',
-                                            filetypes=[('CSV', '*.csv'), ('All files', '*')])
-        if files:
-            cur = [x.strip() for x in self.v['glossary'].get().split(';') if x.strip()]
-            self.v['glossary'].set('; '.join(cur + [x for x in files if x not in cur]))
-
-    def _settings(self):
-        v = self.v
-        return {'provider': v['provider'].get(), 'model': v['model'].get().strip(), 'endpoint': v['endpoint'].get().strip(),
-                'glossary': v['glossary'].get().strip(), 'source': v['source'].get(), 'timeout': v['timeout'].get().strip(),
-                'retries': v['retries'].get().strip(), 'no_think': v['no_think'].get()}
 
     def _warn(self):
-        saved = dict(self.project.translation)
-        self.project.translation['source'] = self.v['source'].get()          # warnings for what is chosen, not yet saved
-        try:
-            self.warn.configure(text='\n'.join(self.project.translation_warnings() + self._prompt_note()))
-        finally:
-            self.project.translation.clear()
-            self.project.translation.update(saved)
-
-    def prompt_changed(self):
-        """The prompt was saved: show whose it is and what a run would do."""
-        self._show_prompt()
-        self._warn()
-
-    def _show_prompt(self):
-        self.prompt_lbl.configure(text='this book\'s own' if self.project.prompt_mark() else 'BookTrans\'s default')
-
-    def _prompt_note(self):
-        return self.project.translation_notes()
+        self.warn.configure(text='\n'.join(self.project.translation_warnings() + self.project.translation_notes()))
 
     def _prepare(self):
+        if not self._check_settings('translation', 'prompt'):
+            return None
         try:
-            t = check_translation(self._settings(), self.project.root)
-            t['timeout'] = float(t['timeout'])
-            if t['timeout'].is_integer():
-                t['timeout'] = int(t['timeout'])
-            t['retries'] = int(t['retries'])
+            check_translation(dict(self.project.translation), self.project.root)
         except ProjectError as e:
             messagebox.showerror('Translation settings', str(e), parent=self)
             return None
@@ -807,16 +697,11 @@ class TranslateWindow(ProcessWindow):
                 'Re-translate the whole book?', 'No pages are given, so every unit of the book is sent to the model again '
                                                  '(cached answers are ignored and replaced).\n\nContinue?', icon='warning', parent=self):
             return None
-        w = getattr(self.master, 'prompt_window', None)
-        if w is not None and w.winfo_exists() and w.dirty and not w.close():      # asks to save: the run reads the saved text
-            return None
         if not self._check_unsaved():
             return None
-        self.project.translation.update(t)
-        self.project.save()
         warnings = self.project.translation_warnings()
         if not pages and not self.v['harvest'].get():                   # a few pages: a trial, nothing to ask
-            warnings += self._prompt_note()
+            warnings += self.project.translation_notes()
         if warnings and not self.v['dry_run'].get() and not messagebox.askyesno(
                 'Translate anyway?', '\n\n'.join(warnings) + '\n\nTranslate anyway?', icon='warning', parent=self):
             return None
@@ -838,6 +723,7 @@ class RenderRunWindow(ProcessWindow):
     """render.py for the book (or some pages) at the final resolution -> ``<project>/render/``; optionally a PDF."""
 
     WHAT = 'render'
+    AREA = 'page'
     mode = 'render'
 
     def __init__(self, master, project, on_done=None, pages=''):
@@ -846,6 +732,7 @@ class RenderRunWindow(ProcessWindow):
 
     def _build_settings(self, f):
         r = self.project.render_settings
+        self._settings_row(f)
         self.v = {'pages': tk.StringVar(value=''), 'pdf': tk.BooleanVar(value=True),
                   'resolution': tk.StringVar(value=r.get('resolution', 'auto'))}
         g = ttk.Frame(f)
@@ -864,16 +751,19 @@ class RenderRunWindow(ProcessWindow):
         pc = ttk.Checkbutton(g, text='also write book.pdf (the drawn pages, at the book\u2019s physical size)', variable=self.v['pdf'])
         pc.grid(row=2, column=0, columnspan=3, sticky='w', pady=(6, 0))
         self.controls += [pe, rc, pc]
-        ttk.Label(f, text='Result: %s  (page_NNN_X.png, comparisons with the scan, layout.json, report.json). Settings and '
-                          'adjustments are those of the render window.' % self.project.render_dir,
+        ttk.Label(f, text='Result: %s  (page_NNN_X.png, comparisons with the scan, layout.json, report.json). The '
+                          'adjustments of the render window are used.' % self.project.render_dir,
                   foreground=MUTED, wraplength=860, justify='left').pack(anchor='w', pady=(8, 0))
 
     def _prepare(self):
+        if not self._check_settings('render'):
+            return None
         pages = self.v['pages'].get().strip()
         if pages and not all(p.strip().replace('-', '', 1).isdigit() for p in pages.split(',') if p.strip()):
             messagebox.showerror('Pages', 'Pages are numbers or ranges such as 3, 5-7 (as in the page list).', parent=self)
             return None
         try:
+            check_render(dict(self.project.render_settings), self.project.root)
             args = (pages, self.v['resolution'].get(), self.v['pdf'].get())
             return self.project.render_command(*args), self.project.render_command_line(*args)
         except ProjectError as e:

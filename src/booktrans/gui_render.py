@@ -2,18 +2,17 @@
 
 One window per project (Project > Render pages…).  It works on a ``render_session.RenderSession``: the layout of the
 whole book is computed in the GUI process, in a worker thread (a few seconds for a book), and a page is drawn at the
-zoom on screen, so the text stays sharp.  Every change is saved at once: book settings in ``project.json``
-(``render``), block and page adjustments in ``review/render_overrides.json``; then the book is laid out again and the
-page redrawn.  *Render book…* runs ``render.py`` as a subprocess for the full-resolution pages and the PDF
-(``project.render_command``) -> ``<project>/render/``.
+zoom on screen, so the text stays sharp.  Every change is saved at once, in ``review/render_overrides.json``; then the
+book is laid out again and the page redrawn, and so it is when the settings of the book (*Settings…*,
+``gui_settings.py``) were changed.  *Render book…* runs ``render.py`` as a subprocess for the full-resolution pages and
+the PDF (``project.render_command``) -> ``<project>/render/``.
 
 Layout of the window: the page list (with the check counts of every page) on the left; the page in the middle
-(rebuilt, original, or both side by side; click a text block to select it); on the right four tabs: *Book*
-(fonts, letter-spacing, size, word space, indent, page fit, background, ink), *Page* (the page's fit, its checks),
-*Move* (blocks given another place, ``gui_move.py``) and *Block* (the selected block: how it is set, its adjustments; its Polish text opens in a window, ``gui_textblock.py``).
+(rebuilt, original, or both side by side; click a text block to select it); on the right three tabs: *Page*
+(the page's fit, its checks, what the whole book is set with), *Move* (blocks given another place, ``gui_move.py``) and *Block* (the selected block: how it is set, its adjustments; its Polish text opens in a window, ``gui_textblock.py``).
 """
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 from PIL import Image, ImageColor
 
@@ -23,13 +22,12 @@ from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHE
 import added
 import render_overrides
 import view_state
-from added import ADDED_PAGES
-from project import BACKGROUNDS, FONT_KEYS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
+from project import ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
 from gui_move import MoveTab
 from gui_textblock import TextBlockWindow
-from typeset import DEFAULT_EXTRA, EXTRA_FONTS, LIBRARY, default_fonts, default_fonts_file, font_spec
+from typeset import font_spec
 
 FLOW_WAIT = 1200         # ms without another move before the text goes round a moved picture
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.15, 4.0
@@ -115,9 +113,6 @@ class FigureTextDialog(tk.Toplevel):
         self.destroy()
 
 
-FONT_DEFAULT = '(default)'           # in the font lists: an empty setting
-
-
 class RenderWindow(tk.Toplevel):
     def __init__(self, app, project, page=None):
         super().__init__(app)
@@ -148,6 +143,7 @@ class RenderWindow(tk.Toplevel):
         self._flow_job, self._flow_pages = None, set()
         self._gen = 0                          # bumps with every layout / draw request: stale results are ignored
         self._busy = False
+        self._loading = self._new_settings = False      # reading the files; the settings were changed meanwhile
         self._redraw_job = None
         self._press = None
         self._build()
@@ -171,6 +167,7 @@ class RenderWindow(tk.Toplevel):
         self.render_btn.pack(side='right')
         ttk.Button(top, text='Output folder', command=self.show_output).pack(side='right', padx=6)
         ttk.Button(top, text='Reload', command=self.reload).pack(side='right')
+        ttk.Button(top, text='Settings…', command=lambda: self.app.open_settings('fonts')).pack(side='right', padx=6)
 
         bar = ttk.Frame(self, padding=(10, 0, 10, 4))
         bar.pack(fill='x')
@@ -235,7 +232,6 @@ class RenderWindow(tk.Toplevel):
         pan.add(rf, weight=0)
         self.nb = ttk.Notebook(rf)
         self.nb.pack(fill='both', expand=True)
-        self._build_book_tab()
         self._build_page_tab()
         self._build_block_tab()
         self.move_tab = MoveTab(self)
@@ -308,77 +304,6 @@ class RenderWindow(tk.Toplevel):
             f.columnconfigure(1, minsize=FIELD_MIN)         # in a narrow panel the hint is cut off, not the field
             ttk.Label(f, text=hint, foreground=MUTED, wraplength=HINT_WRAP, justify='left').grid(row=r, column=2, sticky='w', padx=(6, 0))
 
-    def _pair(self, f, r, label, make, label2, make2, hint=''):
-        """Two short fields in one row; ``make(parent)`` builds each."""
-        box = ttk.Frame(f)
-        make(box).pack(side='left')
-        ttk.Label(box, text=label2).pack(side='left', padx=(12, 6))
-        make2(box).pack(side='left')
-        if hint:
-            ttk.Label(box, text=hint, foreground=MUTED).pack(side='left', padx=(6, 0))
-        self._row(f, r, label, box, span=2)
-
-    def _build_book_tab(self):
-        f = ttk.Frame(self.nb, padding=10)
-        self.nb.add(f, text='Book')
-        r = self.project.render_settings
-        self.bv = {k: tk.StringVar(value=str(r.get(k, ''))) for k in
-                   ('font_set', *FONT_KEYS, 'tracking', 'size_scale', 'word_space', 'paragraph_indent',
-                    'heading_sizes', 'background', 'ink', 'resolution', 'output_dpi', 'page_position', 'added_pages')}
-        self.bv_fit = tk.BooleanVar(value=bool(r.get('page_fit', True)))
-        f.columnconfigure(1, weight=1)
-        row = 0
-        self._row(f, row, 'Font set', ttk.Combobox(f, textvariable=self.bv['font_set'], values=FONT_SETS,
-                                                       state='readonly', width=8), 'auto: as the original'); row += 1
-        self.font_boxes = {}
-        for key, label in (('font', 'Default font'), ('bold_font', 'Bold'), ('italic_font', 'Italic')) + tuple(
-                (k + '_font', name) for k, name in EXTRA_FONTS.items()):
-            box = ttk.Frame(f)
-            kinds = {'font': ('regular',), 'bold_font': ('bold',), 'italic_font': ('italic',)}.get(
-                key, ('bold', 'regular', 'italic'))
-            cb = ttk.Combobox(box, textvariable=self.bv[key], width=20, values=[FONT_DEFAULT] + [n for k in kinds for n in LIBRARY[k]])
-            cb.pack(side='left', fill='x', expand=True)
-            cb.bind('<<ComboboxSelected>>', lambda _e, k=key: self._pick_font(k))
-            self.font_boxes[key] = cb
-            ttk.Button(box, text='…', width=3, command=lambda k=key: self._browse_font(k)).pack(side='left', padx=(4, 0))
-            self._row(f, row, label, box, span=2)
-            row += 1
-        try:
-            names = tuple(font_spec(default_fonts(k)['regular'])[0].rsplit('/', 1)[-1] for k in FONT_SETS[1:])
-        except ValueError as e:
-            names = ('unreadable: %s' % e, '?')
-        ttk.Label(f, text='Default font blank = by the font set (antiqua: %s, fraktur: %s, from %s); bold / italic blank = the same family; '
-                               'alt fonts blank = %s' % (names + (default_fonts_file().name, ', '.join(DEFAULT_EXTRA.values()))), foreground=MUTED, wraplength=330, justify='left'
-                  ).grid(row=row, column=0, columnspan=3, sticky='w', pady=(0, 6))
-        row += 1
-        entry = lambda key, width: lambda p: ttk.Entry(p, textvariable=self.bv[key], width=width)
-        choice = lambda key, values, width: lambda p: ttk.Combobox(p, textvariable=self.bv[key], values=values, state='readonly', width=width)
-        self._pair(f, row, 'Letter-spacing', entry('tracking', 6), 'Paragraph indent', entry('paragraph_indent', 6), 'em'); row += 1
-        self._pair(f, row, 'Size ×', entry('size_scale', 6), 'Word space ×', entry('word_space', 6)); row += 1
-        self._row(f, row, 'H1 … H8 ×', ttk.Entry(f, textvariable=self.bv['heading_sizes'], width=30), span=2); row += 1
-        ttk.Checkbutton(f, text='fit size and letter-spacing per page', variable=self.bv_fit).grid(
-            row=row, column=0, columnspan=3, sticky='w', pady=2); row += 1
-        self._pair(f, row, 'Background', choice('background', BACKGROUNDS, 6), 'Ink', entry('ink', 10), 'auto or R,G,B'); row += 1
-        self._pair(f, row, 'Final resolution', choice('resolution', RESOLUTIONS, 6), 'Output DPI', entry('output_dpi', 6)); row += 1
-        self._row(f, row, 'Page position', ttk.Combobox(f, textvariable=self.bv['page_position'], values=PAGE_POSITIONS,
-                                                        state='readonly', width=9), 'original: print; centered: PDF'); row += 1
-        self._row(f, row, 'Added pages', ttk.Combobox(f, textvariable=self.bv['added_pages'], values=ADDED_PAGES,
-                                                      state='readonly', width=9), 'for text with no place: a spread, one page, none'); row += 1
-        bb = ttk.Frame(f)
-        bb.grid(row=row, column=0, columnspan=3, sticky='w', pady=(10, 4)); row += 1
-        self.book_apply = ttk.Button(bb, text='Apply', command=self.apply_book)
-        self.book_apply.pack(side='left')
-        ttk.Button(bb, text='Revert', command=self._fill_book).pack(side='left', padx=6)
-        self.book_info = ttk.Label(f, text='', foreground=MUTED, wraplength=330, justify='left')
-        self.book_info.grid(row=row, column=0, columnspan=3, sticky='w', pady=(6, 0))
-        row += 1
-        er = ttk.Frame(f)
-        er.grid(row=row, column=0, columnspan=3, sticky='w', pady=(10, 0))
-        self.edits_lbl = ttk.Label(er, text='', foreground=MUTED, wraplength=250, justify='left')
-        self.edits_lbl.pack(side='left')
-        self.orphans_btn = ttk.Button(er, text='Show\u2026', command=self.show_orphans, state='disabled')
-        self.orphans_btn.pack(side='left', padx=6)
-
     def _build_page_tab(self):
         f = ttk.Frame(self.nb, padding=10)
         self.nb.add(f, text='Page')
@@ -414,10 +339,19 @@ class RenderWindow(tk.Toplevel):
         box.columnconfigure(0, weight=1)
         for k, col in CHECK_COLORS.items():
             self.checks.tag_configure(k, foreground=col)
+        ttk.Label(f, text='Whole book', font=('TkDefaultFont', 11, 'bold')).grid(row=7, column=0, columnspan=3, sticky='w', pady=(10, 0))
+        self.book_info = ttk.Label(f, text='', foreground=MUTED, wraplength=330, justify='left')
+        self.book_info.grid(row=8, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        er = ttk.Frame(f)
+        er.grid(row=9, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        self.edits_lbl = ttk.Label(er, text='', foreground=MUTED, wraplength=250, justify='left')
+        self.edits_lbl.pack(side='left')
+        self.orphans_btn = ttk.Button(er, text='Show\u2026', command=self.show_orphans, state='disabled')
+        self.orphans_btn.pack(side='left', padx=6)
         self.checks.bind('<<TreeviewSelect>>', lambda _e: self._check_select())
 
     def _build_block_tab(self):
-        f = ttk.Frame(self.nb, padding=10)
+        f = self.block_tab = ttk.Frame(self.nb, padding=10)
         self.nb.add(f, text='Block')
         f.columnconfigure(1, weight=1)
         self.block_info = ttk.Label(f, text='Click a text block or an illustration on the page.', wraplength=330, justify='left')
@@ -475,7 +409,7 @@ class RenderWindow(tk.Toplevel):
         self._gen += 1
         gen = self._gen
         self.status('Loading and laying out the book…')
-        self._busy = True
+        self._busy = self._loading = True
 
         def work():
             self.session.load()
@@ -484,7 +418,7 @@ class RenderWindow(tk.Toplevel):
         def done(_res, err):
             if gen != self._gen or not self.winfo_exists():
                 return
-            self._busy = False
+            self._busy = self._loading = False
             if err is not None:
                 self._error(err)
                 return
@@ -493,6 +427,8 @@ class RenderWindow(tk.Toplevel):
                 self._want_page = None
             self.pi = min(self.pi, self.session.page_count() - 1)
             self._after_layout()
+            if self._new_settings:
+                self.settings_changed()
         run_async(self, work, done)
 
     def _first_page(self):
@@ -589,10 +525,6 @@ class RenderWindow(tk.Toplevel):
                                                                       checks_text(c)), tags=(tag,) if tag else ())
 
     def _fill_book(self):
-        r = self.project.render_settings
-        for k, v in self.bv.items():
-            v.set(str(r.get(k, '')))
-        self.bv_fit.set(bool(r.get('page_fit', True)))
         s = self.session
         if s.plan is None:
             return
@@ -611,18 +543,6 @@ class RenderWindow(tk.Toplevel):
             info.append('Body: base size %.1f px; per-page fit used on %d of %d pages' % (
                 base, sum(1 for b in bodies if b['size_factor'] != 1.0 or b['track_delta_em']), len(bodies)))
         self.book_info.configure(text='\n'.join(info))
-
-    def _pick_font(self, key):
-        """A font chosen from the list shows at once."""
-        if self.bv[key].get() == FONT_DEFAULT:
-            self.bv[key].set('')
-        self.apply_book()
-
-    def _browse_font(self, key):
-        fn = filedialog.askopenfilename(parent=self, title='Font file', filetypes=[('Fonts', '*.ttf *.otf'), ('All files', '*')])
-        if fn:                                      # a font picked from the disk shows at once; a typed one waits for Apply
-            self.bv[key].set(fn)
-            self.apply_book()
 
     # ------------------------------------------------------------------ pages
     def go(self, delta):
@@ -920,7 +840,7 @@ class RenderWindow(tk.Toplevel):
         if self.session.plan is not None:
             self._overlay()
         if bid:
-            self.nb.select(2)
+            self.nb.select(self.block_tab)
 
     def _block_state(self, info=None):
         ok = info is not None and bool(info['unit'])
@@ -1205,24 +1125,15 @@ class RenderWindow(tk.Toplevel):
             return
         self._saved('Page %s automatic' % self.session.page_label(self.pi))
 
-    def book_values(self):
-        v = {k: var.get().strip() for k, var in self.bv.items()}
-        v['page_fit'] = self.bv_fit.get()
-        v['tracking'] = v['tracking'] or 'auto'
-        v['ink'] = v['ink'] or 'auto'
-        for k in ('size_scale', 'word_space', 'output_dpi'):   # numbers in project.json, not strings
-            try:
-                v[k] = float(v[k].replace(',', '.'))
-            except ValueError:
-                pass                                       # check_render names the field
-        return v
-
-    def apply_book(self):
-        try:
-            self.session.save_settings(self.book_values())
-        except (ProjectError, ValueError) as e:
-            messagebox.showerror('Book settings', str(e), parent=self)
+    def settings_changed(self):
+        """The settings of the book were stored (settings window): show them."""
+        w = getattr(self, 'run_window', None)
+        if w is not None and w.winfo_exists():
+            w.settings_changed()
+        self._new_settings = self._loading
+        if self._loading or self.session.doc is None:        # after the loading; or nothing to lay out
             return
+        self.session.settings_changed()
         self._saved('Book settings')
 
     # ------------------------------------------------------------------ full render

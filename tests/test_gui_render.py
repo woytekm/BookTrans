@@ -141,17 +141,26 @@ def test_page_adjustment_and_checks_list(win):
     assert w.session.page_adjustment(1) == {}
 
 
+def _settings(app, area=None):
+    app.open_settings(area)
+    d = app.settings_window
+    d.withdraw()
+    return d
+
+
 def test_book_settings_apply_and_refuse_bad_values(win, monkeypatch):
     app, w = win
     errors = []
     import tkinter.messagebox as mb
     monkeypatch.setattr(mb, 'showerror', lambda *a, **k: errors.append(a))
-    w.bv['size_scale'].set('9')
-    w.apply_book()
-    assert errors and 'size scale' in errors[-1][1]
-    w.bv['size_scale'].set('1.0')
-    w.bv['ink'].set('40,30,20')
-    w.apply_book()
+    d = _settings(app, 'page')
+    d.vars['render', 'size_scale'].set('9')
+    d.vars['render', 'ink'].set('40,30,20')
+    assert d.dirty_areas() == ['text'] and not d.apply()
+    assert errors and 'size scale' in errors[-1][1] and d.area == 'text'            # the area with the wrong value
+    assert app.project.render_settings['ink'] == 'auto' and not w._busy              # nothing was stored
+    d.vars['render', 'size_scale'].set('1.0')
+    assert d.apply() and not d.dirty_areas() and w._busy                             # shown at once, the window stays open
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     saved = json.loads(app.project.file.read_text(encoding='utf-8'))['render']
     assert saved['ink'] == '40,30,20' and saved['size_scale'] == 1.0
@@ -216,13 +225,15 @@ def test_input_folder_is_shown_and_can_be_changed(win, monkeypatch, tmp_path):
     app.run_pipeline()
     rw = app.run_window
     assert old in rw.input_lbl.cget('text') and rw.what.get() == 'resume'      # the demo has a result: resume offered
-    rw._change_input()
+    d = _settings(app, 'project')
+    d.change_input()
+    assert str(new) in d.input_lbl.cget('text') and not d.dirty_areas()
     assert app.project.input_dir == str(new) and 'x.tif' in asked[-1] and 'without --resume' in asked[-1]
     assert str(new) in rw.input_lbl.cget('text') and '1 TIFF file' in rw.input_lbl.cget('text')
     assert rw.what.get() == 'scratch' and str(new) == app.info.value('folder').replace('~', str(Path.home()))
     assert json.loads(app.project.file.read_text(encoding='utf-8'))['input_dir'] == str(new)
     monkeypatch.setattr(gui_dialogs.filedialog, 'askdirectory', lambda **k: '')  # cancelled: nothing changes
-    app.change_input()
+    d.change_input()
     assert app.project.input_dir == str(new)
 
 
@@ -303,10 +314,12 @@ def test_a_real_click_selects_the_block_under_it(win):
 
 
 def test_fonts_chosen_from_the_list_or_the_disk_are_used_at_once(win, monkeypatch):
-    import gui_render
+    import gui_settings
     import gui_textblock as T
     monkeypatch.setattr(T.messagebox, 'askyesnocancel', lambda *_a, **_k: False)     # the marked text is not kept at the end
     app, w = win
+    d = _settings(app, 'fonts')
+    d.vars['render', 'size_scale'].set('nonsense')                   # being edited elsewhere: no obstacle, and not stored
     assert w.session.fonts().paths['f2'].endswith('ArchivoNarrow[wght].ttf@700')      # font B works without being set
     w.select_block(next(b['block_id'] for b in w.session.doc['pages'][0]['blocks'] if b.get('role') == 'paragraph' and b.get('unit_id')))
     w.open_text()
@@ -316,26 +329,26 @@ def test_fonts_chosen_from_the_list_or_the_disk_are_used_at_once(win, monkeypatc
     marked = tw.current()
 
     def pick(key, name):
-        assert name in w.font_boxes[key].cget('values')
-        w.font_boxes[key].set(name)
-        w.font_boxes[key].event_generate('<<ComboboxSelected>>')
+        assert name in d.font_boxes[key].cget('values')
+        d.font_boxes[key].set(name)
+        d.font_boxes[key].event_generate('<<ComboboxSelected>>')
         pump(app, lambda: not w._busy)
     pick('font', 'Old Standard')
-    assert w.project.render_settings['font'] == 'Old Standard' and w.bv['font'].get() == 'Old Standard'
+    assert w.project.render_settings['font'] == 'Old Standard' == d.vars['render', 'font'].get() and d.dirty_areas() == ['text']
     assert w.session.fonts().paths['italic'].endswith('OldStandard-Italic.ttf')
     assert any(a.endswith('OldStandard-Regular.ttf') for a in w.project.render_command())
     for key, name, file in (('f3_font', 'Besley Black', 'Besley[wght].ttf@900'), ('f4_font', 'Abril Fatface', 'AbrilFatface-Regular.ttf')):
         pick(key, name)
         cmd = w.project.render_command()
         assert w.session.fonts().paths[key[:2]].endswith(file) and cmd[cmd.index('--%s-font' % key[:2]) + 1].endswith(file)
-    pick('font', gui_render.FONT_DEFAULT)
-    assert w.project.render_settings['font'] == '' == w.bv['font'].get()
-    font = gui_render.default_fonts('antiqua')['regular']
-    monkeypatch.setattr(gui_render.filedialog, 'askopenfilename', lambda **k: '')
-    w._browse_font('f2_font')                                        # cancelled: nothing changes
+    pick('font', gui_settings.FONT_DEFAULT)
+    assert w.project.render_settings['font'] == '' == d.vars['render', 'font'].get()
+    font = gui_settings.default_fonts('antiqua')['regular']
+    monkeypatch.setattr(gui_settings.filedialog, 'askopenfilename', lambda **k: '')
+    d.browse_font('f2_font')                                        # cancelled: nothing changes
     assert not w.project.render_settings['f2_font'] and not w._busy
-    monkeypatch.setattr(gui_render.filedialog, 'askopenfilename', lambda **k: font)
-    w._browse_font('f2_font')
+    monkeypatch.setattr(gui_settings.filedialog, 'askopenfilename', lambda **k: font)
+    d.browse_font('f2_font')
     pump(app, lambda: not w._busy)
     assert w.project.render_settings['f2_font'] == font and w.session.fonts().paths['f2'] == font
     assert tw.current() == marked and '<f2>' in marked               # the unsaved marking is still there
@@ -359,7 +372,7 @@ def test_mark_selection_wraps_and_clears_tags(win, monkeypatch):
     tw.mark_selection('')
     assert t.get('1.0', 'end-1c') == 'ut ipse advocatus valeat'
     names = {'Default font', 'Alt font 1', 'Alt font 2', 'Alt font 3'}
-    assert names <= {str(b.cget('text')) for b in tw.markup_btns} and {'f2_font', 'f3_font', 'f4_font'} <= set(w.bv)
+    assert names <= {str(b.cget('text')) for b in tw.markup_btns}
     text = lambda: t.get('1.0', 'end-1c')
 
     def on(word, tag):
@@ -390,7 +403,7 @@ def test_mark_selection_wraps_and_clears_tags(win, monkeypatch):
     tw.mark_selection('h2')
     assert t.get('1.0', 'end-1c') == 'ut <h2>ipse advocatus</h2> valeat'
     assert {'H%d' % n for n in range(1, 9)} | {'Centre'} <= {str(b.cget('text')) for b in tw.markup_btns}
-    assert w.bv['heading_sizes'].get() == '4.0, 3.2, 2.5, 2.0, 1.6, 1.3, 1.1, 0.9'
+    assert app.project.render_settings['heading_sizes'] == '4.0, 3.2, 2.5, 2.0, 1.6, 1.3, 1.1, 0.9'
     # nothing selected: a size or Centre goes for the whole text, another size replaces the first
     t.tag_remove('sel', '1.0', 'end')
     tw.mark_selection('h1')
@@ -614,7 +627,7 @@ def test_the_move_tab(win):
     assert t.sel == []
     t.undo()                                                                  # the last move, on its own page
     assert w.pi == pi and not s.overrides['blocks']
-    w.nb.select(2)
+    w.nb.select(w.block_tab)
     app.update()
     assert not t.active() and t.nudge(0, 1) is None
 
@@ -687,8 +700,9 @@ def test_one_frame_for_the_selection_and_added_pages_beside_theirs(win):
     w.show_page(2)
     pump(app, lambda: w.pi == 2 and w._redraw_job is None and w._img is not None and w._img.width / w._scale > 1.8 * wide / scale)
     assert s.plan['added'] and 'added page' in w.page_info.cget('text') and w.tree.item('2', 'values')[2].endswith('+')
-    w.bv['added_pages'].set('none')
-    w.apply_book()
+    d = _settings(app, 'page')
+    d.vars['render', 'added_pages'].set('none')
+    assert d.apply()
     pump(app, lambda: not w._busy)
     assert not s.plan['added'] and app.project.render_settings['added_pages'] == 'none'
 
@@ -712,7 +726,7 @@ def test_the_window_opens_as_it_was_left(win):
     w.set_zoom(1.5)
     w.show_blocks.set(True)
     w.show_checks.set(False)
-    w.nb.select(3)
+    w.nb.select(w.move_tab)
     pump(app, lambda: w._scale == 1.5)
     before = w.project.file().read_bytes() if callable(w.project.file) else w.project.file.read_bytes()
     n = _again(app, w)
@@ -751,7 +765,7 @@ def test_a_remembered_window_fits_the_present_screen():
 
 
 def test_every_field_of_the_tabs_shows_in_a_narrow_panel(win):
-    """A long hint must not squeeze the field beside it to nothing (Page position, Added pages)."""
+    """A long hint must not squeeze the field beside it to nothing."""
     app, w = win
     w.geometry('900x700')
     w.deiconify()
@@ -765,3 +779,28 @@ def test_every_field_of_the_tabs_shows_in_a_narrow_panel(win):
         for c in page.grid_slaves(column=1):
             if c.winfo_class() in ('TCombobox', 'TEntry') and c.winfo_ismapped():
                 assert c.winfo_width() >= 90, (w.nb.tab(tab, 'text'), c, c.winfo_width())
+
+
+def test_the_render_window_has_no_book_tab_and_opens_the_settings(win):
+    app, w = win
+    assert w._tabs() == ['Page', 'Block', 'Move']
+    assert 'Fonts:' in w.book_info.cget('text') and 'corrected by hand' in w.edits_lbl.cget('text')
+    w.close()
+    (app.project.root / 'view.json').write_text('{"render": {"tab": "Book"}}')          # left at the tab of 0.122
+    app.open_render()
+    n = app.render_window
+    n.withdraw()
+    n.settings_changed()                                                               # while it is still reading the files
+    pump(app, lambda: n._photo is not None and not n._busy and not n._new_settings)
+    assert n.nb.tab('current', 'text') == 'Page' and n.pi == 0
+    n.render_book()
+    line = n.run_window.settings_lbl.cget('text')
+    n.run_window.settings_btn.invoke()
+    d = app.settings_window
+    d.withdraw()
+    assert d.area == 'page' and 'as scanned' in line
+    d.vars['render', 'page_position'].set('centered')
+    d.apply()
+    assert 'centered' in n.run_window.settings_lbl.cget('text')
+    pump(app, lambda: not n._busy)
+    n.run_window.close()

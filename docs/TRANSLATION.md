@@ -127,7 +127,7 @@ others keep the earlier translation of the same German text (from the output of 
 the new answer comes. `translate.outlook(argv)` gives the counts without sending anything; the GUI shows them before a run (`Project.translation_notes`:
 another prompt or model, an unfinished run, or more than `OUTLOOK_MANY` texts).
 
-**A prompt for one book** (since 0.87; *Project › Translation prompt…*, `gui_prompt.py`): `<project>/prompts/translate_pl.txt` and
+**A prompt for one book** (since 0.87; *Settings › Prompt*, `gui_prompt.py`): `<project>/prompts/translate_pl.txt` and
 `translate_rules_pl.txt`, when they exist, are passed with `--prompt` and `--rules`. A text equal to the default is not stored. Units
 translated with an own prompt carry `own_prompt`, a short hash of both texts; units made with BookTrans's own have no such field, so an
 update of the default texts does not mark finished books as out of date.

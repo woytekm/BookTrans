@@ -575,7 +575,11 @@ class RenderSession:
         check_render(r, self.project.root)
         self.project.render_settings.update(r)
         self.project.save()
-        self._fonts = None                            # fonts or ink may have changed: rebuilt on the next layout
+        self.settings_changed()
+
+    def settings_changed(self):
+        """The settings in ``project`` are other ones now: laid out with them the next time."""
+        self._fonts = None                            # fonts or ink may have changed
         self.plan = None
 
 
