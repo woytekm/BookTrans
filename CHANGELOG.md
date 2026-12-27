@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.125 — Panels that stayed empty
+
+- *Settings*: the right side **stayed empty** after a click in the list until the mouse went over it. The *Block* tab of the render window lost its labels and buttons in the same way. Tk on the Mac does not draw what was hidden and is shown again; every widget of the program draws itself now when it comes to be shown.
+- *Render › Page*: what the **whole book** is set with (fonts, ink, text size) is a small table instead of a wrapped line.
+
 ## 0.124 — Pages of pictures in the centred layout
 
 - *Page position: centered*: pages with pictures and hardly any text were **pushed off the sheet**. A page number read as text was taken for the text column, and the page was centred by it. A column counts now only when it is a good part of the content's width, and nothing that is drawn on a page is moved over its edge.

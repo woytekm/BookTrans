@@ -155,6 +155,39 @@ def copy_to_clipboard(widget, text):
     widget.clipboard_append(text)
 
 
+def redraw_shown(root):
+    """Every widget of the program draws itself when it comes to be shown.  Tk on the Mac leaves that out for widgets that were
+    hidden (another tab, another area of the settings): they stayed empty until the mouse went over them."""
+    def draw(w):
+        try:
+            if w.winfo_ismapped():
+                w.event_generate('<Expose>')
+        except tk.TclError:                                   # gone meanwhile
+            pass
+    root.bind_all('<Map>', lambda e: hasattr(e.widget, 'after_idle') and e.widget.after_idle(draw, e.widget), add='+')
+
+
+class FactTable(ttk.Frame):
+    """A small table to read: names at the left, what they are at the right."""
+
+    def __init__(self, master, wrap=230):
+        super().__init__(master)
+        self.wrap, self.rows = wrap, []
+        self.columnconfigure(1, weight=1)
+
+    def set(self, rows):
+        """``rows``: [(name, value)]."""
+        rows = [(str(a), str(b)) for a, b in rows]
+        if rows == self.rows:
+            return
+        for w in self.winfo_children():
+            w.destroy()
+        self.rows = rows
+        for r, (name, value) in enumerate(rows):
+            ttk.Label(self, text=name, foreground=MUTED).grid(row=r, column=0, sticky='nw', padx=(0, 12), pady=1)
+            ttk.Label(self, text=value, wraplength=self.wrap, justify='left').grid(row=r, column=1, sticky='nw', pady=1)
+
+
 def human_bytes(n):
     for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
         if n < 1024 or unit == 'TB':
