@@ -21,6 +21,7 @@ import numpy as np
 
 import typeface
 
+PICTURE_NO = re.compile(r'\s*(?:Abb(?:ildung(?:en)?)?|Bild(?:er)?|Fig(?:ur)?|Tafel|Taf)\b\.?\s*\d')      # how a caption begins
 LETTER = re.compile(r'[A-Za-zÄÖÜäöüß0-9]')
 
 

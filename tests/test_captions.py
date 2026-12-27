@@ -136,3 +136,36 @@ def test_a_text_line_beside_a_picture_stays_in_its_paragraph():
     ls.append(dict(_line('105 Teilansicht des Bildes', (614, 1010, 853, 1021), 90, 11.0), uppercase_ratio=.1))
     stage2.text_lines_among_captions(ls, 14.0)
     assert [l['type'] for l in ls] == ['body_line'] * 3 + ['caption_line']
+
+
+def _page_line(text, box, gh=13.0):
+    return dict(_line(text, box, gh=gh, typ='body_line'), uppercase_ratio=.1)
+
+
+def test_captions_of_a_page_with_pictures_only():
+    """Two photographs with a caption each and nothing else (Landbaukunst, page 30): the captions' size is not the text's size."""
+    pics = [{'bbox': [511, 215, 1329, 755]}, {'bbox': [521, 805, 1329, 1352]}]
+    lines = [_page_line('Abb. 16. Bauernhaus in der Gegend um Groß-Strehlitz', (637, 763, 1218, 784)),
+             _page_line('Abb. 17. Scheune in Schrotholz mit typischem Schindeldach', (524, 1367, 1010, 1387)),
+             _page_line('liegen der Feuersgefahr wegen weit hinter den Gehöften', (524, 1382, 1200, 1402)),
+             _page_line('28', (519, 1410, 546, 1428))]
+    ls, body = stage2.classify_lines(lines, pics, 2000)
+    assert [l['type'] for l in ls] == ['caption_line'] * 3 + ['body_line']
+    assert [(r['type'], r['line_count']) for r in stage2.build_regions(ls, body, pics)] == [('caption', 1), ('caption', 2), ('paragraph', 1)]
+
+
+def test_a_sentence_that_begins_with_a_figure_number_is_text():
+    pics = [{'bbox': [100, 100, 800, 500]}]
+    text = [_page_line('Abb. 12 zeigt ein Haus, das in der Gegend noch heute steht', (100, 515 + 22 * i, 800, 530 + 22 * i)) for i in range(6)]
+    assert {l['type'] for l in stage2.classify_lines(text, pics, 1500)[0]} == {'body_line'}
+    far = [_page_line('Abb. 12 zeigt ein Haus, das heute steht', (100, 700, 800, 715))]
+    assert stage2.classify_lines(far, pics, 1500)[0][0]['type'] == 'body_line'
+
+
+def test_a_picture_ends_a_paragraph():
+    a = _page_line('Scheune in Schrotholz mit Dach und', (100, 300, 700, 315))
+    b = _page_line('typischem Schindeldach aus dem Dorf', (100, 620, 700, 635))
+    ls, body = stage2.classify_lines([a, b], [], 1500)
+    between = [{'bbox': [100, 330, 700, 600]}]
+    assert [r['line_count'] for r in stage2.build_regions(ls, body, between)] == [1, 1]
+    assert stage2.picture_between(a, b, between) and not stage2.picture_between(a, b, [{'bbox': [750, 330, 900, 600]}])

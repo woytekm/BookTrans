@@ -30,13 +30,15 @@ This document distinguishes the intended pipeline from the currently implemented
    The outer side of a page is ignored (65 px, `illustrations.edge_margins`), widened over a detected band of
    **stacked page edges** (`illustrations.book_edge`: vertical lines with an unbroken run of 8 % of the page height,
    starting at the border, up to 15 % of the width; since 2026-11-19) and up to the **page's own edge** (`illustrations.page_edge`:
-   a line or step over the whole height of a spread's page, up to 30 % of the width: cover flap, loose sheet; `--edge-margin N` sets the outer margin by
+   a line or step over the whole height of a spread's page, up to 30 % of the width: cover flap, loose sheet; dark strips inside the page are pictures and count, only the table above and below the book is left out, since 0.121; `--edge-margin N` sets the outer margin by
    hand instead, `auto` is the default) - near the front and back of a thick book that band is wider than 65 px and was read as
    text and figures. Short candidates whose ink lies in a hairline (85 % in 2 rows: a crease, a scanner line;
    `stage1.thin_line`) are not text. Photographs are grown over their light parts (`illustrations.grow_halftone`:
    strips with under 40 % of their pixels as light as the paper beside that side, the paper grey being the 75th
    percentile of a wide band there; a pale stripe up to 4 px inside the picture is crossed; up to 200 px per side); before, a light pavement or sky under / over a photo
-   became a separate "line drawing" that swallowed the caption.
+   became a separate "line drawing" that swallowed the caption. A sky nearly as light as the paper is taken in by
+   `illustrations.pale_edges` (0.121): each side moves out to a straight step of 5 grey levels that shows in 85 % of 16 parts of the
+   side, when no row up to there is as light as the paper beyond it, the side is no such edge already, and no other photograph is in the way.
    Line drawings are the ink that is not part of a text line (`illustrations.text_line_mask`). The glyph tests of a
    text line run on the raw ink and on a 3x3 and a 5x3 closing (pale small print breaks letters into fragments, a thin
    face into 1-px stems); passing any of them is enough. A line-drawing candidate whose box holds more than half
@@ -48,6 +50,9 @@ This document distinguishes the intended pipeline from the currently implemented
 7. Classify lines heuristically (body, heading, caption, footer/byline candidates). A line next to a picture is a
    caption only when it is clearly smaller than the body (`stage2.caption_sized`: below 0.88x, or capitals up to 1.15x);
    before 2026-11-18 the body text of a page that starts under a plate became one 24-line "caption" (page 59).
+   Up to four lines right under a picture that begin with a figure number (`captions.PICTURE_NO`: *Abb. 16*) are a caption at any size
+   (`stage2.named_captions`, 0.121): on a page of pictures the captions set the "body" size. A picture between two lines ends the
+   paragraph (`stage2.picture_between`).
    **Footnotes** (`stage2.mark_foot_notes`): besides small lines in the bottom 18 % of the page, a run of smaller lines
    (< 0.9x body, the first at least 4 body heights wide) at the foot of a column - nothing body-sized below it in the
    column - set off from the text above by more than one body height. Under body text it counts anywhere on the page

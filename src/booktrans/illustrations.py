@@ -110,9 +110,13 @@ def page_edge(gray, side):
     ys = np.linspace(0, h, PAGE_EDGE_STRIPS + 1).astype(int)
     rows = list(zip(ys, ys[1:]))
     strips = np.array([np.median(g[a:b, :m + 40], axis=0) for a, b in rows]).astype(np.float32)
-    on_book = np.array([np.median(inner[a:b]) for a, b in rows]) > .6 * paper    # not the table above and below it
-    if on_book.sum() > PAGE_EDGE_STRIPS / 2:
-        strips = strips[on_book]
+    # without the table above and below the book, and the strip on its border; a dark strip further in is a picture on the page
+    on_book = np.nonzero(np.array([np.median(inner[a:b]) for a, b in rows]) > .6 * paper)[0]
+    if len(on_book):
+        top, foot = on_book[0], on_book[-1] + 1
+        top, foot = top + (top > 0), foot - (foot < len(rows))
+        if foot - top > PAGE_EDGE_STRIPS / 2:
+            strips = strips[top:foot]
     d = max(2, int(w * .004))
     level = cv2.blur(strips, (d, 1))
     step = np.zeros_like(strips)
@@ -365,6 +369,52 @@ def grow_halftone(gray, box, paper, limits):
     return [x1, y1, x2, y2]
 
 
+PALE_STEP = 5           # grey levels between the paper and a pale part of a photograph (sky)
+PALE_PARTS = 16         # the edge is looked for in this many parts of the side
+PALE_AGREE = 0.85       # ... and must be there in this many of them
+
+
+def pale_edges(gray, box, limits, others=()):
+    """The box moved out to the photograph's own edge where its sky is nearly as light as the paper: a straight step to the lighter
+    paper along the whole side, with no row as light as that paper in between, and no such edge where the side is now (a caption stands on paper, so it is never taken in).
+    ``others``: the photographs beside it, which it does not grow into."""
+    x1, y1, x2, y2 = box
+    ml, mt, mr, mb = limits
+    h, w = gray.shape
+
+    def out(part, inside):
+        """How far the edge lies above the lowest row of ``part`` (the rows outside the side, the nearest one last); ``inside``: the
+        rows of the picture along the side."""
+        n, gone = len(part), 0
+        if n < 16 or part.shape[1] < 4 * PALE_PARTS:
+            return 0
+        in_parts = lambda a: np.stack([np.median(p, axis=1) for p in np.array_split(a, PALE_PARTS, axis=1)], axis=1).astype(np.float32)
+        rows = in_parts(part)[::-1]
+        if (rows[2:8].mean(axis=0) - in_parts(inside).mean(axis=0) >= PALE_STEP).mean() > .5:        # the side is an edge already
+            return 0
+        level = cv2.blur(rows, (1, 5))                                   # level[d]: the paper or picture d px outside the box
+        for d in range(4, n - 9):
+            if ((level[d + 6] - level[max(0, d - 6)]) >= PALE_STEP).mean() < PALE_AGREE or d < gone + 4:
+                continue
+            paper = level[d + 6]
+            if ((rows[:max(1, d - 5)] <= paper - .6 * PALE_STEP).mean(axis=1) >= .7).all():
+                step = [float((level[min(n - 1, e + 6)] - level[max(0, e - 6)]).mean()) for e in range(d, min(n - 7, d + 12))]
+                gone = d + int(np.argmax(step))
+        return gone
+    reach = GROW_MAX + 12
+    up = out(gray[max(mt, y1 - reach):y1, x1:x2], gray[y1 + 2:y1 + 8, x1:x2])
+    down = out(gray[y2:min(h - mb, y2 + reach), x1:x2][::-1], gray[y2 - 8:y2 - 2, x1:x2])
+    y1, y2 = y1 - up, y2 + down
+    left = out(gray[y1:y2, max(ml, x1 - reach):x1].T, gray[y1:y2, x1 + 2:x1 + 8].T)
+    right = out(gray[y1:y2, x2:min(w - mr, x2 + reach)].T[::-1], gray[y1:y2, x2 - 8:x2 - 2].T)
+    sides, new = [x1 - left, y1, x2 + right, y2], list(box)
+    for k in (1, 3, 0, 2):
+        wider = new[:k] + [sides[k]] + new[k + 1:]
+        if not any(min(wider[2], o[2]) > max(wider[0], o[0]) and min(wider[3], o[3]) > max(wider[1], o[1]) for o in others):
+            new = wider
+    return new
+
+
 def detect_tonal_images(rgb, side='L', margins=None):
     """Photographs / halftones: large, dense contours of dark and mid tones, grown over their light parts
     (``grow_halftone``).
@@ -389,6 +439,8 @@ def detect_tonal_images(rgb, side='L', margins=None):
             continue
         box = grow_halftone(gray, [int(x), int(y), int(x + ww), int(y + hh)], paper, (ml, mt, mr, mb))
         out.append({'bbox': [int(v) for v in box], 'ink_density': round(density, 3)})
+    for r in out:
+        r['bbox'] = pale_edges(gray, r['bbox'], (ml, mt, mr, mb), [o['bbox'] for o in out if o is not r])
     return out
 
 
