@@ -39,7 +39,7 @@ VIEWS = (('both', 'Side by side'), ('rebuilt', 'Rebuilt'), ('original', 'Origina
 PAGE_COLUMNS = (('page', 'Page', 44, 'e'), ('side', '', 22, 'center'), ('lines', 'Lines', 52, 'e'),
                 ('fit', 'Fit', 70, 'w'), ('checks', 'Checks', 110, 'w'))
 LEFT_W, RIGHT_W = 300, 390                           # initial widths of the page list and the tabs
-CHECK_SHORT = {'collision': 'hit', 'overflow': 'over', 'drift': 'drift', 'blank': 'empty', 'loose': 'loose', 'tight': 'tight'}
+CHECK_SHORT = {'collision': 'hit', 'overflow': 'over', 'drift': 'drift', 'blank': 'empty', 'loose': 'loose', 'tight': 'tight', 'caption': 'caption'}
 ANCHORS = ('', 'left', 'right', 'center')
 FIRST_LINES = ('',) + render_overrides.FIRST_LINES
 
@@ -530,7 +530,7 @@ class RenderWindow(tk.Toplevel):
         for r in rows:
             body = self.session.plan['pages'][r['index']].get('body')
             c = r['checks']
-            tag = 'fail' if c.get('collision') or c.get('overflow') else ('warn' if c.get('drift') or c.get('blank') else '')
+            tag = 'fail' if c.get('collision') or c.get('overflow') else ('warn' if c.get('drift') or c.get('blank') or c.get('caption') else '')
             fit = fit_text(body) + (' *' if r['adjusted'] else '')
             self.tree.insert('', 'end', iid=str(r['index']), values=(r['page'], r['side'], r['lines'], fit,
                                                                       checks_text(c)), tags=(tag,) if tag else ())

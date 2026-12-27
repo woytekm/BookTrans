@@ -403,7 +403,8 @@ class RunWindow(ProcessWindow):
         if self.what.get() == 'changed' and self.resettled and self.outdated:
             more.append('Settings changed: %s.' % spreads.compact(self.resettled, stems))
         if self.outdated and self.what.get() != 'scratch':
-            for why, text in (('version', 'Read by an older version of BookTrans'), ('data', 'Read before the better Fraktur data were installed')):
+            for why, text in (('version', 'Read by an older version of BookTrans'), ('data', 'Read before the better Fraktur data were installed'),
+                              ('caption', 'A picture has no caption, and this version looks for it again')):
                 mine = [s for s in self.outdated if self.outdated[s] == why]
                 if mine:
                     more.append('%s: %s.' % (text, spreads.compact(mine, stems)))
@@ -540,12 +541,14 @@ class OutdatedDialog(tk.Toplevel):
         self.transient(master)
         self.resizable(False, False)
         self.redo = redo
-        n, old = len(outdated), sum(why == 'version' for why in outdated.values())
+        n = len(outdated)
         one = n == 1
         f = ttk.Frame(self, padding=16)
         f.pack(fill='both', expand=True)
-        how = 'by an older version of BookTrans' if old == n else 'before the better Fraktur data were installed' if not old else \
-            'by an older version of BookTrans or before the better Fraktur data were installed'
+        whys = set(outdated.values())
+        how = ' or '.join(text for why, text in (
+            ('version', 'by an older version of BookTrans'), ('data', 'before the better Fraktur data were installed'),
+            ('caption', 'before the program looked again for the captions it missed')) if why in whys)
         ttk.Label(f, text='%d finished scan%s read %s.' % (n, ' was' if one else 's were', how),
                   foreground=STATUS_COLORS['warn'], wraplength=460, justify='left').pack(anchor='w')
         self.text = ttk.Label(f, wraplength=460, justify='left', text=(

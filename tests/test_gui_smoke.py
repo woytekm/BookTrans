@@ -937,6 +937,20 @@ def test_changed_pages_are_those_of_an_older_version_and_with_new_settings(edit_
     w.destroy()
 
 
+def test_scans_whose_captions_were_missed_are_offered_with_the_reason(edit_app, monkeypatch):
+    import spreads
+    a = edit_app
+    monkeypatch.setattr(spreads, 'outdated_why', lambda book, stems: {'demo_0002': 'caption'})
+    a.run_pipeline()
+    w = a.run_window
+    w.withdraw()
+    said = [c.cget('text') for f in w.question.winfo_children() for c in f.winfo_children() if c.winfo_class() == 'TLabel']
+    assert said[0] == '1 finished scan was read before the program looked again for the captions it missed.'
+    w.question.redo_btn.invoke()
+    assert w.what.get() == 'changed' and 'A picture has no caption, and this version looks for it again: demo_0002.' in w.warn.cget('text')
+    w.destroy()
+
+
 def test_text_that_can_be_copied(app):
     from gui_widgets import CopyText
     top = tk.Toplevel(app)

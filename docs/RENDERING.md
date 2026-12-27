@@ -146,7 +146,9 @@ Untranslated body paragraphs keep their pixels.
   measured pitch.
 - *Overlapping blocks* (an OCR region read twice): lines closer than half a line are one.
 - *Body text classified as a caption* (`looks_like_body`: a caption, footnote or byline of 4 lines or more at body size,
-  e.g. a whole page under a plate) is set as body text (report `reclassified`).
+  e.g. a whole page under a plate) is set as body text (report `reclassified`). Not when it begins like a caption (`captions.begins`: *Abb. 25*,
+  *52 LEOBSCHÜTZ*) or is smaller than 0.85 of the *book's* text (`layout.book_size`, 0.127): on a page of pictures the caption is itself the size of
+  the page's text, and one of four lines let the running text flow into its place.
 - A paragraph block narrower than 30 % of the text column (a note beside it) is a fixed frame, not body text.
 - *Footnotes classified as paragraphs* (`with_notes`, `footnotes.first_note`: a note mark, at least 1.25 lines below the text, lines closer than
   0.95 of the text's, nothing but such lines down to the page number; a single line must have smaller letters) are footnotes
@@ -297,6 +299,7 @@ as a warning. Fixed frames with adjustments have `adjusted: [keys]` in `report.j
 | `overflow` | lines outside their frame (a fixed frame that could not hold its text), or below the text with `added_pages: none` |
 | `drift` | a body paragraph starts on a later page than in the original |
 | `blank` | empty lines at the foot of a page |
+| `caption` | a picture without a caption, a caption without its number, or a picture number found nowhere in the book (`picture_numbers.findings`, 0.127); also a warning |
 | `loose` / `tight` | a justified line with word space beyond 1.6x / below 0.8x natural |
 
 Each entry: `page`, `kind`, `unit`, `block`, `with` (the block or `page` it hits), `detail`. `check_summary`

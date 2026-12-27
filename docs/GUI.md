@@ -338,7 +338,7 @@ checklist of the input folder's scans with their state, done / incomplete / new 
 *Keep finished spreads*). The warning line names the spreads and what a redo can invalidate: where a paragraph's
 German text comes out different it is translated again, its corrections are carried over (section 6), and Block-tab text edits
 (keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
-`stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there: `outdated_why`) the window opens with a question
+`stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there; or, since 0.127, a scan with a picture without a caption that was read before `version.LOOKS_AGAIN`: `outdated_why`) the window opens with a question
 (`gui_run.OutdatedDialog`): *Redo them* selects *Redo changed pages*, *Cancel* changes
 nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.booktrans_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
 
@@ -363,7 +363,7 @@ opened as it was left (`view.json`, written whenever a page is drawn and on clos
 `render` and `review/render_overrides.json`. The layout of the whole book (`layout.make_plan`) runs in the GUI process in a worker
 thread (3.7 s for the 14-page test book, the ink match included); a page is drawn at the zoom on screen (`render.draw_page(...,
 scale=)`), so text stays sharp at any zoom. Left: the page list (page, side, body lines used / slots, the page's fit with `*` when
-adjusted by hand, check counts; red rows: collision or overflow, amber: drift or empty lines). Middle: the page, *side by side*
+adjusted by hand, check counts; red rows: collision or overflow, amber: drift, empty lines or a missing caption). Middle: the page, *side by side*
 (original | rebuilt), *rebuilt* or *original*; zoom (buttons, Ctrl/Cmd + wheel, +/-/0/1), drag to scroll; outlines: the selected block
 (green; on the rebuilt page one frame: the area set by hand, else where its translation is drawn - body text flows, it can land lines away from its place in the original, which is marked on the scan), blocks with a collision or overflow (red / orange), blocks with an adjustment (blue), optionally all text blocks; a click
 selects the text block under the pointer, on the rebuilt page the one whose translation is drawn there (0.106). Right, three tabs, each saving at once and laying the book out again (the *Book* tab moved to the *Settings* window in 0.123):

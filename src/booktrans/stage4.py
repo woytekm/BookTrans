@@ -36,6 +36,7 @@ import re
 import areas
 import log
 import readable as RD
+from captions import FIGURE_NUMBER
 from reading_order import same_line_order
 from pathlib import Path
 
@@ -254,7 +255,6 @@ def _same_column(a, b):
     return min(ax2, bx2) - max(ax1, bx1) >= 0.5 * max(1, min(ax2 - ax1, bx2 - bx1))
 
 
-FIGURE_NUMBER = re.compile(r'^\d{1,3}\.?\s+[A-ZÄÖÜ][A-ZÄÖÜ\-]{2,}')
 
 
 def captions_on_plates(page, gh):

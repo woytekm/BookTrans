@@ -133,6 +133,8 @@ write into it.
 | `src/booktrans/render_overrides.py` | toolkit-free: human adjustments of blocks and pages (`review/render_overrides.json`), hash-tied; they follow their block when a page is read again |
 | `src/booktrans/wordstore.py` | words the OCR correction has looked up, kept between runs (`ocr_words.json`) |
 | `src/booktrans/areas.py` | areas marked by hand as text or picture: geometry, what each stage does with them, *Read now* |
+| `src/booktrans/second_look.py` | a picture without a caption: its foot is read again (stage 2) |
+| `src/booktrans/picture_numbers.py` | picture numbers over the whole book: misread ones put right, missing captions reported, scans worth a new reading |
 | `src/booktrans/vertical.py` | text that runs up or down the page: turning boxes and pictures, finding it, turning laid-out lines back |
 | `src/booktrans/scan_settings.py`, `gui_scans.py` | settings of single scans (layout, keep as a picture, straighten, page type, areas, leave out): toolkit-free logic and the Tk window (`GUI.md`) |
 | `src/booktrans/scale.py` | resolution detection from the body line pitch |

@@ -26,8 +26,9 @@ import first_letter
 import flow
 import footnotes
 import moves
+import picture_numbers
 import vertical
-from captions import PICTURE_NO
+from captions import begins
 from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags, heading_level, keep_spaces, \
     keep_blank_lines, drop_end_blanks, is_blank
 
@@ -298,6 +299,18 @@ def side_by_side(chains, units):
     return {pi: [r for r in rs if len(r) > 1] for pi, rs in out.items() if any(len(r) > 1 for r in rs)}
 
 
+def book_size(doc):
+    """The letter height of the book's running text: the median over the lines of its paragraphs of three lines or more, or None."""
+    hs = sorted(h for p in doc['pages'] if p.get('type') != 'contents' for b in p['blocks']
+                if b['kind'] == 'text' and b['role'] == 'paragraph' and b.get('line_count', 1) >= 3
+                and (h := (b.get('typography') or {}).get('glyph_height_px')) for _ in range(b['line_count']))
+    return hs[len(hs) // 2] if hs else None
+
+
+def _first_text(b):
+    return b.get('text') or (b['lines'][0]['text'] if b.get('lines') else '')
+
+
 def with_captions(doc, noise):
     """The document with the paragraphs that are captions in that role: a few lines right under a picture that begin like one
     ("Abb. 12"), or a line or two under a picture on a page without other text.  As running text they would go on on the next
@@ -306,18 +319,26 @@ def with_captions(doc, noise):
     for p in doc['pages']:
         for b in p['blocks']:
             seen[b.get('unit_id')] = seen.get(b.get('unit_id'), 0) + 1
+    size = book_size(doc)
+    small = lambda b: bool(size) and 0 < ((b.get('typography') or {}).get('glyph_height_px') or 0) < 0.85 * size
     for page in doc['pages']:
         text = [b for b in page['blocks'] if b['kind'] == 'text' and b['role'] == 'paragraph' and b.get('unit_id') and b['block_id'] not in noise]
         quiet = page.get('type') != 'contents' and all(b.get('line_count', 1) <= 2 for b in text)
         found = {}
         for b in text if page.get('type') != 'contents' else ():
-            named = PICTURE_NO.match(b.get('text') or (b['lines'][0]['text'] if b.get('lines') else ''))
-            if seen[b['unit_id']] == 1 and not b.get('marked') and b.get('line_count', 1) <= (4 if named else 2) and (named or quiet):
+            named = begins(_first_text(b))
+            if seen[b['unit_id']] == 1 and not b.get('marked') and b.get('line_count', 1) <= ((8 if small(b) else 4) if named else 2) \
+                    and (named or quiet):
                 fig = _caption_figure(page, b)
                 if fig and 0 <= b['bbox'][1] - fig['bbox'][3] < 60:
                     found[b['block_id']] = fig['block_id']
-        pages.append(dict(page, blocks=[dict(b, role='caption', note=True, figure_ids=[found[b['block_id']]]) if b['block_id'] in found else b
-                                        for b in page['blocks']]) if found else page)
+        # a long caption stays one when it begins like one, or is set smaller than the text of the *book*: on a page of
+        # pictures its own letters are the size of the text of the page
+        sure = {b['block_id'] for b in page['blocks'] if b['kind'] == 'text' and b['role'] == 'caption' and looks_like_body(b)
+                and (begins(_first_text(b)) or small(b))}
+        pages.append(dict(page, blocks=[dict(b, role='caption', note=True, figure_ids=[found[b['block_id']]]) if b['block_id'] in found else
+                                        dict(b, note=True) if b['block_id'] in sure else b
+                                        for b in page['blocks']]) if found or sure else page)
     return dict(doc, pages=pages)
 
 
@@ -1458,7 +1479,8 @@ def check_plan(doc, plan):
     Kinds: ``collision`` (a line over a figure, a graphic, kept text, a line of another block, or off the page),
     ``overflow`` (lines outside their frame / after the last page), ``drift`` (a paragraph starts on a later page
     than in the original), ``blank`` (empty body slots at a page foot), ``loose`` / ``tight`` (justified word space
-    beyond 1.6x / below 0.8x natural)."""
+    beyond 1.6x / below 0.8x natural), ``caption`` (a picture without its caption, a number missing among the captions of
+    the book: ``picture_numbers.findings``)."""
     ratios = plan['ratios']
     out = []
     for pi, (page, pp) in enumerate(zip(doc['pages'], plan['pages'])):
@@ -1514,6 +1536,7 @@ def check_plan(doc, plan):
             out.append({'page': u['starts_on_page'], 'kind': 'drift', 'unit': u['unit'], 'block': None, 'with': None,
                         'detail': '%s starts on page %s, in the original on page %s' % (u['unit'], u['starts_on_page'],
                                                                                        u['original_page'])})
+    out += picture_numbers.checks(doc)
     summary = {}
     for c in out:
         summary.setdefault(str(c['page']), {}).setdefault(c['kind'], 0)
@@ -1721,7 +1744,7 @@ def make_plan(doc, trans, fonts, settings=None):
     checks, summary = check_plan(doc, plan)
     report['checks'], report['check_summary'] = checks, summary
     for c in checks:
-        if c['kind'] == 'collision':
+        if c['kind'] in ('collision', 'caption'):
             report['warnings'].append('page %s: %s' % (c['page'], c['detail']))
     for pg in plan['pages']:
         if pg['body']:

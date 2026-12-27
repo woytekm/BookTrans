@@ -83,6 +83,10 @@ This document distinguishes the intended pipeline from the currently implemented
     glyph heights with ink in it, inside a line or before the edge of the column - is cut out close, read alone and put in
     its place (`fill_holes`, `captions.read_gap`; the line gets `recovered`). These words keep their confidence, so the
     doubtful ones are marked in the correction window.
+   **A second look** (`second_look.py`, 0.127): under a picture that still has no caption the foot is read again, from its edge to 60 px below and then
+   with up to 90 px of the picture, in two reading modes; on a page without running text also with the page turned. Only a line that begins like a
+   caption counts (`captions.begins`), with the small lines under it. It becomes a text area as if marked by hand as a caption: a hole in the picture,
+   never running text. A caption with room for lines that were not read is not taken. What stays without one is reported (`picture_numbers.py`).
 7a. **Captions** (`captions.py`, since 2026-11-18). The paper mask painted over each figure before OCR stops at a
     caption set right against the picture (`clip_mask`; it used to cover the caption's tops - page 55 read as
     `Br U, MAR AL DER MKCHE`). Low-confidence lines inside a figure are dropped. Caption pieces on one row under one

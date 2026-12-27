@@ -22,7 +22,20 @@ import numpy as np
 import typeface
 
 PICTURE_NO = re.compile(r'\s*(?:Abb(?:ildung(?:en)?)?|Bild(?:er)?|Fig(?:ur)?|Tafel|Taf)\b\.?\s*\d')      # how a caption begins
+FIGURE_NUMBER = re.compile(r'\s*\d{1,3}\.?\s+[A-ZÄÖÜ][A-ZÄÖÜ\-]{2,}')                     # ... or with a number and a word in capitals
 LETTER = re.compile(r'[A-Za-zÄÖÜäöüß0-9]')
+
+
+def begins(text):
+    """Does the text begin like a caption: ``Abb. 12. ...``, ``52 LEOBSCHÜTZ, ...``?"""
+    return bool(PICTURE_NO.match(text) or FIGURE_NUMBER.match(text))
+
+
+def under_picture(box, picture, below=60, inside=12):
+    """``box`` starts at the foot of ``picture``: at most ``below`` px under its edge or ``inside`` px within, and shares a good part
+    of its width with it."""
+    return -inside <= box[1] - picture[3] <= below and \
+        min(box[2], picture[2]) - max(box[0], picture[0]) > .3 * min(box[2] - box[0], picture[2] - picture[0])
 
 
 def _ov(a1, a2, b1, b2):

@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 
+import picture_numbers
 import scan_settings
 import typeface
 import version
@@ -109,11 +110,28 @@ def outdated(book_dir, stems):
     return list(outdated_why(book_dir, stems))
 
 
+_BARE = {}                # document.json -> (its time and size, the scans picture_numbers.suspects found in it)
+
+
+def _without_caption(book_dir):
+    """The scans of the finished book with a picture whose caption may have been missed (the empty set without a book)."""
+    path = Path(book_dir) / 'document.json'
+    try:
+        st = path.stat()
+        key = (st.st_mtime_ns, st.st_size)
+        if _BARE.get(str(path), (None,))[0] != key:
+            _BARE[str(path)] = key, picture_numbers.suspects(json.loads(path.read_text(encoding='utf-8')))
+        return _BARE[str(path)][1]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
 def outdated_why(book_dir, stems):
-    """{scan: why it is ``outdated``}: ``version`` (read by an older reading) or ``data`` (read by the present one, but before the
-    better data for Fraktur were installed)."""
+    """{scan: why it is ``outdated``}: ``version`` (read by an older reading), ``data`` (read by the present one, but before the
+    better data for Fraktur were installed) or ``caption`` (it has a picture without a caption, and was read before the program
+    looked again under such pictures)."""
     better = typeface.have_words() and typeface.load(book_dir).get('lang') == typeface.LANGS[typeface.FRAKTUR]
-    out = {}
+    out, bare = {}, _without_caption(book_dir)
     for stem in stems:
         if spread_state(book_dir, stem) != 'done':
             continue
@@ -122,6 +140,8 @@ def outdated_why(book_dir, stems):
             made = int(note['reading'])
             if made >= version.READING and better and not note.get('fraktur_words'):
                 out[stem] = 'data'
+            elif stem in bare and version.version_tuple(str(note.get('version') or '0.0')) < version.LOOKS_AGAIN:
+                out[stem] = 'caption'
         except (OSError, ValueError, KeyError, TypeError):
             made = 0
         if made < version.READING:
