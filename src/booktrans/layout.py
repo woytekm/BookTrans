@@ -551,6 +551,19 @@ CAPTION_KEEP_GAP = 0.6   # share of the printed gap between a caption and the ne
 CAPTION_PUSH_LINES = 2   # body lines a caption that does not fit may take from the paragraph under it
 
 
+def printed_anchor(b):
+    """left / right / center: the side on which the printed lines of a block are flush."""
+    lines = [l['bbox'] for l in b.get('lines') or [] if l.get('bbox')]
+    if len(lines) < 2:
+        return 'left'
+    spread = lambda v: max(v) - min(v)
+    left, right, mid = (spread([k(l) for l in lines]) for k in (lambda l: l[0], lambda l: l[2], lambda l: (l[0] + l[2]) / 2))
+    gh = (b.get('typography') or {}).get('glyph_height_px') or 8.0
+    if left <= max(gh, min(right, mid)):
+        return 'left'
+    return 'center' if mid <= right else 'right'
+
+
 def caption_geometry(page, b, noise=(), pitch=None, tight=True):
     """How much room a caption has: (anchor, lo, hi, extra lines, grow, free px, info).  ``lo``/``hi``: the leftmost and rightmost x the
     text may reach (neighbours on the same rows, else the page content); ``extra``: lines that fit in the free space below
@@ -566,6 +579,8 @@ def caption_geometry(page, b, noise=(), pitch=None, tight=True):
     beside = fig is not None and _overlap(y1, y2, fig['bbox'][1], fig['bbox'][3]) > 0.5 * (y2 - y1)
     if fig is None:
         anchor = 'left'
+    elif beside and x1 >= fig['bbox'][0] and x2 <= fig['bbox'][2]:       # printed on the picture
+        anchor = printed_anchor(b)
     elif beside:
         anchor = 'right' if (x1 + x2) / 2 < (fig['bbox'][0] + fig['bbox'][2]) / 2 else 'left'
     else:

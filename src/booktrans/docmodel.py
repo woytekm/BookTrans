@@ -97,7 +97,7 @@ def _save_crop(page_img, full_img, f, bbox, path, holes=()):
         crop = page_img[max(0, y1):y2, max(0, x1):x2]
     if holes:
         x, y = max(0, int(round(x1 * f))), max(0, int(round(y1 * f)))
-        crop = areas.blank(crop, [[h[0] * f - x, h[1] * f - y, h[2] * f - x, h[3] * f - y] for h in holes])
+        crop = areas.blank(crop, [[h[0] * f - x, h[1] * f - y, h[2] * f - x, h[3] * f - y] for h in holes], f)
     Image.fromarray(crop).save(path)
 
 
@@ -183,9 +183,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
             b['typography'].update(alignment='center', alignment_measured=True)
         if r.get('marked'):
             b['marked'] = True
-            over = r.get('area') and any(areas.crosses(r['area'], i['bbox']) for i in figs)
-            if over or r.get('role_by_hand') and r['type'] != 'paragraph':
-                b['set_apart'] = True                  # its type is a human's, or it is text on a picture: never the running text
+            if areas.set_apart(r, figs):
+                b['set_apart'] = True
         if r['lines'] and all(l.get('spaced') for l in r['lines']):      # letters printed far apart: kept so
             b['spaced'] = b['set_apart'] = True
         if r['object_id'] in unit_of:

@@ -433,12 +433,18 @@ class StepButton(tk.Canvas):
         for w in (self, self.number, self.title, self.mark, self.note):
             w.bind('<ButtonRelease-1>', self._released)
         self.bind('<Enter>', lambda _e: self._paint(True))
-        self.bind('<Leave>', lambda e: e.detail == 'NotifyInferior' or self._paint(False))   # not over its own texts
+        self.bind('<Leave>', self._left)
         self.bind('<Configure>', lambda _e: self._draw())
         self.bind('<FocusIn>', lambda _e: self._draw())
         self.bind('<FocusOut>', lambda _e: self._draw())
         self.bind('<Return>', lambda _e: self.invoke())
         self.bind('<space>', lambda _e: self.invoke())
+
+    def _left(self, e):
+        """The pointer left the button; over one of its own texts it is still on it."""
+        x, y = e.x_root - self.winfo_rootx(), e.y_root - self.winfo_rooty()
+        if not (0 <= x < self.winfo_width() and 0 <= y < self.winfo_height()):
+            self._paint(False)
 
     def _released(self, e):
         x, y = e.x_root - self.winfo_rootx(), e.y_root - self.winfo_rooty()

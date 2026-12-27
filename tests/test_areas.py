@@ -310,3 +310,50 @@ def test_the_wide_tag():
     plain, sp, wide = (width(t) for t in ('Nauk Sztuka', '<sp>Nauk Sztuka</sp>', '<sp2>Nauk Sztuka</sp2>'))
     assert plain['width'] < sp['width'] < wide['width']
     assert [w[0] for w in line_words(wide)] == ['Nauk', 'Sztuka']
+
+
+def test_text_marked_on_a_picture_does_not_join_the_running_text():
+    """Page 16L of Landbaukunst: a caption on a map ended without a full stop and went on with the paragraph on the next page."""
+    def reg(i, text, y, **k):
+        box = [100, y, 500, y + 10]
+        return dict({'object_id': i, 'type': 'paragraph', 'bbox': box, 'text': text, 'translation_status': 'translate',
+                     'lines': [_line(text, box)]}, **k)
+    def book(kind='paragraph', pictures=1, n=1, **k):
+        cap = reg('cap', 'Unten: Karte von Schlesien', 600, marked=True, area=[90, 590, 510, 620], **k)
+        cap.update(type=kind, lines=cap['lines'] * n)
+        pages = [[reg('a', 'Die mittelalterliche Besiedlung schuf hier eine große', 700)], [cap], [reg('b', 'kolonisatorische Kraft, weil sie wuchs.', 100)]]
+        ill = [{'object_id': 'ill', 'type': 'illustration', 'bbox': [80, 100, 560, 700]}] * pictures
+        return stage4.link_pages([{'page': i + 1, 'input_index': 1, 'side': 'L', 'width': 600, 'height': 800, 'regions': r,
+                                   'illustrations': ill if i == 1 else []} for i, r in enumerate(pages)])
+    def link(pages):
+        return [r.get('continues_to') for p in pages for r in p['regions']]
+    assert link(book()) == ['b', None, None]                                                   # on a picture, no type given
+    assert link(book('caption', n=5, role_by_hand=True, pictures=0)) == ['b', None, None]      # said to be a caption, however long
+    assert link(book(pictures=0))[1] == 'b'                                                    # marked running text still goes on
+
+
+def test_a_hole_takes_the_shade_of_the_paper_around():
+    crop = np.repeat(np.linspace(230, 200, 400)[None, :, None], 200, 0).repeat(3, 2).astype(np.uint8)
+    inked = crop.copy()
+    inked[90:110, 100:300:9] = 30
+    assert np.abs(A.blank(inked, [[90, 80, 310, 120]]).astype(int) - crop.astype(int)).max() <= 6
+    photo = crop.copy()
+    photo[:80] = 180                                                  # a photo above it: one tone, nothing runs in
+    out = A.blank(photo, [[90, 80, 310, 120]])[80:120, 90:310]
+    assert (out == out[0, 0]).all()
+
+
+def test_a_caption_on_a_picture_is_flush_where_it_was_printed():
+    import layout
+    def cap(*xs):
+        lines = [{'text': 'x', 'bbox': [a, 100 + 20 * i, b, 112 + 20 * i]} for i, (a, b) in enumerate(xs)]
+        return {'block_id': 'c', 'kind': 'text', 'role': 'caption', 'lines': lines, 'typography': {'glyph_height_px': 10},
+                'bbox': [min(a for a, _ in xs), 100, max(b for _, b in xs), 100 + 20 * len(xs)]}
+    assert layout.printed_anchor(cap((100, 300), (101, 260), (99, 310))) == 'left'
+    assert layout.printed_anchor(cap((100, 300), (150, 301), (120, 300))) == 'right'
+    assert layout.printed_anchor(cap((100, 300), (150, 250), (120, 280))) == 'center'
+    assert layout.printed_anchor(cap((100, 300))) == 'left'
+    b = cap((100, 300), (101, 260))
+    fig = {'block_id': 'f', 'kind': 'figure', 'role': 'illustration', 'bbox': [90, 10, 900, 600], 'captions': ['c']}
+    page = {'width': 1000, 'height': 800, 'blocks': [fig, b], 'layout': {'columns': []}}
+    assert layout.caption_geometry(page, dict(b, figure_ids=['f']))[0] == 'left'

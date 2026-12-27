@@ -33,6 +33,7 @@ import argparse
 import json
 import re
 
+import areas
 import log
 import readable as RD
 from reading_order import same_line_order
@@ -164,9 +165,11 @@ def body_glyph(pages):
 def body_paragraphs(page, gh=None):
     """The page's body paragraphs in reading order (column, then top).  A *caption* of 4 lines or more at body size
     (``gh``: the book's body glyph height) counts as body text: stage 2 sometimes takes the text under a plate for its
-    caption, and the paragraph flowing into it must be linked (the renderer sets it as body text as well)."""
+    caption, and the paragraph flowing into it must be linked (the renderer sets it as body text as well).  Text marked by
+    hand on a picture, or marked as a caption, is none: the text before it goes on after it."""
+    pictures = page.get('illustrations') or []
     def body(r):
-        if r.get('translation_status') != 'translate':
+        if r.get('translation_status') != 'translate' or areas.set_apart(r, pictures):
             return False
         if r['type'] == 'paragraph':
             return True

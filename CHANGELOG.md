@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.120 — Text on pictures
+
+- Text marked on a picture **never joins the running text**, whatever type it was given. A caption on a map that ended without a full stop was glued to the first paragraph of the next page. That paragraph now follows the text before the picture page, and the caption is a text of its own. The same goes for an area marked as a caption that is as long and as large as body text.
+- Such a caption is flush on the side where the printed one is; it was set flush right on the left half of a picture.
+- The place of the printed text in the picture is filled in the shade of the paper around it, without a visible patch.
+- The step buttons of the main window lose their highlight when the pointer leaves them (an error in the log every time).
+
 ## 0.119 — Widely spaced lines
 
 - A line printed with its **letters far apart** (*V e r l a g  f ü r  K u n s t w i s s e n s c h a f t* on a title page) is read as one line of text. The letters were taken for specks or read as nonsense, even in an area marked as text. Such lines are found without marking, too, when they stand alone on clean paper and the usual reading fails.
