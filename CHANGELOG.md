@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.126 — Text printed sideways
+
+- Captions that **run up or down the page**, beside a picture printed sideways, are found, read, translated and set in Polish in the same direction and place. So are turned legends in columns, one entry a line. Until now they were left out or stayed German as part of the picture.
+- Turned lettering **inside** a drawing stays with the drawing. Mark it as a text area to have it translated.
+- *Scan settings*: a text area has its direction beside its type: *runs: auto*, *across*, *up*, *down*. *Read now* says how it was read.
+- The render window treats a turned text like any other block: text, size, font, frame and *Move*. Its width is the length of its lines. An illustration turned into text is read turned, too, when it is high and narrow.
+- *Captions* in the OCR correction shows a turned caption level and reads it that way.
+- The numbers of the pictures on a page without text are no longer taken for its text column.
+- A list under a title keeps one entry a line, and a number in brackets at the end of an entry is not taken for the mark of another.
+- Only a new reading brings the turned texts: *Redo* the scans that have them. Other scans keep their reading and are not listed as outdated.
+
 ## 0.125 — Panels that stayed empty
 
 - *Settings*: the right side **stayed empty** after a click in the list until the mouse went over it. The *Block* tab of the render window lost its labels and buttons in the same way. Tk on the Mac does not draw what was hidden and is shown again; every widget of the program draws itself now when it comes to be shown.

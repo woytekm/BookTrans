@@ -29,4 +29,24 @@ def same_line_order(items):
             if h > 0 and abs(fa[1] - fb[1]) <= 0.5 * h and fa[0] >= fb[2]:
                 out[k], out[k + 1] = b, a
                 changed = True
+    return _turned_order(out)
+
+
+def _turned_order(items):
+    """The texts that run up or down the page (``turn``, vertical.py) in the order they are read when the page is turned: from the first
+    line down, and from left to right those that stand beside each other.  They keep the places they have among the others."""
+    out = list(items)
+    for turn in ('up', 'down'):
+        at = [i for i, r in enumerate(out) if r.get('turn') == turn]
+        flat = [(r, [-r['bbox'][3], r['bbox'][0], -r['bbox'][1], r['bbox'][2]] if turn == 'up' else
+                 [r['bbox'][1], -r['bbox'][2], r['bbox'][3], -r['bbox'][0]]) for r in (out[i] for i in at)]
+        rows = []
+        for r, b in sorted(flat, key=lambda e: e[1][1]):
+            row = next((q for q in rows if min(b[3], q[0][1][3]) - max(b[1], q[0][1][1]) > .5 * min(b[3] - b[1], q[0][1][3] - q[0][1][1])), None)
+            if row is None:
+                rows.append([(r, b)])
+            else:
+                row.append((r, b))
+        for i, (r, _) in zip(at, (e for row in rows for e in sorted(row, key=lambda e: e[1][0]))):
+            out[i] = r
     return out

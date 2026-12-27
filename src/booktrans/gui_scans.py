@@ -26,6 +26,7 @@ PICTURE_TEXT = {'': 'no: read the text', 'all': 'yes, the whole scan', 'left': '
 SIDE_TEXT = {'L': 'Left page', 'R': 'Right page', 'P': 'Page'}
 MIXED = '(different)'
 TYPE_TEXT = {'': 'automatic', 'text': 'text', 'contents': 'contents'}
+TURN_TEXT = {'': 'runs: auto', 'across': 'runs across', 'up': 'runs up', 'down': 'runs down'}
 ROLE_TEXT = {'': 'decide by itself', 'entry': 'entry', 'heading': 'heading', 'caption': 'caption', 'paragraph': 'paragraph', 'footnote': 'footnote'}
 MODES = [('tilt', 'Measure tilt'), ('text', 'Mark text area'), ('picture', 'Mark picture area')]
 MODE_HELP = {'tilt': 'Drag along a line of text to straighten the page.',
@@ -243,12 +244,16 @@ class ScanSettingsWindow(tk.Toplevel):
         self.v_role = tk.StringVar()
         self.role_box = ttk.Combobox(a, textvariable=self.v_role, state='disabled', width=16, values=list(ROLE_TEXT.values()))
         self.role_box.bind('<<ComboboxSelected>>', lambda _e: self._set_role())
+        self.v_turn = tk.StringVar()
+        self.turn_box = ttk.Combobox(a, textvariable=self.v_turn, state='disabled', width=10, values=list(TURN_TEXT.values()))
+        self.turn_box.bind('<<ComboboxSelected>>', lambda _e: self._set_turn())
         self.read_btn = ttk.Button(a, text='Read now', command=self._read_now)
         self.del_btn = ttk.Button(a, text='Delete area', command=self._delete_area)
         self.undo_btn = ttk.Button(a, text='Undo', command=self._undo_area)
         for b in (self.undo_btn, self.del_btn, self.read_btn):            # from the right; a narrow window cuts the text, no button
             b.pack(side='right', padx=(6, 0))
-        self.role_box.pack(side='right', padx=(4, 2))
+        self.turn_box.pack(side='right', padx=(4, 2))
+        self.role_box.pack(side='right', padx=(4, 0))
         self.area_lbl.pack(side='left')
         self.read_lbl = ttk.Label(rf, text=MODE_HELP['tilt'], foreground=MUTED, wraplength=880, justify='left')
         self.read_lbl.pack(fill='x', pady=(0, 4))
@@ -456,6 +461,8 @@ class ScanSettingsWindow(tk.Toplevel):
         self.v_role.set(ROLE_TEXT[a.get('role') or ''] if text else '')
         roles = A.PAGE_TYPES[self._type_at(a['box']) or 'text'] if text else ()
         self.role_box.configure(state='readonly' if text else 'disabled', values=[ROLE_TEXT[r] for r in ('',) + tuple(roles)])
+        self.v_turn.set(TURN_TEXT[a.get('turn') or ''] if text else '')
+        self.turn_box.configure(state='readonly' if text else 'disabled')
         self.read_btn.configure(state='normal' if text else 'disabled')
         self.del_btn.configure(state='normal' if a else 'disabled')
         self.claude_btn.configure(state='normal' if self._shown and not self._asking and self._pages_to_ask() else 'disabled')
@@ -488,6 +495,14 @@ class ScanSettingsWindow(tk.Toplevel):
         items[self._area].pop('role', None)
         if role:
             items[self._area]['role'] = role
+        self._set_areas(items, self._area)
+
+    def _set_turn(self):
+        items = copy.deepcopy(self._areas())
+        turn = {v: k for k, v in TURN_TEXT.items()}[self.v_turn.get()]
+        items[self._area].pop('turn', None)
+        if turn:
+            items[self._area]['turn'] = turn
         self._set_areas(items, self._area)
 
     def _delete_area(self):
@@ -663,8 +678,9 @@ class ScanSettingsWindow(tk.Toplevel):
                 self.read_lbl.configure(text='Nothing could be read here. Try a slightly larger area.', foreground=STATUS_COLORS['warn'])
             else:
                 conf = sum(l['confidence'] for l in lines) / len(lines)
-                self.read_lbl.configure(text='Read (%d line%s, confidence %d%%): %s' % (
-                    len(lines), '' if len(lines) == 1 else 's', conf, ' / '.join(l['text'] for l in lines)), foreground=FG)
+                turn = lines[0].get('turn')
+                self.read_lbl.configure(text='Read (%d line%s%s, confidence %d%%): %s' % (
+                    len(lines), '' if len(lines) == 1 else 's', ' running %s the page' % turn if turn else '', conf, ' / '.join(l['text'] for l in lines)), foreground=FG)
         run_async(self, lambda: A.read_now(self.tiffs[stem], area, lang, (s.get('straighten') or {}).get(side),
                                            self._stage_dir(stem), scale), done)
 
@@ -798,7 +814,7 @@ class ScanSettingsWindow(tk.Toplevel):
                 on = i == self._area
                 c.create_rectangle(*b[1:], outline=SELECT_OUTLINE if on else AREA_COLORS[a['kind']], width=3 if on else 2, tags='area')
                 c.create_text(b[1] + 3, b[2] - 2, anchor='sw', fill=AREA_COLORS[a['kind']], tags='area',
-                              text=(a.get('role') or 'text') if a['kind'] == 'text' else 'picture')
+                              text=(a.get('role') or 'text') + {'up': ' \u2191', 'down': ' \u2193'}.get(a.get('turn'), '') if a['kind'] == 'text' else 'picture')
 
     def _side_at(self, x, y):
         for side, gx, gy, w, h in self._geo:

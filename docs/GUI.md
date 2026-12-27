@@ -309,6 +309,7 @@ and `solid`, the parts of the picture with something drawn, which the layout kee
 a found picture end at it, as before. The type chosen for an area is final (`set_apart`: never body text), and a marked list keeps one entry a
 line (`areas.list_breaks`; a translation that lost or repeated a mark is set as running text). Text beside an area stays automatic. One text area is one block and is not joined to a neighbour on the page; a paragraph
 at the end of a page can still go on on the next page. Boxes are stored as fractions of the scan before it is divided and straightened.
+Beside the type is the direction (0.126, `turn`): *runs: auto* reads a high and narrow area turned as well and keeps the better reading; *across*, *up* and *down* are final.
 *◀ Prev* / *Next ▶* or PageUp / PageDown go through the scans.
 
 **What can be marked follows the page type** (`areas.PAGE_TYPES`). On a page set to *contents*, text areas without a type, *entry* and *heading* are not read

@@ -27,10 +27,13 @@ import re
 import cv2
 import numpy as np
 
+import vertical
+
 KINDS = ('text', 'picture')
 ROLES = ('heading', 'caption', 'paragraph', 'footnote')
 PAGE_TYPES = {'text': ROLES, 'contents': ('entry', 'heading', 'paragraph')}      # a page's type decides what can be marked on it
 ALL_ROLES = tuple(dict.fromkeys(r for roles in PAGE_TYPES.values() for r in roles))
+TURNS = ('across',) + vertical.TURNS          # how the text of an area runs; not given: decided by the reading
 LINE_TYPE = {'heading': 'heading_line', 'caption': 'caption_line', 'paragraph': 'body_line', 'footnote': 'footnote_or_footer'}
 FAR = .4                   # letters this far apart (x the height of the row) are moved together to be read
 MIN_SIDE = 12              # px of the working page: what is left of a picture beside an area must be larger
@@ -45,7 +48,7 @@ def set_apart(region, pictures):
     """A region marked by hand that is never running text: it lies on a picture, or a human said it is something else than a paragraph."""
     if not region.get('marked'):
         return False
-    return bool(region.get('area') and any(crosses(region['area'], p['bbox']) for p in pictures) or
+    return bool(region.get('turn') or region.get('area') and any(crosses(region['area'], p['bbox']) for p in pictures) or
                 region.get('role_by_hand') and region['type'] != 'paragraph')
 
 
@@ -209,7 +212,8 @@ def regions(areas):
     """Stage 1 regions of the areas."""
     return [{'bbox': list(a['box']), 'detector': 'marked', 'marked': True, 'type': 'image_or_drawing'} if a['kind'] == 'picture' else
             {'bbox': list(a['box']), 'detector': 'spaced' if a.get('spaced') else 'marked', 'marked': True, 'type': 'text', 'role': a.get('role') or '',
-             'text': '', 'ocr_confidence': 0, 'ocr_line_height': 0} for a in areas]
+             'text': '', 'ocr_confidence': 0, 'ocr_line_height': 0,
+             **({'turn': a['turn']} if a.get('turn') else {})} for a in areas]
 
 
 # ---------------------------------------------------------------- stage 2
@@ -309,6 +313,18 @@ def _runs(on, join):
     return out
 
 
+def read_turned(page, box, lang, scale=2.0, hires=None, f=1.0, turns=vertical.TURNS):
+    """A text area read as text that runs up and as text that runs down the page: (the direction that gives more, its lines)."""
+    h, w = page.shape[:2]
+    best = (turns[0], [])
+    for turn in turns:
+        big = vertical.turned_image(hires, turn) if hires is not None else None
+        got = read(vertical.turned_image(page, turn), vertical.to_turned(box, (w, h), turn), lang, scale, big, f, 'across')
+        if score(got) > score(best[1]):
+            best = (turn, got)
+    return best[0], vertical.lines_to_page(best[1], (w, h), best[0])
+
+
 def _spaced_lines(page, box, lang, scale, hires, f):
     """The lines of an area with widely spaced letters (``closed_up``), in page pixels."""
     from stage2 import ocr_lines
@@ -402,7 +418,24 @@ def _letter_rows(page, margins):
     return out
 
 
-def read(page, box, lang, scale=2.0, hires=None, f=1.0):
+TURNED_BOX = 2.0           # an area this many times higher than wide may hold text that runs up or down
+TURNED_BETTER = 1.5        # ... which is believed when it gives this many times more than the level reading
+
+
+def read(page, box, lang, scale=2.0, hires=None, f=1.0, turn=''):
+    """The lines of a text area.  ``turn``: ``across``, ``up`` or ``down``; '': level, unless a high and narrow area makes much more
+    sense turned (its lines then have ``turn``)."""
+    if turn in vertical.TURNS:
+        return read_turned(page, box, lang, scale, hires, f, (turn,))[1]
+    level = _read_level(page, box, lang, scale, hires, f)
+    if not turn and box[3] - box[1] >= TURNED_BOX * (box[2] - box[0]):
+        _, turned = read_turned(page, box, lang, scale, hires, f)
+        if vertical.real_text(turned) and score(turned) > TURNED_BETTER * score(level):
+            return turned
+    return level
+
+
+def _read_level(page, box, lang, scale, hires, f):
     """The lines of a text area, read alone: as a block and, when that gives a single row or none, also as one line; one with
     widely spaced letters also with the letters moved together."""
     from stage2 import ocr_lines
@@ -426,8 +459,15 @@ def region(lines, role, others, images, page_h, page):
     """One stage 2 region of the lines of a text area.  Without a ``role`` its lines vote, judged among the ``others``."""
     import copy
     import stage2
-    judged, _ = stage2.classify_lines(copy.deepcopy(others) + lines, images, page_h, page)
+    turn = lines[0].get('turn')
     typ = LINE_TYPE.get(role)
+    if turn:                                      # nothing of its place on the page says what a level line would be there
+        sizes = [l['glyph_height'] for l in others if l['glyph_height'] > 0] or [l['glyph_height'] for l in lines]
+        for ln in lines:
+            ln.update(relative_size=round(ln['glyph_height'] / max(1, float(np.median(sizes))), 2), style='unknown')
+        typ = typ or ('caption_line' if images else 'body_line')
+    else:
+        stage2.classify_lines(copy.deepcopy(others) + lines, images, page_h, page)
     if not typ:
         types = [l['type'] for l in lines]
         typ = max(sorted(set(types)), key=types.count)
@@ -436,7 +476,7 @@ def region(lines, role, others, images, page_h, page):
     for i, ln in enumerate(lines):
         ln.update(type=typ, paragraph_break=i == 0, paragraph_break_reason='marked_by_hand' if i == 0 else None,
                   classification_reason='area marked by hand', classification_confidence=1.0)
-    return dict(stage2.make_region(lines, 0, typ), marked=True)
+    return dict(stage2.make_region(lines, 0, typ), marked=True, **({'turn': turn} if turn else {}))
 
 
 def captions_beside(lines, marked, images, page_h, page, body):
@@ -447,7 +487,7 @@ def captions_beside(lines, marked, images, page_h, page, body):
     import stage2
     known = []
     for own, role in marked:
-        if own and (role == 'caption' or not role and region(copy.deepcopy(own), '', lines, images, page_h, page)['type'] == 'caption'):
+        if own and not own[0].get('turn') and (role == 'caption' or not role and region(copy.deepcopy(own), '', lines, images, page_h, page)['type'] == 'caption'):
             known += [dict(l, type='caption_line') for l in own]
     if known:
         stage2.absorb_caption_continuations(lines + known, body)
@@ -460,20 +500,25 @@ MARK = re.compile(r'\W*([^\W\d_]|\d{1,2})[\W_]+(?=\w)')          # ``a VERLIESS`
 def list_breaks(rows, text):
     """``text`` (the translation of an area) with the line breaks of a printed list: when its ``rows`` start with marks that
     count on (a, b, c or 1, 2, 3; a row without one belongs to the entry above) and the translation has each mark once,
-    in that order, every entry starts a line.  Anything else is returned as it is."""
+    in that order, every entry starts a line.  A title over a list of three or more keeps its line.  A number in brackets at the end of an
+    entry, ``GEBURT (7)``, is no mark.  Anything else is returned as it is."""
     marks = [m.group(1) for m in map(MARK.match, rows) if m]
     code = [int(m) if m.isdigit() else ord(m) for m in marks]
-    if len(marks) < 2 or not MARK.match(rows[0]) or any(b - a != 1 for a, b in zip(code, code[1:])):
+    titled = bool(rows) and not MARK.match(rows[0])
+    if len(marks) < (3 if titled else 2) or any(b - a != 1 for a, b in zip(code, code[1:])):
         return text
     at = []
     for m in marks:
         found = [x.start() for x in re.finditer(r'(?<!\S)\(?%s(?=[\s.):_])' % re.escape(m), text)]
+        if len(found) > 1:
+            found = [i for i in found if not re.match(r'\(%s\)' % re.escape(m), text[i:])]
         if len(found) != 1 or at and found[0] <= at[-1]:
             return text
         at.append(found[0])
-    if text[:at[0]].strip():
+    head = text[:at[0]].strip()
+    if bool(head) != titled:
         return text
-    return '\n'.join(text[a:b].strip() for a, b in zip(at, at[1:] + [len(text)]))
+    return '\n'.join(([head] if head else []) + [text[a:b].strip() for a, b in zip(at, at[1:] + [len(text)])])
 
 
 def marks_as_printed(rows, text):
@@ -543,7 +588,7 @@ def read_now(path, area, lang, tilt=None, stage_dir=None, scale=2.0):
             box = on_page([area], (scan['width'], scan['height']), p['x_offset'], (p['width'], p['height']),
                           p['deskew']['matrix_src_to_dst'])[0]['box']
             img = lambda name: np.asarray(Image.open(s1 / name).convert('RGB'))
-            return read(img(p['page_image']), box, lang, scale, img(p['page_image_full']) if p.get('page_image_full') else None, f)
+            return read(img(p['page_image']), box, lang, scale, img(p['page_image_full']) if p.get('page_image_full') else None, f, area.get('turn') or '')
         except (OSError, KeyError, IndexError):
             pass
     if tilt is not None:
@@ -556,4 +601,4 @@ def read_now(path, area, lang, tilt=None, stage_dir=None, scale=2.0):
     box = move([x1 - ox, y1 - oy, x2 - ox, y2 - oy], matrix)
     crop = apply_correction(crop, matrix) if a or s else crop
     small = cv2.resize(crop, None, fx=1 / f, fy=1 / f, interpolation=cv2.INTER_AREA) if f > 1 else crop
-    return read(small, [v / f for v in box], lang, scale, crop if f > 1 else None, f)
+    return read(small, [v / f for v in box], lang, scale, crop if f > 1 else None, f, area.get('turn') or '')

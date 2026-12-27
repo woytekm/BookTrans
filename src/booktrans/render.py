@@ -42,9 +42,27 @@ INK = (34, 30, 26)
 
 
 # ---------------------------------------------------------------- drawing
+def _draw_turned(draw, line, font, S, ink, hyph_char, fonts):
+    room = int(round(2 * line['size'] * S)) + 2                # around the line: letters reach over their widths
+    mask = Image.new('L', (int(round(line['width'] * S)) + 2 * room, 2 * room), 0)
+    level = {k: v for k, v in line.items() if k != 'turn'}
+    # the parts of a pixel are kept, so that the lines of a text stand as evenly as level ones
+    x, y = line['x'] * S, line['baseline'] * S
+    px, py = int(np.floor(x)), int(np.floor(y))
+    fx, fy = x - px, y - py
+    up = line['turn'] == 'up'
+    along, across = (1 - fy, fx) if up else (fy, 1 - fx)
+    draw_line(ImageDraw.Draw(mask), dict(level, x=(room + along) / S, baseline=(room + across) / S), font, S, 255, hyph_char, fonts)
+    turned = mask.transpose(Image.Transpose.ROTATE_90 if up else Image.Transpose.ROTATE_270)
+    at = (px - room, py + 1 + room - turned.height) if up else (px + 1 + room - turned.width, py - room)
+    draw.bitmap(at, turned, fill=tuple(ink) if isinstance(ink, (list, tuple)) else ink)
+
+
 def draw_line(draw, line, font, S, ink, hyph_char='-', fonts=None):
     """Draw one plan line at scale ``S`` (working px -> output px) with ``font`` loaded at ``line['size'] * S``;
     ``fonts`` (a ``Fonts``) for words in another style (``<i>``, ``<b>``)."""
+    if line.get('turn'):                      # runs up or down the page: drawn level, then turned
+        return _draw_turned(draw, line, font, S, ink, hyph_char, fonts)
     cx = line['x'] * S
     base = line['baseline'] * S
     words = line['words']

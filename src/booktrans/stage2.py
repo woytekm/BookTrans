@@ -638,7 +638,7 @@ def main():
             x1,y1,x2,y2=r['bbox']; ocr_page[y1:y2,x1:x2]=paper
             if fullpage is not None:
                 X1,Y1,X2,Y2=[int(round(v*f)) for v in r['bbox']]; ocr_full[Y1:Y2,X1:X2]=paper_full
-        areas_read={id(r): areas.read(page,r['bbox'],a.lang,a.ocr_scale,fullpage,f) for r in marked}
+        areas_read={id(r): areas.read(page,r['bbox'],a.lang,a.ocr_scale,fullpage,f,r.get('turn') or '') for r in marked}
         for r in p['regions']:
             if r in marked: continue
             if r['type'] not in ('text','heading','caption','text_candidate'):
@@ -663,7 +663,7 @@ def main():
             if n_raw!=len(all_lines): log.info('stage2','  removed %d duplicate lines' % (n_raw-len(all_lines)))
             all_lines.sort(key=lambda z:(z['bbox'][1],z['bbox'][0]))
             all_lines=check_heights(all_lines,image_boxes)
-            for ini in initials.join(all_lines+[l for ls in areas_read.values() for l in ls],found):
+            for ini in initials.join(all_lines+[l for ls in areas_read.values() for l in ls if not l.get('turn')],found):
                 log.info('stage2','  WARNING: no line found for the large letter %s at %s' % (ini['letter'],ini['bbox']))
             lines,body=classify_lines(all_lines,image_boxes,page.shape[0],page)
             areas.captions_beside(lines,[(areas_read[id(r)],r.get('role')) for r in marked],image_boxes,page.shape[0],page,body)

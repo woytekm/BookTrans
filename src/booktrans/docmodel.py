@@ -32,6 +32,7 @@ from captions import clip_mask
 
 from imgutil import paper_color
 from reading_order import same_line_order
+import vertical
 
 SCHEMA = '1.1'          # 1.1: lines may carry 'words' (text, bbox, conf) from stage 2
 JUSTIFY_TOL = 6        # px: a line ends "on the edge" if within this of the column edge
@@ -120,7 +121,9 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
     h, w = page['height'], page['width']
     f = float(page.get('scale') or 1.0)
     regions = page['regions']
-    paras = [r for r in regions if r['type'] == 'paragraph']
+    paras = [r for r in regions if r['type'] == 'paragraph' and not r.get('turn')]
+    if not any(r['line_count'] > 1 or sum(c.isalpha() for c in r['text']) >= 3 for r in paras):       # the numbers of the pictures on a plate are no column of text
+        paras = []
     edges = _col_edges(paras)
     contents = page.get('page_type') == 'contents'
     picture = page.get('page_type') == 'picture'   # the whole page is one figure: no page number, no rules
@@ -134,7 +137,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
             return None
         return [min(r['bbox'][0] for r in items), min(r['bbox'][1] for r in items),
                 max(r['bbox'][2] for r in items), max(r['bbox'][3] for r in items)]
-    text_like = [r for r in regions if r['type'] not in ('illustration', 'caption')]
+    text_like = [r for r in regions if r['type'] not in ('illustration', 'caption') and not r.get('turn')]
     area = union(text_like) or union([r for r in regions if r['type'] != 'illustration'])
     content_area = union(regions + page.get('illustrations', []) + [{'bbox': n} for n in page.get('page_numbers') or []])
     # page default alignment: majority of the measured paragraphs
@@ -155,7 +158,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         # back over the translation)
         over = [r for r in regions if r.get('marked') and r.get('area') and areas.crosses(r['area'], ill['bbox'])]
         holes = [r['area'] for r in over]              # text marked by hand on the picture: a hole in it, not its end
-        x1, y1, x2, y2 = clip_mask([x1, y1, x2, y2], [r['bbox'] for r in regions if r['type'] != 'illustration' and r not in over])
+        x1, y1, x2, y2 = clip_mask([x1, y1, x2, y2], [r['bbox'] for r in regions if r['type'] != 'illustration' and r not in over and not r.get('turn')])
+        x1, y1, x2, y2 = vertical.clear_of([x1, y1, x2, y2], [r['bbox'] for r in regions if r.get('turn') and r not in over])
         fn = '%s_fig_%02d.png' % (stem, k)
         # Cut from the full-resolution page when there is one (boxes are working-scale).
         log.debug('docmodel', 'cropping figure %s from %s' % (ill['object_id'], 'full-resolution page' if full_img is not None else 'page'))
@@ -175,7 +179,9 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
              'translation_status': r.get('translation_status'),
              **({'exclude_reason': r['exclude_reason']} if r.get('exclude_reason') else {}),
              'content_context': r.get('content_context'),
-             'typography': _typography(r, L, R, page_align)}
+             'typography': _typography(vertical.turned_region(r, (w, h)), None, None, 'left') if r.get('turn') else _typography(r, L, R, page_align)}
+        if r.get('turn'):                          # runs up or down the page (vertical.py)
+            b['turn'] = r['turn']
         for key in ('anchor', 'page_ref', 'leader'):            # an entry of a table of contents
             if r.get(key):
                 b[key] = r[key]
@@ -201,6 +207,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         b['lines'] = [{'bbox': l['bbox'], 'text': l['text'], 'confidence': l.get('confidence'),
                        'glyph_height_px': l.get('glyph_height'),
                        'paragraph_start': l.get('paragraph_break', False),
+                       **({'turn': l['turn']} if l.get('turn') else {}),
                        **({'words': l['words']} if l.get('words') else {})} for l in r['lines']]
         if r['lines'] and r['lines'][0].get('initial'):          # a large first letter (initials.py)
             b['initial'] = r['lines'][0]['initial']
@@ -229,7 +236,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         b['reading_order'] = i
     # vertical gap to the nearest block above that shares the column (>= 50 % horizontal overlap)
     for b in blocks:
-        if b['kind'] != 'text':
+        if b['kind'] != 'text' or b.get('turn'):
             continue
         x1, y1, x2, _ = b['bbox']; best = None
         for o in blocks:

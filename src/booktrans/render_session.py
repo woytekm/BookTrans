@@ -251,6 +251,9 @@ class RenderSession:
             return []
         lines = sorted((ln for ln in self.plan['pages'][pi]['lines'] if ln['unit'] == uid), key=lambda ln: ln['baseline'])
         out = []
+        if lines and lines[0].get('turn'):                # up or down the page: its lines stand side by side
+            boxes = [L.line_box(ln, self.plan['ratios']) for ln in lines]
+            return [[f(b[k] for b in boxes) for k, f in enumerate((min, min, max, max))]]
         for ln in lines:
             x1, y1, x2, y2 = L.line_box(ln, self.plan['ratios'])
             if out:
@@ -268,6 +271,8 @@ class RenderSession:
         boxes = self.landed_boxes(pi, bid)
         if not boxes:
             return 'Not drawn on this page (the text before it pushed it on; frame: its place in the original)'
+        if b.get('turn'):
+            return 'Runs %s the page, at its place in the original' % b['turn']
         pitch = (b.get('typography') or {}).get('line_pitch_px') or 20.0
         first = min(ln['baseline'] for ln in self.plan['pages'][pi]['lines'] if ln['unit'] == b['unit_id'])
         orig = (b.get('lines') or [{'bbox': b['bbox']}])[0]['bbox'][3]
@@ -536,6 +541,10 @@ class RenderSession:
             return None
         return e['role'], '\n'.join(ln['text'] for ln in e['lines'])
 
+    def figure_turn(self, bid):
+        """The direction of an illustration turned into text that runs up or down the page, or None."""
+        return (self.figure_edits['figures'].get(bid) or {}).get('turn')
+
     def remove_figure(self, pi, bid):
         with self.lock:
             trial = json.loads(json.dumps(self.figure_edits))
@@ -546,6 +555,9 @@ class RenderSession:
         """Raises ValueError (nothing changed) for an empty text or a bad role."""
         with self.lock:
             trial = json.loads(json.dumps(self.figure_edits))
+            old = self.figure_edits['figures'].get(bid) or {}
+            if ocr_lines is None and old.get('turn'):          # changed again: it still runs up or down the page
+                ocr_lines = [dict(ln, turn=old['turn']) for ln in old['lines']]
             FE.set_text(trial, self.doc_pipeline['pages'][pi], self.pipeline_figure(pi, bid), role, text, ocr_lines)
             self._store_figures(trial)
 

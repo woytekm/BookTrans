@@ -112,12 +112,12 @@ def line_words_ok(line):
     return bool(ws) and ' '.join(w['text'] for w in ws) == line.get('text')
 
 
-def _part_box(word, c0, c1):
+def _part_box(word, c0, c1, turn=None):
     """The part of a word's box that the characters ``[c0, c1)`` take up, cut at separators such as a hyphen (never inside
     a run of letters) and estimated from the number of characters.  Tesseract reads
     ``Boidol-Kattowit`` as one word: a mark on each half needs its own box, or one hides the other.  The whole box when
     nothing but punctuation is left over."""
-    text, (x1, y1, x2, y2) = word['text'], word['bbox']
+    text = word['text']
     c0, c1 = max(0, c0), min(len(text), c1)
     while 0 < c0 < len(text) and text[c0 - 1].isalnum():       # a few letters of a plain word: that whole word
         c0 -= 1
@@ -125,8 +125,17 @@ def _part_box(word, c0, c1):
         c1 += 1
     if c1 <= c0 or not any(ch.isalnum() for ch in text[:c0] + text[c1:]):
         return word['bbox']
-    w = (x2 - x1) / len(text)
-    return [int(round(x1 + c0 * w)), y1, int(round(x1 + c1 * w)), y2]
+    return _cut(word['bbox'], c0 / len(text), c1 / len(text), turn)
+
+
+def _cut(box, a, b, turn=None):
+    """The part of a box from ``a`` to ``b`` (fractions of its length, in the direction the text runs)."""
+    x1, y1, x2, y2 = box
+    if turn == 'up':
+        return [x1, int(round(y2 - b * (y2 - y1))), x2, int(round(y2 - a * (y2 - y1)))]
+    if turn == 'down':
+        return [x1, int(round(y1 + a * (y2 - y1))), x2, int(round(y1 + b * (y2 - y1)))]
+    return [int(round(x1 + a * (x2 - x1))), y1, int(round(x1 + b * (x2 - x1))), y2]
 
 
 def line_box(line, c0, c1):
@@ -143,16 +152,14 @@ def line_box(line, c0, c1):
             s, e = pos, pos + len(w['text'])
             pos = e + 1
             if (c0 < e and c1 > s) or (c0 == c1 and s <= c0 <= e):
-                hit.append(_part_box(w, c0 - s, c1 - s))
+                hit.append(_part_box(w, c0 - s, c1 - s, line.get('turn')))
         if hit:
             return [min(b[0] for b in hit), min(b[1] for b in hit), max(b[2] for b in hit), max(b[3] for b in hit)], True
-    x1, y1, x2, y2 = line['bbox']
-    w = (x2 - x1) / n
     c0, c1 = max(0, min(c0, n)), max(0, min(c1, n))
     if c1 <= c0:
         c1 = min(n, c0 + 1)
         c0 = max(0, c1 - 1)
-    return [int(round(x1 + c0 * w)), y1, int(round(x1 + c1 * w)), y2], False
+    return _cut(line['bbox'], c0 / n, c1 / n, line.get('turn')), False
 
 
 def mark_class(kind, severity=None):

@@ -7,6 +7,7 @@ Text areas ("kind": "text"):
 - On a title page lines in different type sizes, or set apart by space, are areas of their own.
 - Large, bold or decorative lettering is text, never a picture.
 - When a rule or ornament stands beside a line, that line is an area of its own, so that no text rectangle holds the ornament.
+- Text printed sideways, running up or down the page (often the caption of a picture that is printed sideways), is a text area like any other: a high and narrow rectangle.
 - A list or legend that belongs to a drawing is one text area with the role "caption", also when it stands inside the outline of the drawing.
 
 Pictures ("kind": "picture", "role": "none"):

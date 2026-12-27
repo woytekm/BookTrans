@@ -1111,7 +1111,7 @@ def test_caption_dialog_rereads_and_applies_into_the_review_json(app, monkeypatc
     app.open_correction()
     w = app.windows[page]
     w.update()
-    monkeypatch.setattr(caption_tools, 'read_again', lambda img, box, lang, ocr=None: ('37 PITSCHEN OS, PORTAL', 91.0))
+    monkeypatch.setattr(caption_tools, 'read_again', lambda img, box, lang, ocr=None, turn=None: ('37 PITSCHEN OS, PORTAL', 91.0))
     w.open_captions()
     dlg = [c for c in w.winfo_children() if isinstance(c, gui_correction.CaptionDialog)][0]
     dlg.update()
@@ -1345,7 +1345,7 @@ def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
         w.mode_btns['picture'].invoke()
         drag(.2, .7, .9, .9, side=1)                               # on the right page
         assert [x['kind'] for x in got()] == ['text', 'text', 'picture'] and got()[2]['box'][0] > w._shown[2]
-        assert w.area_lbl.cget('text') == 'Area 3 of 3: picture' and str(w.read_btn.cget('state')) == 'disabled'
+        assert w.area_lbl.cget('text') == 'Area 3 of 3: picture' and str(w.read_btn.cget('state')) == str(w.turn_box.cget('state')) == 'disabled'
         drag(.3, .15, .7, .55)                                     # over both text areas: they stay, holes in the picture
         assert [x['kind'] for x in got()] == ['text', 'text', 'picture', 'picture'] and 'older' not in w.read_lbl.cget('text')
         drag(.4, .3, .4, .3)
@@ -1363,6 +1363,12 @@ def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
         w.v_role.set('heading')
         w.role_box.event_generate('<<ComboboxSelected>>')
         assert got()[0]['role'] == 'heading'
+        w.v_turn.set('runs up')                                    # its direction
+        w.turn_box.event_generate('<<ComboboxSelected>>')
+        assert got()[0]['turn'] == 'up' and got()[0]['role'] == 'heading'
+        w.v_turn.set('runs: auto')
+        w.turn_box.event_generate('<<ComboboxSelected>>')
+        assert 'turn' not in got()[0]
         monkeypatch.setattr(areas, 'read_now', lambda path, area, *x: [{'text': 'Das Portal', 'confidence': 91.0}])
         w.read_btn.invoke()
         pump(a, lambda: 'Das Portal' in w.read_lbl.cget('text'))
