@@ -41,6 +41,14 @@ def crosses(a, b):
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
+def set_apart(region, pictures):
+    """A region marked by hand that is never running text: it lies on a picture, or a human said it is something else than a paragraph."""
+    if not region.get('marked'):
+        return False
+    return bool(region.get('area') and any(crosses(region['area'], p['bbox']) for p in pictures) or
+                region.get('role_by_hand') and region['type'] != 'paragraph')
+
+
 def add(areas, new):
     """The areas with ``new``; those of its kind it crosses are gone.  Text and picture may overlap: the text is a hole."""
     return [a for a in areas if a['kind'] != new['kind'] or not crosses(a['box'], new['box'])] + [new]
@@ -91,16 +99,21 @@ def solid_parts(page, box, holes):
     return [b for b in (ink_box(gray, p, paper) for p in without(box, holes)) if b]
 
 
-def blank(crop, holes):
-    """A copy of a picture's pixels with the ``holes`` (its own pixels) in the paper tone found there."""
+def blank(crop, holes, f=1.0):
+    """A copy of a picture's pixels with the ``holes`` (its own pixels) in the paper tone found there, running with the shade
+    of the paper around when there is only paper around."""
     out = crop.copy()
     H, W = out.shape[:2]
     for h in holes:
         x1, y1, x2, y2 = (int(round(v)) for v in h)
-        part = out[max(0, y1):min(H, max(0, y2)), max(0, x1):min(W, max(0, x2))]
+        x1, y1, x2, y2 = max(0, x1), max(0, y1), min(W, max(0, x2)), min(H, max(0, y2))
+        part = out[y1:y2, x1:x2]
         if part.size:
             light = part.mean(axis=2)
-            part[:] = np.median(part[light >= np.median(light)], axis=0)
+            tone = np.median(part[light >= np.median(light)], axis=0)
+            ground = _ground(crop, x1, y1, x2, y2, tone, f)
+            even = abs(ground.mean(axis=2) - tone.mean()).max() <= .15 * tone.mean()
+            part[:] = ground if even else tone
     return out
 
 
