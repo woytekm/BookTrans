@@ -1,0 +1,104 @@
+"""Pages added to the book for text that has no place on its own page.
+
+``plan['added']`` is a list of sheets, in the order they are bound::
+
+    {'after': 23, 'source': 22, 'page': 23, 'side': 'L', 'like': 20, 'lines': [...], 'number': {...}}
+
+``after``: index of the page of the document the sheet follows.  ``source``: the page its text comes from; the sheet carries that page's number
+(``page``; ``number``: the printed number, {'page': index, 'block': id, 'at': [x, y]}).  ``like``: the page whose size, paper and margins
+it has.  A book of spreads gets a whole spread, its text on the left page and the right one empty (setting ``added_pages``
+'book'); a book of single pages, or the setting 'page', one page.  The pages of the document keep their places in every list, so
+settings and corrections do not move when a sheet is added or goes away."""
+from pathlib import Path
+
+ADDED_PAGES = ('book', 'page', 'none')
+FULL = 0.6              # a page to copy the margins from has at least this part of the lines of a full one
+
+
+def sides(page, wish):
+    """The sides of the sheets added after ``page``."""
+    side = page.get('side') or ''
+    return ['L', 'R'] if wish == 'book' and side in ('L', 'R') else [side]
+
+
+def last_of_spread(pages, pi):
+    """Index of the last page of the spread of page ``pi``."""
+    key = pages[pi].get('spread')
+    while key is not None and pi + 1 < len(pages) and pages[pi + 1].get('spread') == key:
+        pi += 1
+    return pi
+
+
+def model(flow_pages, pages, pi, side):
+    """The page of running text whose margins a sheet of this side gets: the nearest well filled one."""
+    of_side = [p for p in flow_pages.values() if (pages[p.pi].get('side') or '') == side]
+    most = max((len(p.lines) for p in of_side), default=0)
+    good = [p for p in of_side if len(p.lines) >= FULL * most]
+    return min(good, key=lambda p: abs(p.pi - pi)) if good else flow_pages[pi]
+
+
+def number(pages, pi, like, side):
+    """The printed number of page ``pi`` and its place on a sheet like page ``like``."""
+    mark = lambda k: next((b for b in pages[k]['blocks'] if b.get('role') == 'page_mark' and b['kind'] == 'graphic'), None)
+    mine = mark(pi)
+    if not mine:
+        return None
+    x1, y1, x2, _ = mine['bbox']
+    if (pages[pi].get('side') or '') != side:
+        there = mark(like)
+        if there:
+            x1, y1 = there['bbox'][0] if side == 'L' else there['bbox'][2] - (x2 - x1), there['bbox'][1]
+        else:
+            x1 = (pages[like].get('width') or x2) - x2
+    return {'page': pi, 'block': mine['block_id'], 'at': [round(x1, 1), round(y1, 1)]}
+
+
+def shown_with(plan, pi):
+    """The sheets with text from page ``pi``."""
+    return [s for s in (plan or {}).get('added', ()) if s['source'] == pi and s['lines']]
+
+
+def bound_after(plan, pi):
+    """The sheets that follow page ``pi`` in the finished book."""
+    return [s for s in (plan or {}).get('added', ()) if s['after'] == pi]
+
+
+def names(plan):
+    """[(sheet, its file name)] in the order of the book."""
+    out, count = [], {}
+    for s in (plan or {}).get('added', ()):
+        n = count[s['after']] = count.get(s['after'], 0) + 1
+        out.append((s, 'page_%03d_%s_added%d.png' % (s['page'], s['side'], n)))
+    return out
+
+
+def draw(doc, plan, sheet, fonts, ink, S, position='original'):
+    """The sheet as a picture, ``S`` output pixels a working pixel."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    import render as R
+    page = doc['pages'][sheet['like']]
+    base = Path(doc.get('_dir', '.'))
+    paper = page['layout'].get('paper_color_rgb')
+    if not paper:
+        with Image.open(base / page['image']) as im:
+            paper = np.percentile(np.asarray(im.convert('RGB')).reshape(-1, 3), 90, axis=0).astype(int).tolist()
+    dx, dy, W, H = R.page_frame(doc, sheet['like'], position)
+    if not (W and H):
+        with Image.open(base / page['image']) as im:
+            W, H = im.size
+    canvas = Image.new('RGB', (max(1, int(round(W * S))), max(1, int(round(H * S)))), tuple(paper))
+    num = sheet.get('number')
+    if num:
+        b = next((b for b in doc['pages'][num['page']]['blocks'] if b['block_id'] == num['block']), None)
+        if b and b.get('file'):
+            img = Image.open(base / b['file']).convert('RGB')
+            box = b.get('crop_bbox') or b['bbox']
+            img = img.resize((max(1, int(round((box[2] - box[0]) * S))), max(1, int(round((box[3] - box[1]) * S)))), Image.LANCZOS)
+            at = (num['at'][0] + box[0] - b['bbox'][0] + dx, num['at'][1] + box[1] - b['bbox'][1] + dy)
+            R._ink_only(canvas, img, tuple(int(round(v * S)) for v in at))
+    pen = ImageDraw.Draw(canvas)
+    for line in sheet['lines']:
+        line = dict(line, x=line['x'] + dx, baseline=line['baseline'] + dy)
+        R.draw_line(pen, line, fonts.get(line['style'], line['size'] * S), S, tuple(ink), fonts=fonts)
+    return canvas

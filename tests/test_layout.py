@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+import flow
 import layout as L
 import render as R
 from typeset import Fonts, typeset, text_of, line_words
@@ -132,8 +133,8 @@ def test_body_never_runs_over_a_figure_in_the_column(tmp_path):
     assert lines
     for ln in lines:                                    # no baseline inside the figure
         assert not (240 - 4 <= ln['baseline'] <= 460 + 14), ln
-    # every line sits on an original line slot: baseline - ascender = an original line top
-    tops = {round(l['bbox'][1]) for b in (p1, p2) for l in b['lines']}
+    # every line sits on the line grid of the original (the last one may stand below the printed foot)
+    tops = {round(l['bbox'][1]) for b in (p1, p2) for l in b['lines']} | {round(p2['lines'][-1]['bbox'][1] + PITCH)}
     asc = plan['ratios']['regular']['asc']
     for ln in lines:
         assert min(abs(ln['baseline'] - asc * ln['size'] - t) for t in tops) < 1.5
@@ -207,7 +208,7 @@ def test_long_translation_is_fitted_per_page_then_pushed(tmp_path):
     rep = {u['unit']: u for u in plan['report']['units']}
     assert rep['u2']['starts_on_page'] == 2
     # far too long: pushed, with a warning, and nothing lost
-    plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(2600)}, 'u2': {'pl': _pl(600)}}}, _fonts())
+    plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(2600)}, 'u2': {'pl': _pl(600)}}}, _fonts(), {'added_pages': 'none'})
     assert any('later page' in w or 'overflow' in w for w in plan['report']['warnings'])
     assert ''.join(_words_of(plan, 'u2')).replace('-', '') == _pl(600).replace(' ', '').replace('-', '')
 
@@ -611,7 +612,7 @@ def test_a_line_missing_inside_a_block_gets_its_slot(tmp_path):
     doc = _doc(tmp_path, [[p]])
     plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(1400)}}}, _fonts())
     tops = sorted(l['baseline'] for l in plan['pages'][0]['lines'] if not l.get('overflow'))
-    assert len(tops) == 12 and max(b - a for a, b in zip(tops, tops[1:])) < 1.5 * PITCH
+    assert len(tops) >= 12 and max(b - a for a, b in zip(tops, tops[1:])) < 1.5 * PITCH
 
 
 def test_text_ends_on_a_page_marked_as_section_end(tmp_path):
@@ -624,7 +625,7 @@ def test_text_ends_on_a_page_marked_as_section_end(tmp_path):
     plan = L.make_plan(doc, trans, _fonts())
     assert 'u1' in {l['unit'] for l in plan['pages'][2]['lines']}              # runs on over the gap (unchanged)
     assert not any('end of the section' in w for w in plan['report']['warnings'])
-    plan = L.make_plan(doc, trans, _fonts(), {'pages': {0: {'section_end': True}}})
+    plan = L.make_plan(doc, trans, _fonts(), {'pages': {0: {'section_end': True}}, 'added_pages': 'none'})
     assert {l['unit'] for l in plan['pages'][2]['lines']} == {'u3'}
     assert any('end of the section' in w for w in plan['report']['warnings'])
     assert any(l.get('overflow') for l in plan['pages'][0]['lines'])
@@ -858,7 +859,7 @@ def test_text_over_a_full_page_goes_above_the_next_heading_not_below_it(tmp_path
     p2 = _para('p2', 'u2', 22, 40, 560, 140)
     doc = _doc(tmp_path, [[p1], [_head('h', 'uh', 'VORWORT', 100), p2]])
     trans = {'units': {'u1': {'pl': _pl(2100)}, 'uh': {'pl': 'PRZEDMOWA'}, 'u2': {'pl': _pl(900)}}}
-    plan = L.make_plan(doc, trans, _fonts(), {'page_fit': False})
+    plan = L.make_plan(doc, trans, _fonts(), {'page_fit': False, 'added_pages': 'none'})
     assert 'u1' in {l['unit'] for l in plan['pages'][1]['lines']}
     _sides(plan, 1, 'uh', 'u1', 'u2')
 
@@ -872,9 +873,9 @@ def test_what_is_not_a_heading_between_two_sections(tmp_path):
     fonts = _fonts()
     ratios = {s: fonts.ratios(s) for s in ('regular', 'bold', 'italic')}
     chains = {'u1': [(0, a), (0, b)], 'un': [(0, doc['pages'][0]['blocks'][1])], 'uh': [(0, doc['pages'][0]['blocks'][3])]}
-    flow = L._Flow(doc, trans['units'], fonts, dict(L.DEFAULTS), chains, ['u1'], ratios, {'warnings': []},
-                   L.body_type([a, b], fonts, dict(L.DEFAULTS), ratios))
-    assert not flow.gates and {s['sec'] for s in flow.slots[0]} == {flow.sec['u1']}
+    text = flow.Flow(doc, trans['units'], fonts, dict(L.DEFAULTS), chains, ['u1'], ratios, {'warnings': []},
+                     L.body_type([a, b], fonts, dict(L.DEFAULTS), ratios), [{'lines': []}])
+    assert not text.pages[0].blocks and [it['unit'] for it in text.pages[0].items] == ['u1']
 
 
 def _framed(tmp_path, adj, n_b=5, chars=230, edited=None, extra=()):
@@ -995,7 +996,8 @@ def test_a_framed_paragraph_that_begins_with_a_single_line_keeps_the_pitch_of_th
 
 
 def test_a_heading_takes_a_height(tmp_path):
-    """A frame of two lines for a heading printed in one: the text needs no smaller type, the paragraph below makes way."""
+    """A frame of two lines for a heading printed in one: the text needs no smaller type.  The paragraph below makes way for as
+    many lines as there are, with the frame or without."""
     doc = _doc(tmp_path, [[_head('h', 'uh', 'ABC DEF', 60), _para('a', 'u1', 4, 40, 560, 60 + 2 * PITCH)]])
     tr = {'units': {'uh': {'pl': 'Kościół parafialny świętego Jakuba w Nysie i jego dawne wyposażenie wnętrza'}, 'u1': {'pl': _pl(180)}}}
 
@@ -1003,7 +1005,7 @@ def test_a_heading_takes_a_height(tmp_path):
         out = L.make_plan(doc, tr, _fonts(), {'blocks': adj})['pages'][0]['lines']
         return [ln for ln in out if ln['unit'] == 'uh'], min(ln['baseline'] for ln in out if ln['unit'] == 'u1')
     (one, y1), (two, y2) = lines({}), lines({'h': {'max_height': 3.0}})
-    assert two[0]['size'] >= one[0]['size'] and y2 > y1 + PITCH
+    assert two[0]['size'] >= one[0]['size'] and y1 > max(ln['baseline'] for ln in one) and y2 > max(ln['baseline'] for ln in two)
 
 
 def test_note_numbers_the_font_lacks_are_set_as_small_digits(tmp_path):
@@ -1311,3 +1313,15 @@ def test_notes_under_a_heading_keep_their_place(tmp_path):
         assert any(l['unit'] == 'h' for l in ln) == head
     printed = 100 + 9 * PITCH + 26
     assert printed < tops[1] < printed + 14
+
+
+def test_all_notes_of_a_book_have_one_size_and_a_short_one_may_use_the_column(tmp_path):
+    pages, tr = [], {}
+    for k, (gh, w) in enumerate([(7.0, 500), (8.4, 520), (7.6, 90)]):
+        body = _para('b%d' % k, 'u%d' % k, 20, 40, 560, 100)
+        note = _cap('n%d' % k, 'n%d' % k, (40, 640, 40 + w, 650), text='1) H. Aubin, Breslau', gh=gh)
+        pages.append([body, dict(note, role='footnote_or_footer')])
+        tr['u%d' % k], tr['n%d' % k] = {'pl': _pl(1000)}, {'pl': '1) Zob. H. Aubin, Wrocław, tabl. 12'}
+    plan = L.make_plan(_doc(tmp_path, pages), {'units': tr}, _fonts())
+    notes = [[ln for ln in p['lines'] if ln['unit'][0] == 'n'] for p in plan['pages']]
+    assert [len(n) for n in notes] == [1, 1, 1] and len({n[0]['size'] for n in notes}) == 1

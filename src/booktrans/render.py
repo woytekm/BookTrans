@@ -27,7 +27,9 @@ from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import added
 import log  # noqa: E402
+import unitmatch  # noqa: E402
 from moves import offset, shifted  # noqa: E402
 from typeset import (FONT_SETS, HEADING_RANGE, HEADING_SCALE, HTAGS, all_heading_sizes,  # noqa: E402,F401
                      Fonts, font_set, SUP_RAISE, typeset, pieces_of, break_lines, line_words, text_of,  # noqa: E402,F401
@@ -404,20 +406,21 @@ def parse_pages(spec, doc):
     return [i for i, p in enumerate(doc['pages']) if p['page'] in want]
 
 
-OWN_FILE = re.compile(r'(?:page_(\d{3,})_([A-Z]?)|compare_page_(\d{3,}))\.png')
+OWN_FILE = re.compile(r'(?:page_(\d{3,})_([A-Z]?)(_added\d+)?|compare_page_(\d{3,}))\.png')
 
 
-def remove_old_pages(out_dir, doc, whole=True):
+def remove_old_pages(out_dir, doc, whole=True, added_names=()):
     """Delete page images of earlier renders that are no page of the book any more -> their names.  When a scan becomes a
     single page or is left out, the pages after it get other numbers and sides, and the old files would stay among the
     new ones.  ``whole``: all pages were drawn, so ``compare.png`` of a render of a few pages is old too.  Only files with
-    render.py's own names are touched."""
+    render.py's own names are touched.  ``added_names``: the files of the added pages there are now."""
     sides = {p['page']: p.get('side', '') for p in doc['pages']}
     old = []
     for f in sorted(Path(out_dir).iterdir()):
         m = OWN_FILE.fullmatch(f.name)
         if m and f.is_file():
-            gone = sides.get(int(m.group(1))) != m.group(2) if m.group(1) else int(m.group(3)) not in sides
+            gone = f.name not in added_names if m.group(3) else sides.get(int(m.group(1))) != m.group(2) if m.group(1) else \
+                int(m.group(4)) not in sides
         else:
             gone = f.name == 'compare.png' and whole and len(sides) > 4
         if gone:
@@ -456,6 +459,7 @@ def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolutio
     names, tiles = [], []
     many = len(idx) > 4
     pdf_w = PdfWriter(out_dir / pdf) if pdf else None
+    sheets = added.names(plan)
     for pi in idx:
         page = doc['pages'][pi]
         canvas, orig = draw_page(doc, plan, pi, fonts, background, ink, resolution, output_dpi=output_dpi,
@@ -468,6 +472,13 @@ def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolutio
             compare_strip([orig, canvas]).save(out_dir / ('compare_page_%03d.png' % page['page']))
         else:                                         # keep small copies only (full-resolution pages are large)
             tiles += [im.resize((int(im.width * 1100 / im.height), 1100), Image.LANCZOS) for im in (orig, canvas)]
+        for sheet, name in sheets:                     # pages added after this one
+            if sheet['after'] == pi or sheet['source'] == pi and sheet['after'] not in idx:
+                img = added.draw(doc, plan, sheet, fonts, ink, output_scale(page, resolution, output_dpi),
+                                 position or st.get('page_position') or 'original')
+                img.save(out_dir / name); names.append(name)
+                if pdf_w:
+                    pdf_w.add(img, pdf_dpi or WORK_DPI * output_scale(page, resolution, output_dpi))
         del canvas, orig
     if tiles:
         compare_strip(tiles).save(out_dir / 'compare.png')
@@ -477,7 +488,7 @@ def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolutio
     (out_dir / 'layout.json').write_text(json.dumps({k: v for k, v in plan.items() if k != 'report'}, ensure_ascii=False),
                                          encoding='utf-8')
     (out_dir / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
-    old = remove_old_pages(out_dir, doc, len(idx) == len(doc['pages']))
+    old = remove_old_pages(out_dir, doc, len(idx) == len(doc['pages']), {n for _, n in sheets})
     if old:
         log.info('render', 'removed %d page image(s) of an earlier render that are not in the book any more' % len(old))
     return names, report
@@ -503,6 +514,9 @@ def main():
     ap.add_argument('--page-position', choices=POSITIONS, default='original',
                     help='original: content where it is on the scan (left / right pages differ; print); centered: '
                          'one page size, content centred and level on every page (a PDF for the screen)')
+    ap.add_argument('--added-pages', choices=added.ADDED_PAGES, default='book',
+                    help='text that has no place on its page gets a page of its own with the same number. book: a whole spread in a book of '
+                         'spreads (text on the left page), a page in a book of single pages; page: always one page; none: drawn below the text')
     ap.add_argument('--dpi', type=float, default=None,
                     help='resolution of the drawn pages (default %g; text is drawn at this size)' % DEFAULT_OUTPUT_DPI)
     ap.add_argument('--tracking', default='auto',
@@ -535,6 +549,10 @@ def main():
         log.info('render', 'illustrations: %d removed, %d turned into text by hand%s' % (
             len(r['removed']), len(r['text']), '; %d stale (not applied): %s' % (len(r['stale']), ', '.join(r['stale'])) if r['stale'] else ''))
     trans = json.loads(a.translations.read_text(encoding='utf-8'))
+    trans, moved, lost = unitmatch.align(doc, trans)
+    if moved or lost:
+        log.info('render', 'WARNING the book was read again after its translation: %d text(s) found again under another number, %d unit(s) '
+                 'without a translation keep the original (run the translation)' % (len(moved), len(lost)))
     if a.text_edits:
         import text_edits as TE
         edits = TE.load(a.text_edits)
@@ -552,11 +570,15 @@ def main():
         have = [p['page'] for p in doc['pages']]
         log.info('render', 'ERROR no page matches --pages %s (pages of this document: %s-%s)' % (a.pages, min(have), max(have)))
         sys.exit(2)
-    settings = {'page_fit': not a.no_page_fit}
+    settings = {'page_fit': not a.no_page_fit, 'added_pages': a.added_pages}
     stale = []
     if a.overrides:
         import render_overrides
-        settings['blocks'], settings['pages'], stale = render_overrides.resolve(doc, render_overrides.load(a.overrides))
+        by_hand = render_overrides.load(a.overrides)
+        carried = render_overrides.carry(doc, by_hand)
+        if carried:
+            log.info('render', 'overrides: %d follow their block to a page read again: %s' % (len(carried), ', '.join(carried)))
+        settings['blocks'], settings['pages'], stale = render_overrides.resolve(doc, by_hand)
         log.info('render', 'overrides: %d block(s), %d page(s) adjusted by hand' % (len(settings['blocks']), len(settings['pages'])))
     fonts = Fonts(a.font, a.bold_font, a.italic_font, a.f2_font, font_set(a.font_set, doc), a.f3_font, a.f4_font)
     try:

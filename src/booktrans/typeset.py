@@ -200,7 +200,7 @@ class Fonts:
         self._cache = {}
         self._ratios = {}
         self._lacks = {}
-        self.typeset_cache = {}                        # paragraphs already broken into lines (layout._Flow)
+        self.typeset_cache = {}                        # paragraphs already broken into lines (flow.Flow)
         self.heading_scale = dict(HEADING_SCALE)
 
     @property

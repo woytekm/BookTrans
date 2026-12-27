@@ -38,7 +38,9 @@ The layout always covers the whole book, because body text flows across pages; c
           keep: [block_id],        # original pixels kept (untranslated text)
           dots: [{unit, block, r, at: [[x, y], ...]}],   # leaders of a table of contents, only when there are any
           wipe: [block_id],        # translated text blocks (wiped on a scan background)
-          body: {slots, used, blank, size_px, tracking_em, size_factor, track_delta_em, delayed, breaks} | null}]}
+          auto: {block_id: [dx, dy]},   # printed pieces that moved with a heading or the notes, only when there are any
+          body: {slots, used, blank, size_px, tracking_em, size_factor, track_delta_em, delayed, breaks} | null}],
+ added: [{after, source, page, side, like, number, lines}]}      # added pages (`added.py`)
 ```
 
 `x`/`baseline` are where the line starts (anchor `ls`), `track` is letter-spacing in px per character,
@@ -88,23 +90,42 @@ has one. Before, a document without full-resolution pages was drawn at its worki
 (captions) looked pixelated. `--resolution work` still draws at the working scale (quick); previews in the GUI draw at
 the zoom on screen.
 
-## Body text: line slots
+## Body text: one placement step (`flow.py`, since 0.116)
 
-Every original body line (blocks with role `paragraph` whose unit is translated) is a **slot**: its top
-(the OCR line tops regularised to the block's line pitch; a line clearly off the grid keeps its own top),
-left and right edge. The edges are those of the block's **column**: blocks are grouped by horizontal overlap;
-with one group the page's measured justified edges (`layout.columns`) are used, otherwise the median left edge
-and the maximum right edge of the group's multi-line blocks. A figure, graphic or other text block that
-reaches into a slot's band narrows the slot on that side (text wrapped around a picture); a slot narrower than
-a quarter of the column is dropped. Slots are ordered column by column, top to bottom.
+A page is a list of **items** in reading order: the paragraphs that start on it, and **blocks**, things with a height of their own
+that stand between paragraphs (a heading with its ornament or rule, short texts printed side by side on one line, a printed piece that is
+kept and stands alone). Every column is gone down once: each item follows the one above at the distance it was printed with, so a longer
+paragraph moves what follows down and a shorter one lets it come up. What stands more than `SET_APART` (3) lines below the
+text above it stays where it was printed (a signature at the foot, a date).
 
-The Polish lines are poured into the slots: baseline = slot top + ascender x size, x = slot left (+ indent
-on a paragraph's first line), justified to the slot width. So the text keeps the original line positions and
-cannot run over a figure, a heading, a caption or a gap in the column; it flows through two columns and beside
-pictures. (Before, the body was one rectangle per page from the top of its first paragraph, filled line after
-line: a figure between two paragraphs was overprinted, and a text label inside a figure moved the body top.)
+Pictures, captions, page numbers, notes and pieces beside them are **obstacles** (`Page._obstacles`): they stay, and the lines go round them
+(text beside a picture) or past them. An obstacle moved by hand counts where it was put. A picture removed by hand and dropped scan noise do not count.
 
-Untranslated body paragraphs keep their pixels and their slots are not used.
+The lines of a paragraph stand on an even grid with the distance it was printed with; smaller type has proportionally closer lines. The edges are
+those of the block's **column**: blocks are grouped by horizontal overlap; with one group the page's measured justified edges
+(`layout.columns`) are used, otherwise the median left edge and the maximum right edge of the group's multi-line blocks.
+
+**When a page is too full** these are weighed against each other, by cost: a little smaller type or closer letters (`PAGE_FIT`); up to `MORE_LINES`
+(2.2) lines below the printed foot, where the sheet is free; the spaces between paragraphs and headings half as large (`CLOSER`); going
+on on the next page. The last lines of a paragraph that ended on its page in print do not go to the next one alone: at least `REST_MIN` (3) do,
+and up to `SHORT_REST` (5) lines cost extra (`COST_REST`), so they are kept on their page when something else will do.
+
+**Added pages** (`added.py`; setting `added_pages`). Text may go on on the next page only where the original does it, or where the next page
+starts with running text (`Flow._goes_on`). Before a heading, a chapter that begins on the next page, a page with only a picture, the end of the section or of the
+book, what has no place goes on a page of its own that follows in the book: same paper, size and margins as the nearest well filled page, and the
+**same page number** as the page the text comes from. `book` (default): a book of spreads gets a whole spread, its text on the left page (the right one stays empty
+unless the left one is full), so that left and right pages stay left and right; a book of single pages gets a page. `page`: always one page. `none`: as before, below
+the text of the page (flagged `overflow`). When a text before a heading has no room, the heading and what follows it go along. A paragraph that went on on the next
+page in print still does. The pages of the document keep their numbers and places, the added ones are listed in `plan['added']`; files are named
+`page_012_L_added1.png`, and the PDF has them in their place.
+
+**Notes** belong to the paragraph with their mark: a fit that would send the mark to the next page while the note stays costs `COST_NOTE`, and a note
+goes to the added page with its mark (`footnotes.mark_of`, `marks_in`; only where the mark is found exactly once in the text of the page). All notes of a book have one size, as the captions have.
+
+A few lines right under a picture that begin like a caption ("Abb. 12"), or a line or two under a picture on a page without other text, are set as captions
+(`layout.with_captions`), not as text that could go on on the next page.
+
+Untranslated body paragraphs keep their pixels.
 
 **Robustness against OCR region errors** (found on the first real book, 14 pages, 2026-11-18):
 
@@ -113,12 +134,10 @@ Untranslated body paragraphs keep their pixels and their slots are not used.
   unit's flow; outside the text column it is dropped (plan `dropped`), inside it its pixels are kept. A unit that stage 4
   joined to such a block (noise at the foot of a page + the real paragraph on the next) starts at its real text.
 - *Stray marks read as lines* (`_junk_line`: shorter than 12 % of the column, at most 2 letters; e.g. `)`, `Ef`, `5`
-  from margin marks) get no slot, and the line pitch is measured from the real lines (median distance between
+  from margin marks) do not count, and the line pitch is measured from the real lines (median distance between
   consecutive real lines; a block's pitch more than 15 % off the page's is replaced), since such marks halve the
   measured pitch.
-- *Overlapping blocks* (an OCR region read twice): one slot per line (slots closer than half a line are merged).
-- *Even grid:* each run of slots in a column (up to a gap of 1.6 lines) is put on one line grid fitted to the measured
-  tops, so the small gaps between the original paragraph blocks do not show up inside the new paragraphs.
+- *Overlapping blocks* (an OCR region read twice): lines closer than half a line are one.
 - *Body text classified as a caption* (`looks_like_body`: a caption, footnote or byline of 4 lines or more at body size,
   e.g. a whole page under a plate) is set as body text (report `reclassified`).
 - A paragraph block narrower than 30 % of the text column (a note beside it) is a fixed frame, not body text.
@@ -140,16 +159,16 @@ Now a paragraph **never starts before the page it started on in the original**, 
   letter-spacing.
 - For every page, candidates (`PAGE_FIT`) vary the size (0.90 ... 1.03 x) and the letter-spacing
   (+-0.02 em), each with a visual cost (letter-spacing is cheaper than size, smaller cheaper than larger).
-- A candidate fills the page's slots with the rest of the paragraph from the page before and the paragraphs
+- A candidate fills the page with the rest of the paragraph from the page before and the paragraphs
   that may start here. Its cost: visual cost + 1000 per paragraph that started here in the original but
-  would start later + 25 per empty slot at the foot + 40 per orphan/widow avoided + 12 per line carried to the
+  would start later + 25 per empty line at the foot + 40 per orphan/widow avoided + 12 per line carried to the
   next page beyond what the original carried + 500 per line beyond the last page + a change cost (300 per unit
   of size factor, 400 per em of letter-spacing that differs from the page before, so facing pages match).
 - The choice looks one page ahead: a candidate is judged by its own cost plus the best cost of the next page
   after it. Candidates are tried in order of visual cost and the search stops when no later one can win.
 - Spaces typed by a human (since 0.100, `typeset.keep_spaces`, edited texts only): of several in a row the first is the word space, which
   justification stretches; the others, and those at the start of a line, have a fixed width and vanish at the end of a line
-- Empty lines typed by a human (since 0.100, `typeset.keep_blank_lines`) are lines of their own that take a slot and are not drawn;
+- Empty lines typed by a human (since 0.100, `typeset.keep_blank_lines`) are lines of their own that take a line and are not drawn;
   a page neither ends nor begins with one of a paragraph that goes on. A heading in a fixed frame gets a line more for each typed new line, and the body
   text under it starts lower (`floors`, as for captions); empty lines at the end of a caption, footnote, contents entry or title page text are dropped
 - A paragraph that does not fit is split at a line break; the rest is typeset again with the next page's fit
@@ -157,9 +176,8 @@ Now a paragraph **never starts before the page it started on in the original**, 
   alone at the head of the next page takes one more line with it.
 - When even the smallest fit cannot hold the page, the remaining paragraphs move to the next page (warning
   "started here in the original start on a later page"); the next page is back in step as soon as it can be.
-  A page whose paragraphs are shorter in Polish keeps empty slots at its foot (warning when more than one)
-  rather than pulling the next page's paragraph back. Text left after the last page is set below the last slot
-  (warning "overflow").
+  A page whose paragraphs are shorter in Polish keeps empty lines at its foot (warning when more than one)
+  rather than pulling the next page's paragraph back.
 
 ### Which paragraphs are headings (since 0.112)
 
@@ -168,25 +186,16 @@ copy of the document (stages 1 to 4 and the translation stay as they are): a sin
 letters at least `HEADING_SIZE` (1.4) × the text's (`printed_heading`), and a text marked `<h1>` to `<h8>` from end to end by hand
 (`whole_heading`). Not on contents pages, on pages without running text, for a text of several blocks or a type set by hand.
 They are fixed frames and part the text into sections. A level set by hand is × the size of the running text; such a heading may
-take the width of the column and more lines, and pushes what is below it down (`_give_way`). Heading words inside a longer
-paragraph still take line slots of the flow.
+take the width of the column and more lines, and pushes what is below it down. Heading words inside a longer
+paragraph are lines of the flow.
 
-### Sections: the text between two headings (since 0.71)
+### Headings between two texts
 
-The flow used to ignore headings: a longer translation ran on below the next heading, a shorter one let the next section
-start above its own. Now `_sections` numbers the text between headings, and every slot and paragraph belongs to a section.
+A heading follows the text above it like everything else, with at least `KEEP_WITH` (2) lines of text under it. It stays when a picture or a caption stands beside it.
+Not a heading in this sense (`Flow.heads`): a figure number under a picture, a run-in heading beside its text, a heading inside a paragraph
+that goes on after it, a heading across several columns with text above it.
 
-- **The text above a heading is longer or shorter:** the heading and what follows move by whole lines (`_push_down`, at most
-  `HEAD_MOVE_MAX` lines, two lines of text must stay under it; `_pull_up`). Cost 4 per line, so a fit without moving wins.
-  They stay when a picture, a caption or kept pixels stand beside the heading or the line widths change there.
-- **A heading opens the next page:** the section should end on its own page. If that page ends short (the end of a chapter),
-  its empty lines down to the usual foot of the book are offered as well (`_room_at_section_ends`; not counted as blank).
-  Lines that still do not fit are set above the heading (cost 40 per line).
-- When the heading cannot give way far enough, the text runs past it as before (cost 500 per line).
-- Not a barrier (`_head_blocks`): a figure number under a picture, a run-in heading beside its text, a heading inside a paragraph
-  that goes on after it, a heading across several columns with text above it.
-
-`section_end` (set by hand) is still there for a chapter end without a heading on the next page.
+`section_end` (*Text ends on this page*, set by hand) is for a chapter end that the next page does not show.
 
 `--no-page-fit` (setting `page_fit: False`) keeps one size for the book and only shrinks a page that cannot
 hold its text (1.0 ... 0.9). With a fixed `--tracking` only the size varies.
@@ -223,17 +232,22 @@ layout gets wrong:
 | a page (its running text without a block there: the end of a paragraph from the page before) | `body_dx`, `body_dy`: moved by hand |
 
 **A paragraph in a frame of its own** (0.110, `layout._framed_unit`): the flow places stand-in lines for it, as many as its height takes
-(`_Flow._room`), so the text around it, the headings and the page fit all reckon with it; afterwards its own lines replace them. Its size and
+(`Flow._room`), so the text around it, the headings and the page fit all reckon with it; afterwards its own lines replace them. Its size and
 letter-spacing are those the page got, times what was set by hand. The last run on a page may use the free room down to the next line, picture or heading; when
 that is not enough the lines come closer, then the type gets smaller (never when the size was set by hand).
 
-**A higher block** (0.111, `max_height`, `_Flow._resize`): the page gets more line slots right after the block, and the slots and headings below it move
-down (`_give_way`) as far as the sheet is free: to the next picture, footnote or kept text, where a human moved them, or 97 % of the sheet. A paragraph
-on one page stays inside its area (`asked` lines; `caps`: those there is room for); one that crosses pages just finds more slots. Headings and captions
-grow in `_fixed_unit` and push the text below them (`pushes`). `report['units'][…]['area']` is the box the window outlines.
+**A higher block** (0.111, `max_height`): what is below moves down as far as the sheet is free: to the next picture, footnote or kept text,
+where a human moved them, or 97 % of the sheet. A paragraph on one page stays inside its area (`asked` lines); one that crosses pages just gets
+more lines. Headings and captions grow in `_fixed_unit` and push the text below them (`pushes`). `report['units'][…]['area']` is the box the
+window outlines; `RenderSession.stopped` says what keeps a block from getting the lines or the size asked for, and how far below it stands.
 
-**Moves** (0.104, `moves.py`): `moves.place` shifts the lines, dots, pictures and kept pixels of the finished plan; nothing else gives way. It can
-be called again with other moves for the same plan, so the window needs no new layout. `plan['pages'][i]['moved']` = `{block or 'body': [dx, dy]}`; a
+**When a page is read again** (0.116, `render_overrides.remember` / `carry`): every adjustment keeps the text and place of its block (`was`). When the OCR text or the id
+of the block changes, the adjustment goes to the block with nearly the same text (`ALIKE`) at nearly the same place (`NEAR`) of the same page, a picture's by its
+place; not where two would do. The window keeps a dated copy of the file first; what finds no block stays in the file and is named, as before.
+
+**Moves** (0.104, `moves.py`): `moves.place` shifts the lines, dots, pictures and kept pixels of the finished plan, and can
+be called again with other moves for the same plan, so a move shows at once. The running text goes round the new place of a picture, caption or note with the next layout
+(0.116); the window makes one when the moving has stopped for a moment (`RenderSession.text_waits`). `plan['pages'][i]['moved']` = `{block or 'body': [dx, dy]}`; a
 page number follows its contents entry (`number_owners`; `refs`: numbers of entries with more lines than printed). On a `scan`
 background the old place of a picture is wiped. A picture has no text for `base`, so its entry keeps its place in the original (`at`): found more than `MOVED_FAR` px
 away, it is another picture and the entry is stale. Of running text the lines on the block's own page move (`flow_owners`, 0.107; until then a page's
@@ -250,9 +264,9 @@ as a warning. Fixed frames with adjustments have `adjusted: [keys]` in `report.j
 | kind | meaning |
 |---|---|
 | `collision` | a line over a figure, a graphic, kept (untranslated) text, the lines of another block (x-height band only, so ascenders and descenders of neighbours may interleave), or off the page; also a warning |
-| `overflow` | lines outside their frame (a fixed frame that could not hold its text) or after the last page |
+| `overflow` | lines outside their frame (a fixed frame that could not hold its text), or below the text with `added_pages: none` |
 | `drift` | a body paragraph starts on a later page than in the original |
-| `blank` | empty body slots at the foot of a page |
+| `blank` | empty lines at the foot of a page |
 | `loose` / `tight` | a justified line with word space beyond 1.6x / below 0.8x natural |
 
 Each entry: `page`, `kind`, `unit`, `block`, `with` (the block or `page` it hits), `detail`. `check_summary`
@@ -329,7 +343,7 @@ smaller. Left alone: notes moved by hand or under a heading (*Literature*), text
   paragraph under it. When it still does not fit (a narrow column at the page edge, words almost a line wide, no
   hyphenation) and a body paragraph is below, it takes up to `CAPTION_PUSH_LINES` (2) of that paragraph's lines
   instead of overflowing: captions are laid out before the body flow, and the caption's ink bottom plus the kept gap
-  becomes a floor (`floors`) - body slots above it in that column are skipped, so the text starts lower and the
+  becomes a floor (`floors`), so the text starts lower and the
   page's flow absorbs the line(s). It no longer pulls the page's shared caption size down either (page 52: the five
   captions of the row went back to the book's caption size).
 - **Gap to the picture** (since 2026-11-19, `layout._keep_clear_of_figure`): at least half the caption size of paper

@@ -348,17 +348,17 @@ thread (3.7 s for the 14-page test book, the ink match included); a page is draw
 scale=)`), so text stays sharp at any zoom. Left: the page list (page, side, body lines used / slots, the page's fit with `*` when
 adjusted by hand, check counts; red rows: collision or overflow, amber: drift or empty lines). Middle: the page, *side by side*
 (original | rebuilt), *rebuilt* or *original*; zoom (buttons, Ctrl/Cmd + wheel, +/-/0/1), drag to scroll; outlines: the selected block
-(green; on the rebuilt page solid where its translation is drawn - body text flows, it can land lines away - and dashed at its place in the original), blocks with a collision or overflow (red / orange), blocks with an adjustment (blue), optionally all text blocks; a click
+(green; on the rebuilt page one frame: the area set by hand, else where its translation is drawn - body text flows, it can land lines away from its place in the original, which is marked on the scan), blocks with a collision or overflow (red / orange), blocks with an adjustment (blue), optionally all text blocks; a click
 selects the text block under the pointer, on the rebuilt page the one whose translation is drawn there (0.106). Right, four tabs, each saving at once and laying the book out again:
 *Book* (font set: auto / antiqua / fraktur, by the typeface of the original; default font, bold, italic and alt fonts 1 to 3 with lists and file choosers, blank = the configured default font; letter-spacing auto/em, size, word space,
-paragraph indent, page fit, background, ink auto/R,G,B, final resolution; Apply validates with `project.check_render`; below, the fonts
+paragraph indent, page fit, background, *Added pages* (`book`, `page`, `none`: for text that has no place on its page, `RENDERING.md`; an added page is shown beside the one its text comes from, which has a `+` in the list), ink auto/R,G,B, final resolution; Apply validates with `project.check_render`; below, the fonts
 in use, the ink match and the base size); *Page* (the page's body fit: lines, empty lines, pushed paragraphs, size and letter-spacing;
 size factor and letter-spacing change to fix the fit by hand, *Automatic* to clear; *Text ends on this page* (the next text page
-starts a new chapter: nothing runs on, what does not fit is drawn below the text); the page's checks, selecting one outlines its
-block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; size, letter-spacing, word space, block width, block height (× the printed lines; what stands below makes way, 0.111; the area is outlined with dashes) and alignment
+starts a new chapter: nothing runs on, what does not fit goes on an added page); the page's checks, selecting one outlines its
+block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; size, letter-spacing, word space, block width, block height (× the printed lines; what stands below makes way, 0.111; the note says what is in the way and how far below) and alignment
 of any translated block (0.110; a paragraph of body text with one of them gets a frame of its own, the note says so and *Clear* puts it back into the flow); for body text *First line* indent / flush,
-blank = as printed (0.109); for any translated block *keep the original*; *Format text block…* for the Polish text; for a selected illustration *Remove* (*Restore*) and *Turn into text…*, see below). Adjustments are hash-tied (`render_overrides.py`): when the OCR text under a block changes they are not
-applied and the status line names them.
+blank = as printed (0.109); for any translated block *keep the original*; *Format text block…* for the Polish text; for a selected illustration *Remove* (*Restore*) and *Turn into text…*, see below). Adjustments are hash-tied (`render_overrides.py`): when a page is read again they follow
+their block where that is certain (0.116); the others are not applied and the status line names them.
 
 **Move** (the fourth tab, since 0.104; `gui_move.py`, `moves.py`): blocks, illustrations and printed marks of the page given another place, for a
 translation that needs more room than the original left. While the tab is in front the mouse belongs to it (the page scrolls with the wheel and the

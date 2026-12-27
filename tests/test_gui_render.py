@@ -58,7 +58,7 @@ def test_window_lays_out_and_lists_the_pages(win):
     assert app.render_window is w and str(app.steps["render"].state) == 'normal'
     assert w.tree.get_children() == ('0', '1', '2')
     vals = w.tree.item('1', 'values')
-    assert vals[0] == '2' and 'empty 1' in vals[4]
+    assert vals[0] == '2' and vals[2] == '5/5'
     assert 'Laid out 3 pages' in w.status_lbl.cget('text')
     assert [p[0] for p in w._panels] == ['original', 'rebuilt']
     app.open_render()
@@ -130,7 +130,7 @@ def test_page_adjustment_and_checks_list(win):
     w.show_page(1)
     pump(app, lambda: w._photo is not None)
     kinds = [w.checks.item(i, 'values')[0] for i in w.checks.get_children()]
-    assert 'blank' in kinds
+    assert 'blank' not in kinds                                          # (the page is as full as it was printed)
     w.pv_size.set('0.95')
     w.apply_page()
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
@@ -650,3 +650,44 @@ def test_the_first_line_of_body_text_in_the_block_tab(win):
     w.clear_block()
     pump(app, lambda: not w._busy)
     assert s.block_adjustment(b['block_id']) == {} and start() == pytest.approx(x, abs=.5)
+
+
+def test_the_text_goes_round_a_moved_picture_after_a_moment(win):
+    app, w = win
+    s, t = w.session, w.move_tab
+    pi, fig = next((i, b) for i, p in enumerate(s.doc['pages']) for b in p['blocks'] if b['kind'] == 'figure' and s.plan['pages'][i]['body'])
+    w.show_page(pi)
+    w.nb.select(t)
+    app.update()
+    t.select([fig['block_id']])
+    plan = s.plan
+    t.move(0, 6)
+    assert s.plan is plan and s.text_waits(pi) and w._flow_job is not None
+    pump(app, lambda: s.plan is not plan and not w._busy)
+    assert not s.text_waits(pi) and s.plan['pages'][pi]['moved'][fig['block_id']] == [0.0, 6.0]
+
+
+def test_one_frame_for_the_selection_and_added_pages_beside_theirs(win):
+    app, w = win
+    s = w.session
+    b = next(b for b in s.doc['pages'][0]['blocks'] if b.get('unit_id') in s.plan['flow_units'])
+    w.show_page(0)
+    w.view.set('rebuilt')
+    w.redraw()
+    pump(app, lambda: [p[0] for p in w._panels] == ['rebuilt'])
+    w.select_block(b['block_id'])
+    from gui_widgets import SELECT_OUTLINE
+    mine = [i for i in w.canvas.find_withtag('overlay') if w.canvas.type(i) == 'rectangle' and w.canvas.itemcget(i, 'outline') == SELECT_OUTLINE]
+    assert len(mine) == len(s.frames(0, b['block_id'])) == 1 and not w.canvas.itemcget(mine[0], 'dash')
+    wide, scale = w._img.width, w._scale
+    last = next(b for b in reversed(s.doc['pages'][2]['blocks']) if b.get('unit_id') in s.plan['flow_units'])
+    s.set_text(last['unit_id'], ' '.join([s.text_of(last['unit_id'])[1]] * 40))
+    w.relayout()
+    pump(app, lambda: not w._busy)
+    w.show_page(2)
+    pump(app, lambda: w.pi == 2 and w._redraw_job is None and w._img is not None and w._img.width / w._scale > 1.8 * wide / scale)
+    assert s.plan['added'] and 'added page' in w.page_info.cget('text') and w.tree.item('2', 'values')[2].endswith('+')
+    w.bv['added_pages'].set('none')
+    w.apply_book()
+    pump(app, lambda: not w._busy)
+    assert not s.plan['added'] and app.project.render_settings['added_pages'] == 'none'

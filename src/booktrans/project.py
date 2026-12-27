@@ -63,6 +63,7 @@ BACKGROUNDS = ('paper', 'scan')
 RESOLUTIONS = ('auto', 'work')
 FONT_SETS = ('auto', 'antiqua', 'fraktur')
 PAGE_POSITIONS = ('original', 'centered')
+from added import ADDED_PAGES                      # noqa: E402  book | page | none
 OUTLOOK_MANY = 20                # more texts than this to send in a translated book: say so before the run
 FONT_KEYS = {'font': 'default font', 'bold_font': 'bold font', 'italic_font': 'italic font', 'f2_font': 'alt font 1',
              'f3_font': 'alt font 2', 'f4_font': 'alt font 3'}                       # setting -> its name for the user
@@ -70,6 +71,7 @@ DEFAULT_RENDER = {
     'background': 'paper',      # paper: clean canvas | scan: the scan with the text wiped (render.py --background)
     'resolution': 'auto',       # auto: pages at output_dpi | work: analysis scale (fast previews)
     'output_dpi': 300,          # resolution of the final pages and the PDF (text is drawn at this size)
+    'added_pages': 'book',         # text without a place gets a page of its own | book: a whole spread in a book of spreads | none
     'page_position': 'original',   # original: as scanned (print) | centered: one page size, content centred (PDF)
     'font_set': 'auto',         # default font: auto (by the typeface of the original) | antiqua | fraktur (config/fonts.json)
     'font': '',                 # regular TTF or path@weight ('' = the default font, config/fonts.json); relative to the project
@@ -199,6 +201,8 @@ def check_render(r, base=None):
         raise ProjectError('background must be one of %s' % ', '.join(BACKGROUNDS))
     if r.get('page_position', 'original') not in PAGE_POSITIONS:
         raise ProjectError('page position must be one of %s' % ', '.join(PAGE_POSITIONS))
+    if r.get('added_pages', 'book') not in ADDED_PAGES:
+        raise ProjectError('added pages must be one of %s' % ', '.join(ADDED_PAGES))
     if r.get('resolution') not in RESOLUTIONS:
         raise ProjectError('resolution must be one of %s' % ', '.join(RESOLUTIONS))
     if r.get('font_set', 'auto') not in FONT_SETS:
@@ -798,7 +802,8 @@ class Project:
                '--tracking', str(r['tracking']).strip() or 'auto', '--size-scale', str(r['size_scale']),
                '--word-space', str(r['word_space']), '--ink', str(r['ink']).replace(' ', ''),
                '--heading-sizes', ','.join('%g' % x for x in heading_sizes(r)),
-               '--font-set', r.get('font_set') or 'auto', '--dpi', str(r.get('output_dpi') or 300), '--page-position', r.get('page_position') or 'original']
+               '--font-set', r.get('font_set') or 'auto', '--dpi', str(r.get('output_dpi') or 300), '--page-position', r.get('page_position') or 'original',
+               '--added-pages', r.get('added_pages') or 'book']
         for k in FONT_KEYS:
             if str(r.get(k) or '').strip():
                 cmd += ['--' + k.replace('_', '-'), str(_font_path(str(r[k]).strip(), self.root))]

@@ -24,7 +24,7 @@ def test_layout_rows_drawing_and_blocks(demo):
     plan = s.relayout()
     assert plan['ink'] and s.timings['layout'] >= 0
     rows = s.page_rows()
-    assert [r['page'] for r in rows] == [1, 2, 3] and rows[0]['lines'] == '8/8'
+    assert [r['page'] for r in rows] == [1, 2, 3] and rows[0]['lines'] == '5/8' and rows[0]['checks']['blank'] == 0
     assert set(rows[1]['checks']) == set(RS.CHECK_KINDS)
     rebuilt, orig = s.draw(0, 0.5)
     assert rebuilt.size == orig.size and abs(rebuilt.width - 0.5 * demo_page_width(s)) <= 1
@@ -126,7 +126,7 @@ def test_the_selection_shows_where_its_translation_landed(demo):
     assert s.landed_note(0, bid).startswith('Drawn')
     # pushed down by a long text before it: the note says how far
     p1, p2 = s.block(0, 's1-p1'), s.block(0, 's1-p2')
-    s.set_text(p1['unit_id'], s.text_of(p1['unit_id'])[1] + ' ' + s.text_of(p1['unit_id'])[1])
+    s.set_text(p1['unit_id'], ' '.join([s.text_of(p1['unit_id'])[1]] * 8))
     s.relayout()
     note = s.landed_note(0, 's1-p2')
     assert 'lower' in note or note.startswith('Not drawn'), note
@@ -180,3 +180,33 @@ def test_first_lines_stand_as_printed_or_as_a_human_wants(demo):
     assert shift(lst[1]) > 10 and shift(other[1]) == pytest.approx(0, abs=1)
     with pytest.raises(ValueError):
         s.set_block(lst[0], lst[1]['block_id'], first_line='middle')
+
+
+def test_adjustments_follow_a_block_that_was_read_again(demo):
+    s = RS.RenderSession(demo).load()
+    cap = next(b for p in s.doc['pages'] for b in p['blocks'] if b.get('role') == 'caption')
+    pi = next(i for i, p in enumerate(s.doc['pages']) if cap in p['blocks'])
+    s.set_block(pi, cap['block_id'], size_scale=0.8)
+    path = demo.files()['document']
+    raw = json.loads(path.read_text(encoding='utf-8'))
+    b = next(b for p in raw['pages'] for b in p['blocks'] if b['block_id'] == cap['block_id'])
+    b['block_id'] = 'new-id'
+    b['lines'][0]['text'] += '.'
+    path.write_text(json.dumps(raw), encoding='utf-8')
+    s = RS.RenderSession(demo).load()
+    assert s.carried == [cap['block_id']] and s.block_adjustment('new-id') == {'size_scale': 0.8}
+    assert 'new-id' in json.loads(demo.overrides_file.read_text(encoding='utf-8'))['blocks']
+    assert list(demo.overrides_file.parent.glob('render_overrides.json.before-*'))
+
+
+def test_one_frame_and_what_stops_a_block(demo):
+    s = RS.RenderSession(demo).load()
+    s.relayout()
+    pi, b = next((i, b) for i, p in enumerate(s.doc['pages']) for b in p['blocks'] if b.get('role') == 'paragraph' and b.get('line_count', 0) > 3)
+    bid = b['block_id']
+    assert s.frames(pi, bid) == s.landed_boxes(pi, bid) and s.stopped(pi, bid) == ''
+    s.set_block(pi, bid, max_height=5.0)
+    s.relayout()
+    assert len(s.frames(pi, bid)) == 1 and s.frames(pi, bid)[0] == s.area(pi, bid)
+    note = s.stopped(pi, bid)
+    assert note.startswith('Room for ') and ' px below' in note and s.below(pi, bid)[0] in note

@@ -13,7 +13,29 @@ GAP = 1.25             # the first note stands this many body pitches below the 
 CLOSER = 0.95          # the leading of the notes, at most this part of the body's
 MIN_ABOVE = 4          # lines of text above, or the leading is not known
 SPACE = 0.5            # the least space between the text and the notes under it, in body lines, on top of the normal leading
+RAISED = str.maketrans('\u00b9\u00b2\u00b3\u2070\u2074\u2075\u2076\u2077\u2078\u2079', '1230456789')
 CLEAR = 0.3            # what notes that move down leave free above the page number or whatever stands under them
+
+
+def mark_of(text):
+    """The mark a note starts with: a number or stars as a string, or None."""
+    m = re.match(r'\W{0,2}?(?:([\u00b9\u00b2\u00b3\u2070-\u2079]+)|(\d{1,3})\s?\)|(\*{1,3})|(\d{1,2})\s+\W?[A-ZŁŚŻŹĆÓ])', _plain(text))
+    if not m:
+        return None
+    return (m.group(1) or m.group(2) or m.group(3) or m.group(4)).translate(RAISED)
+
+
+def marks_in(text):
+    """The marks of notes in running text: raised digits after a word, 1) or stars -> list."""
+    return [(a or b or c).translate(RAISED) for a, b, c in re.findall(
+        r'(?<=[^\W\d_][.,;:!?)\u201d"\u2019]|.[^\W\d_]|[.,;:!?)\u201d"\u2019]\s)(?:([\u00b9\u00b2\u00b3\u2070-\u2079]+)|(\d{1,2})\)|(\*{1,3}))', _plain(text))]
+
+
+def _plain(text):
+    """Text without tags; raised digits (<sup>12</sup>) as raised characters."""
+    up = {v: k for k, v in RAISED.items()}
+    text = re.sub(r'<sup>\s*(\d+)\s*</sup>', lambda m: m.group(1).translate(up), text or '')
+    return re.sub(r'<[^>]*>', '', text)
 
 
 def overlap_x(a, b):
@@ -85,9 +107,15 @@ def make_space(page, plan_page, held=()):
         if want < 0.5:
             continue
         foot = max(ln['baseline'] + 0.25 * ln['size'] for ln in mine)
-        under = [b['bbox'][1] for b in page['blocks'] if b['block_id'] not in col and b['bbox'][3] > foot and b['bbox'][1] > first
+        # the rule above the notes, and pieces of them kept as they are printed, go with them
+        with_them = [b['block_id'] for b in page['blocks'] if b['block_id'] not in col and b.get('role') != 'page_mark'
+                     and (b['kind'] == 'graphic' or b['block_id'] in plan_page.get('keep', ())) and b['bbox'][3] - b['bbox'][1] < 2 * pitch
+                     and rows[-1] < b['bbox'][1] and b['bbox'][3] <= foot + 1 and min(b['bbox'][2], box[2]) > max(b['bbox'][0], box[0])]
+        under = [b['bbox'][1] for b in page['blocks'] if b['block_id'] not in col and b['block_id'] not in with_them and b['bbox'][3] > foot and b['bbox'][1] > first
                  and min(b['bbox'][2], box[2]) > max(b['bbox'][0], box[0])]
         dy = min(want, min(under + [0.97 * (page.get('height') or 1e9)]) - CLEAR * pitch - foot)
         if dy >= 0.5:
             for ln in mine:
                 ln['baseline'] = round(ln['baseline'] + dy, 2)
+            for i in with_them:
+                plan_page.setdefault('auto', {})[i] = [0.0, round(dy, 2)]

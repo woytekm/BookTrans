@@ -14,8 +14,10 @@ BODY = 'body'                    # the running text of a page that has no block 
 
 
 def offset(plan_page, key):
-    """(dx, dy) by which a block (or ``BODY``) of a page of the plan is moved."""
-    return tuple(plan_page.get('moved', {}).get(key, (0.0, 0.0)))
+    """(dx, dy) by which a block (or ``BODY``) of a page of the plan is moved: by hand (``moved``), and with the text around it (``auto``,
+    printed pieces that belong to a heading or to the notes)."""
+    a, b = plan_page.get('moved', {}).get(key, (0.0, 0.0)), plan_page.get('auto', {}).get(key, (0.0, 0.0))
+    return (a[0] + b[0], a[1] + b[1])
 
 
 def shifted(box, d):

@@ -229,4 +229,4 @@ Only `units[id].pl` is used. Unit ids are those of `document.json` `units[]` and
 
 ## Render report (`render/report.json`)
 
-`units[]`: `unit`, `kind` (`body` or the block role), `lines`, `lines_original`, `size_px`, `tracking_px`, `tracking_em`; body units add `hyphenated_lines`, `relaxed_spacing`, `starts_on_page`; fixed frames add `capacity`, `shrink`. `pages[]`: `page`, `body_lines_used`, `body_lines_capacity`. `warnings[]`: missing translations, overflow. See `RENDERING.md`.
+`units[]`: `unit`, `kind` (`body` or the block role), `lines`, `lines_original`, `size_px`, `tracking_px`, `tracking_em`; body units add `hyphenated_lines`, `relaxed_spacing`, `starts_on_page`; fixed frames add `capacity`, `shrink`. `pages[]`: `page`, `body_lines_used`, `body_lines_capacity`. `warnings[]`: missing translations, overflow, text on added pages. See `RENDERING.md`.
