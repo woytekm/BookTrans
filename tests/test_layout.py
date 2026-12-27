@@ -1348,3 +1348,9 @@ def test_all_notes_of_a_book_have_one_size_and_a_short_one_may_use_the_column(tm
     plan = L.make_plan(_doc(tmp_path, pages), {'units': tr}, _fonts())
     notes = [[ln for ln in p['lines'] if ln['unit'][0] == 'n'] for p in plan['pages']]
     assert [len(n) for n in notes] == [1, 1, 1] and len({n[0]['size'] for n in notes}) == 1
+
+
+def test_a_short_word_marked_by_hand_is_no_noise():
+    von = {'kind': 'text', 'text': 'von', 'bbox': [461, 514, 501, 534], 'typography': {'glyph_height_px': 20.0}}
+    assert L.is_noise(von) and not L.is_noise(dict(von, marked=True))
+    assert not L.is_noise(dict(von, text='N', marked=True)) and L.is_noise(dict(von, text='|', marked=True))
