@@ -748,3 +748,20 @@ def test_a_remembered_window_fits_the_present_screen():
     assert f('2500x1400+30+40', 1440, 900) == '1440x900+30+40'
     assert f('1200x800+2000+40', 1440, 900) == f('1200x800+-900+40', 1440, 900) == '1200x800'      # a monitor that is gone
     assert f('1x1+0+0', 1440, 900) is None and f(None, 1440, 900) is None and f('x', 1, 1) is None
+
+
+def test_every_field_of_the_tabs_shows_in_a_narrow_panel(win):
+    """A long hint must not squeeze the field beside it to nothing (Page position, Added pages)."""
+    app, w = win
+    w.geometry('900x700')
+    w.deiconify()
+    pump(app, lambda: w.winfo_width() == 900)
+    w.pan.sashpos(1, w.pan.winfo_width() - 330)
+    for tab in w.nb.tabs():
+        w.nb.select(tab)
+        end = time.time() + .3
+        pump(app, lambda: time.time() > end)
+        page = w.nametowidget(tab)
+        for c in page.grid_slaves(column=1):
+            if c.winfo_class() in ('TCombobox', 'TEntry') and c.winfo_ismapped():
+                assert c.winfo_width() >= 90, (w.nb.tab(tab, 'text'), c, c.winfo_width())
