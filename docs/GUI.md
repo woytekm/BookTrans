@@ -245,10 +245,23 @@ dictionaries (present, non-empty and plausible: entry counts, a Hunspell header 
 TIFF count and size, first TIFF opens, free disk space). Statuses `ok`, `warn`, `fail`, `info`; missing OCR-correction data is only
 `info` when the project switched the correction off. No network access.
 
-**Run translation** (`gui_run.TranslateWindow`; step 4, Project menu, Cmd/Ctrl+Shift+T): the translation settings of the
-project (engine `claude-code` / `openai` / `anthropic`, model with a hint about the engine's default, source text `corrected` /
-`raw`, timeout, retries, endpoint and "no thinking" only where the engine uses them, glossary files with *Add…*), saved to
-`project.json` on Start; per run, not saved: *pages* (`3` or `1,4-6`, blank = the whole book), *dry run* (prompts only) and *re-translate*
+**Settings** (since 0.123; `gui_settings.SettingsWindow`; Project › *Settings…*, Cmd/Ctrl+comma, *Settings…* in the run, render and glossary
+windows; one per project): every setting that holds for the whole book, each in this one place. At the left the areas, at the right the
+settings of the chosen one, with a line that says what a change costs: *Project* (input folder, one or two pages on a scan), *Reading*
+(language, scale, OCR scale, edge margin), *OCR correction* (mode, suggestions), *Translation* (engine, model with a hint about the engine's
+default, endpoint and "no thinking" only where the engine uses them, source text, timeout, retries, glossary files), *Prompt* (below), *Fonts* (font set: auto /
+antiqua / fraktur, by the typeface of the original; default font, bold, italic and alt fonts 1 to 3 with lists and file choosers), *Text* (size,
+H1 to H8, letter-spacing, word space, paragraph indent, ink, page fit), *Page and PDF* (page position, added pages, background, output DPI,
+final resolution) and *Program* (shared by all books: the central glossary folder, the question about scans that can be read better).
+*Apply* checks all areas (`project.check_params`, `check_translation`, `check_render`) and stores what was changed; with one wrong value nothing is stored
+and its area comes up. *Revert* goes back to what is stored. An area with changes that are not stored has a dot, and closing the window, changing the project
+and a run that would use them ask about them (`ProcessWindow._check_settings`). A font chosen from its list, the input folder and the glossary folder
+are stored at once. `MainWindow._settings_saved` tells the open windows: the render window lays the book out again, the run windows show the
+new values in their *Settings* line. Reading, OCR and translation settings cannot be changed while the pipeline or the translation runs.
+What is chosen for one run stays in its window; settings of single scans, pages and blocks stay in *Scan settings* and the tabs of the render window.
+
+**Run translation** (`gui_run.TranslateWindow`; step 4, Project menu, Cmd/Ctrl+Shift+T): a line with the settings of the project
+(*Settings › Translation*) and what is for this run only: *pages* (`3` or `1,4-6`, blank = the whole book), *dry run* (prompts only) and *re-translate*
 (`--force`: ignore cached answers for these pages; with no pages it asks first, since the whole book is sent again).
 Before starting it says, in the window and again in a question, when the translation would not see your work: no
 `document.corrected.json`, or `review/unit_edits.json` / `ocr_decisions.json` newer than it (press *Apply to text*
@@ -256,17 +269,17 @@ first); and it asks about unsaved correction windows like the other runs. Live l
 "Translated N of M" and "Flagged K". A page run keeps the other pages' translations (translate.py merges, section 7 of
 `TRANSLATION.md`). One run window per project: pipeline, OCR correction and translation never run at the same time.
 
-**Translation prompt** (`gui_prompt.PromptWindow`; Project menu, *Edit…* in the translation window): the prompt and the rules of
+**Translation prompt** (*Settings › Prompt*, also *Project › Translation prompt…*; `gui_prompt.PromptEditor`): the prompt and the rules of
 this book, each on a tab with *Back to the default text*. Says how many texts were made with another prompt; the translation window repeats it
-and asks before a run of the whole book. Unsaved changes are asked about on closing, on changing the project and before a run.
+and asks before a run of the whole book.
 
 **Input folder** of an existing project: shown in the header (path, TIFF count and size, or "folder not found") and at the top
-of *Run pipeline*; changed with Project > *Change input folder…* or *Change…* in the run window (`gui_dialogs.change_input_dir`,
+of *Run pipeline*; changed in *Settings › Project* (`gui_dialogs.change_input_dir`,
 `Project.set_input_dir`). Before it changes it shows how many TIFFs the new folder holds and, when the project already has a
 pipeline result, that the result came from the old folder: run without `--resume` (the run window switches to *Everything from scratch*) or clear the
 project data first, since `--resume` keeps spreads by TIFF name (`Project.input_change_warnings`).
 
-**Edge margin** (pipeline setting, *Run pipeline* window, `params.edge_margin`, `booktrans.py --edge-margin`; since
+**Edge margin** (*Settings › Reading*, `params.edge_margin`, `booktrans.py --edge-margin`; since
 2026-11-19): how much of the outer side of each page is ignored as the book's edge. `auto` (default) detects the band of
 stacked page edges (`illustrations.book_edge`, at least 65 px); a number of px of the working page image (about 4.7 px per
 mm; the coordinates of the debug images) is used instead, on the outer side(s) only - for a book where the detection
@@ -329,8 +342,8 @@ German text comes out different it is translated again, its corrections are carr
 nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.booktrans_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
 
 **Start all stages** (*Run pipeline*, since 0.96; `RunWindow.start_all`): the pipeline as chosen in the window, which ends with the OCR
-correction, then `translate.py` for the whole book with the saved translation settings (cached and unchanged texts are not sent again).
-`_ready_to_translate` asks and checks everything first: settings, the Claude program, an unsaved prompt, how many texts will be sent and why when that may surprise (since 0.102, `Project.translation_notes`), a source without
+correction, then `translate.py` for the whole book with the translation settings (cached and unchanged texts are not sent again).
+`_ready_to_translate` asks and checks everything first: settings, also those not saved yet, the Claude program, how many texts will be sent and why when that may surprise (since 0.102, `Project.translation_notes`), a source without
 the OCR correction. When edits or decisions were saved during the pipeline, `ocrfix.py run` comes in between. Without a `document.corrected.json` newer than `document.json` (the pipeline skips the correction when
 the dictionaries are missing) it stops there; with the correction switched off `--raw` is passed. The stages run in
 `ProcessWindow._start`; one that fails or is stopped ends the run, and the main window is reloaded once, at the end. Uncertain
@@ -352,18 +365,16 @@ scale=)`), so text stays sharp at any zoom. Left: the page list (page, side, bod
 adjusted by hand, check counts; red rows: collision or overflow, amber: drift or empty lines). Middle: the page, *side by side*
 (original | rebuilt), *rebuilt* or *original*; zoom (buttons, Ctrl/Cmd + wheel, +/-/0/1), drag to scroll; outlines: the selected block
 (green; on the rebuilt page one frame: the area set by hand, else where its translation is drawn - body text flows, it can land lines away from its place in the original, which is marked on the scan), blocks with a collision or overflow (red / orange), blocks with an adjustment (blue), optionally all text blocks; a click
-selects the text block under the pointer, on the rebuilt page the one whose translation is drawn there (0.106). Right, four tabs, each saving at once and laying the book out again:
-*Book* (font set: auto / antiqua / fraktur, by the typeface of the original; default font, bold, italic and alt fonts 1 to 3 with lists and file choosers, blank = the configured default font; letter-spacing auto/em, size, word space,
-paragraph indent, page fit, background, *Added pages* (`book`, `page`, `none`: for text that has no place on its page, `RENDERING.md`; an added page is shown beside the one its text comes from, which has a `+` in the list), ink auto/R,G,B, final resolution; Apply validates with `project.check_render`; below, the fonts
-in use, the ink match and the base size); *Page* (the page's body fit: lines, empty lines, pushed paragraphs, size and letter-spacing;
+selects the text block under the pointer, on the rebuilt page the one whose translation is drawn there (0.106). Right, three tabs, each saving at once and laying the book out again (the *Book* tab moved to the *Settings* window in 0.123):
+*Page* (the page's body fit: lines, empty lines, pushed paragraphs, size and letter-spacing;
 size factor and letter-spacing change to fix the fit by hand, *Automatic* to clear; *Text ends on this page* (the next text page
 starts a new chapter: nothing runs on, what does not fit goes on an added page); the page's checks, selecting one outlines its
-block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; size, letter-spacing, word space, block width, block height (× the printed lines; what stands below makes way, 0.111; the note says what is in the way and how far below) and alignment
+block; for the whole book the fonts in use, the ink match, the base size and the blocks corrected by hand); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; size, letter-spacing, word space, block width, block height (× the printed lines; what stands below makes way, 0.111; the note says what is in the way and how far below) and alignment
 of any translated block (0.110; a paragraph of body text with one of them gets a frame of its own, the note says so and *Clear* puts it back into the flow); for body text *First line* indent / flush / a large first letter,
 blank = as printed (0.109); for any translated block *keep the original*; *Format text block…* for the Polish text; for a selected illustration *Remove* (*Restore*) and *Turn into text…*, see below). Adjustments are hash-tied (`render_overrides.py`): when a page is read again they follow
 their block where that is certain (0.116); the others are not applied and the status line names them.
 
-**Move** (the fourth tab, since 0.104; `gui_move.py`, `moves.py`): blocks, illustrations and printed marks of the page given another place, for a
+**Move** (the third tab, since 0.104; `gui_move.py`, `moves.py`): blocks, illustrations and printed marks of the page given another place, for a
 translation that needs more room than the original left. While the tab is in front the mouse belongs to it (the page scrolls with the wheel and the
 bars): click selects, Shift + click adds or removes, a drag that starts beside every block (or on the original) draws a frame that selects, *All above* / *All
 below* extend the selection, *Whole page* takes everything. A drag on the rebuilt page moves the selection, the arrow keys move it by 1 px (Shift: 10; saved
@@ -405,13 +416,13 @@ Enter = Write, Cmd/Ctrl+Enter = Mark as correct, Up / Down = Previous / Next, Es
 
 **Correcting the translation by hand** (since 2026-11-19): *Format text block…* in the render window's Block tab opens the Polish of the
 selected block in a window of its own (since 0.95, `gui_textblock.TextBlockWindow`; one per render window, it follows the selection and asks about an
-unsaved text before another block or page is shown; Cmd/Ctrl+S or Cmd/Ctrl+Enter = Save text, Esc = Close). It is editable (Enter = a forced line break, kept only in a text corrected by hand, as are several spaces in a row spaces at the start of a line and empty lines, since 0.100; *Mark selection* Italic, Bold, Spaced, Sup, Centre, Plain, *Font* with the alternative fonts and *Heading size* H1-H8 - the marked words on their own line at the Book tab's *H1 … H8 ×* of the text size; H1-H4 of before 0.94 are H4-H7); *Translate* (shown instead of *Machine translation* while the unit has no translation, e.g. an illustration turned into text) sends this one unit to the model with the project's translation settings (`translate.py --only`); *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
+unsaved text before another block or page is shown; Cmd/Ctrl+S or Cmd/Ctrl+Enter = Save text, Esc = Close). It is editable (Enter = a forced line break, kept only in a text corrected by hand, as are several spaces in a row spaces at the start of a line and empty lines, since 0.100; *Mark selection* Italic, Bold, Spaced, Sup, Centre, Plain, *Font* with the alternative fonts and *Heading size* H1-H8 - the marked words on their own line at the settings' *H1 … H8 ×* of the text size; H1-H4 of before 0.94 are H4-H7); *Translate* (shown instead of *Machine translation* while the unit has no translation, e.g. an illustration turned into text) sends this one unit to the model with the project's translation settings (`translate.py --only`); *Save text* stores it as a human correction (`review/text_edits.json`, `text_edits.py`) and lays the book out again,
 *Machine translation* removes the correction. The German original is shown below it (read-only). A saved text is run through
 the translation checks (punctuation, `<i>` markup); a problem is reported in the status line, the text is saved anyway. The
-Book tab counts the corrected blocks and lists corrections whose German changed since (*Show…*: their text, *Delete them*).
+Page tab counts the corrected blocks and lists corrections whose German changed since (*Show…*: their text, *Delete them*).
 `render.py` gets the file too (*Render book…*). *Clear project data* counts it as review work (kept by default). *Mark selection* (since 2026-11-20) wraps the selected words in a markup tag - *Italic* `<i>`, *Bold* `<b>`,
 *Spaced* `<sp>` (Sperrsatz), *Wide* `<sp2>` (letters far apart, as on title pages; 0.119), *Sup* `<sup>` (a note number), *Centre* `<c>` (on their own lines, centred) - or, with *Plain*, removes the tags inside the
-selection; without a selection *Centre*, *Plain* and the heading sizes go for the whole text; *Save text* lays it out. The row *Font* (since 0.101) has *Alt font 1* `<f2>` (*Font B* before), *Alt font 2* `<f3>`, *Alt font 3* `<f4>` and *Default font*, which takes them off a selection, also in the middle of a longer marking, and leaves the other tags. The tags can also be typed. The alternative fonts are chosen in the Book tab, below Italic; blank they are Archivo Narrow Bold, Libre Bodoni Bold and Rum Raisin. The font fields list the bundled fonts by name (`typeset.LIBRARY`; *(default)* empties the field) and *…* takes a file; either is applied at once, with the other values of the tab, a typed value with *Apply*.
+selection; without a selection *Centre*, *Plain* and the heading sizes go for the whole text; *Save text* lays it out. The row *Font* (since 0.101) has *Alt font 1* `<f2>` (*Font B* before), *Alt font 2* `<f3>`, *Alt font 3* `<f4>` and *Default font*, which takes them off a selection, also in the middle of a longer marking, and leaves the other tags. The tags can also be typed. The alternative fonts are chosen in *Settings › Fonts*; blank they are Archivo Narrow Bold, Libre Bodoni Bold and Rum Raisin. The font fields list the bundled fonts by name (`typeset.LIBRARY`; *(default)* empties the field) and *…* takes a file; either is applied at once, with the other values of the tab, a typed value with *Apply*.
 
 **Glossary window** (since 2026-11-18; `gui_glossary.py`; Project > *Glossary…*, `Cmd/Ctrl+Shift+G`): the central glossary
 folder (shared by all books) with *Change…* / *Show*. *Only when it means* (0.113) is for a German word with a second meaning (`TRANSLATION.md`). Tab *Entries*: every row of the book's layer (`review/glossary.csv`) and
@@ -459,7 +470,8 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui.py` | no | main window, menu, page list, JSON tabs, recent projects |
 | `workflow.py` | yes | the state of the five steps: done, next, waiting |
 | `gui_dialogs.py` | no | new project, environment window, command dialog |
-| `gui_prompt.py` | no | the translation prompt and rules of one book |
+| `gui_settings.py` | no | `SettingsWindow`: all settings of the project; `summary`: a line of them for the run windows |
+| `gui_prompt.py` | no | `PromptEditor`: the translation prompt and rules of one book (*Settings › Prompt*) |
 | `gui_word.py` | no | the word window: correct the marked words of a page one after another |
 | `gui_correction.py` | no | the OCR correction window: page image with marks (editor in stage C); `compose_marks` needs only PIL |
 | `forward.py` | yes | forward autocorrect: the later flags with the same OCR word get a human's correction |

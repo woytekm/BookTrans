@@ -139,6 +139,7 @@ class MainWindow(tk.Tk):
         if MAC:
             self.createcommand('tk::mac::Quit', self.quit_app)
             self.createcommand('tk::mac::ShowAbout', self.show_about)     # BookTrans > About BookTrans
+            self.createcommand('tk::mac::ShowPreferences', self.open_settings)       # BookTrans > Settings…
         self.show_welcome()
         if project_path:
             self.after(50, lambda: self.open_project(project_path))
@@ -164,14 +165,14 @@ class MainWindow(tk.Tk):
         p = tk.Menu(m, tearoff=False)
         m.add_cascade(label='Project', menu=p)
         p.add_command(label='Check environment…', accelerator='%s+E' % MOD_LABEL, command=self.check_env)
-        p.add_command(label='Change input folder…', command=self.change_input)
+        p.add_command(label='Settings…', accelerator='%s+,' % MOD_LABEL, command=self.open_settings)
         p.add_command(label='Scan settings…', command=self.open_scans)
         p.add_command(label='Run pipeline…', accelerator='%s+Shift+R' % MOD_LABEL, command=self.run_pipeline)
         p.add_command(label='Apply corrections to the text…', accelerator='%s+Shift+O' % MOD_LABEL, command=self.rerun_ocrfix)
         p.add_command(label='Corrections set aside…', command=self.show_set_aside)
         p.add_command(label='Run translation…', accelerator='%s+Shift+T' % MOD_LABEL, command=self.run_translation)
         p.add_command(label='Render pages…', accelerator='%s+Shift+P' % MOD_LABEL, command=self.open_render)
-        p.add_command(label='Translation prompt…', command=self.edit_prompt)
+        p.add_command(label='Translation prompt…', command=lambda: self.open_settings('prompt'))
         p.add_command(label='Glossary…', accelerator='%s+Shift+G' % MOD_LABEL, command=self.open_glossary)
         p.add_command(label='Pipeline command…', command=self.show_command)
         p.add_command(label='Reload from disk', accelerator='%s+R' % MOD_LABEL, command=self.reload)
@@ -194,7 +195,7 @@ class MainWindow(tk.Tk):
         self.bind_all('<%s-P>' % MOD, lambda _e: self.open_render())
         self.bind_all('<%s-G>' % MOD, lambda _e: self.open_glossary())
         for key, fn in (('n', self.new_project), ('o', self.open_dialog), ('e', self.check_env), ('r', self.reload),
-                        ('f', lambda: (self.find_entry.focus_set(), self.find_entry.selection_range(0, 'end')))):
+                        ('comma', self.open_settings), ('f', lambda: (self.find_entry.focus_set(), self.find_entry.selection_range(0, 'end')))):
             self.bind_all('<%s-%s>' % (MOD, key), lambda _e, fn=fn: fn())
         if not MAC:
             self.bind_all('<Control-q>', lambda _e: self.quit_app())
@@ -334,11 +335,20 @@ class MainWindow(tk.Tk):
         except TypeError:
             return []
 
+    def remembered(self, key, default=None):
+        return self._remembered().get(key, default)
+
+    def remember(self, **values):
+        write_json(RECENT_FILE, {**self._remembered(), **values})
+
     def _dont_ask_outdated(self):
         try:
-            write_json(RECENT_FILE, {**self._remembered(), 'ask_outdated': False})
+            self.remember(ask_outdated=False)
         except OSError as e:
             self.status('Could not remember this: %s' % e, 'warn')
+        w = getattr(self, 'settings_window', None)
+        if w is not None and w.winfo_exists():
+            w.vars['program', 'ask_outdated'].set(False)
 
     def _remember(self, path):
         if RECENT_FILE == HOME_RECENT and is_temporary(path):   # a test project never pushes the user's own out of the list
@@ -628,7 +638,7 @@ class MainWindow(tk.Tk):
 
     def _can_close_windows(self):
         """False when the user cancels because a window has unsaved changes."""
-        for w in (getattr(self, 'prompt_window', None), getattr(self, 'scans_window', None)):
+        for w in (getattr(self, 'settings_window', None), getattr(self, 'scans_window', None)):
             if w is not None and w.winfo_exists() and not w.close():
                 return False
         w = getattr(self, 'render_window', None)
@@ -659,10 +669,10 @@ class MainWindow(tk.Tk):
                 rw.run.stop()
             w.destroy()
         self.render_window = None
-        for w in (getattr(self, 'glossary_window', None), getattr(self, 'scans_window', None), getattr(self, 'prompt_window', None)):
+        for w in (getattr(self, 'glossary_window', None), getattr(self, 'scans_window', None), getattr(self, 'settings_window', None)):
             if w is not None and w.winfo_exists():
                 w.destroy()
-        self.prompt_window = None
+        self.settings_window = None
         self.scans_window = None
         self.glossary_window = None
 
@@ -854,23 +864,32 @@ class MainWindow(tk.Tk):
         window opens with "collect glossary candidates" ticked."""
         self._open_run_window('translate', harvest=harvest)
 
-    def edit_prompt(self):
-        """The translation prompt and rules of this project (one window)."""
+    def open_settings(self, area=None):
+        """The settings of the project (one window), at ``area`` (``gui_settings.AREAS``) or where it was."""
         if not self.project:
             return
-        w = getattr(self, 'prompt_window', None)
+        w = getattr(self, 'settings_window', None)
         if w is not None and w.winfo_exists():
             w.deiconify()
             w.lift()
+            if area:
+                w.show(area)
             return
-        from gui_prompt import PromptWindow
-        self.prompt_window = PromptWindow(self, self.project, on_saved=self._prompt_saved)
+        from gui_settings import SettingsWindow
+        self.settings_window = SettingsWindow(self, self.project, area, on_saved=self._settings_saved)
 
-    def _prompt_saved(self):
+    def _settings_saved(self, groups):
+        """``groups``: what was stored in the settings window.  The windows that show it follow."""
         self._fill_steps()
         w = getattr(self, 'run_window', None)
-        if w is not None and w.winfo_exists() and w.mode == 'translate':
-            w.prompt_changed()
+        if w is not None and w.winfo_exists():
+            w.settings_changed()
+        w = getattr(self, 'render_window', None)
+        if w is not None and w.winfo_exists() and 'render' in groups:
+            w.settings_changed()
+        w = getattr(self, 'glossary_window', None)
+        if w is not None and w.winfo_exists() and 'program' in groups:
+            w.reload()
 
     def open_glossary(self):
         """The glossary window (one per project): central glossary, this book's layer, harvested candidates."""
@@ -906,12 +925,11 @@ class MainWindow(tk.Tk):
             w.destroy()
         unsaved = lambda: sorted(n for n, cw in self.windows.items() if cw.dirty)
         if mode == 'translate':
-            self.run_window = TranslateWindow(self, self.project, on_done=self._pipeline_done, unsaved=unsaved, harvest=harvest,
-                                              edit_prompt=self.edit_prompt)
+            self.run_window = TranslateWindow(self, self.project, on_done=self._pipeline_done, unsaved=unsaved, harvest=harvest)
         else:
             self.run_window = RunWindow(self, self.project, on_done=self._pipeline_done, mode=mode, unsaved=unsaved,
                                         redo=self._selected_scan() if mode == 'pipeline' else '',
-                                        ask=self._remembered().get('ask_outdated', True), dont_ask=self._dont_ask_outdated)
+                                        ask=self.remembered('ask_outdated', True), dont_ask=self._dont_ask_outdated)
 
     def _pipeline_done(self):
         self.reload()
@@ -937,21 +955,21 @@ class MainWindow(tk.Tk):
         # the first row is selected by itself when a project opens: then the window opens where it was left
         self.render_window = RenderWindow(self, self.project, page=None if str(page) == first else page)
 
-    def change_input(self):
-        """Show / change the folder with the TIFF scans (saved in project.json)."""
-        if not self.project:
-            return
+    def choose_input(self, parent):
+        """Change the folder with the TIFF scans (Settings › Project; saved in project.json).  -> True when it was changed."""
         w = getattr(self, 'run_window', None)
         if w is not None and w.winfo_exists() and w.run is not None and w.run.running:
-            messagebox.showinfo('A run is in progress', 'Wait until the running %s has finished.' % w.WHAT, parent=self)
-            return
-        if change_input_dir(self, self.project):
-            self._header()
-            if self.index is None:
-                self._fill_scans()
-            if w is not None and w.winfo_exists() and hasattr(w, 'refresh_input'):
-                w.refresh_input()
-            self.status('Input folder: %s' % self.project.input_dir, 'ok')
+            messagebox.showinfo('A run is in progress', 'Wait until the running %s has finished.' % w.WHAT, parent=parent)
+            return False
+        if not change_input_dir(parent, self.project):
+            return False
+        self._header()
+        if self.index is None:
+            self._fill_scans()
+        if w is not None and w.winfo_exists() and hasattr(w, 'input_changed'):
+            w.input_changed()
+        self.status('Input folder: %s' % self.project.input_dir, 'ok')
+        return True
 
     def clear_project(self):
         """Remove the results of processing (pipeline output, translation, rendered pages; optionally the translation

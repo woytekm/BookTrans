@@ -144,6 +144,7 @@ write into it.
 | `src/booktrans/gui.py` | **GUI main window**: projects, page list with OCR-correction counts, the page JSON in three views (`GUI.md`) |
 | `src/booktrans/workflow.py` | toolkit-free: which of the five steps of a book are done and which is next (`GUI.md`, section 8) |
 | `src/booktrans/gui_dialogs.py`, `gui_correction.py`, `gui_widgets.py` | new-project / environment / command dialogs; the OCR correction window (page image with marks, zoom, review-JSON editor, decisions); shared Tk widgets, colours, dark theme |
+| `src/booktrans/gui_settings.py` | Tk: the settings window (0.123): every setting of the book, by area; `gui_prompt.py` is its prompt editor |
 | `src/booktrans/gui_run.py` | Tk: run windows: `RunWindow` (Run pipeline; mode `ocrfix`: Apply to text), `TranslateWindow` (Run translation) |
 | `src/booktrans/project.py` | toolkit-free: project folder, `project.json` (pipeline parameters, translation settings), the `booktrans.py`, `ocrfix.py` and `translate.py` commands |
 | `src/booktrans/carry.py` | moves edits and decisions to a new OCR text of the same passage (`review/ocr_texts.json`); used by the GUI on loading and by `ocrfix.py run` |
@@ -354,6 +355,9 @@ laid out again; *Render book…* runs `render.py` (pages, resolution, PDF) -> `<
 **Also 2026-11-18: input folder** of an open project shown in the header and the Run pipeline window, changeable (Project >
 Change input folder…). **Clear project data** (Project menu): pipeline output, translation and rendered pages removed for a fresh start;
 optionally the translation cache and the review work; settings kept (`GUI.md` section 8).
+
+**Then 2026-12-27: one settings window** (0.123; `gui_settings.py`, `GUI.md` section 8): the settings of all stages moved out of the run windows and the
+render window's *Book* tab. A new setting goes into `project.DEFAULT_*` with its check and into one area of `gui_settings.py`; a test compares the two.
 
 **Next** (`GUI.md` sections 6, 8, 10), suggested order:
 1. ~~A "re-run OCR correction" button~~ **done 2026-11-17** (*Re-run OCR correction…* next to *Run pipeline…*, Cmd/Ctrl+Shift+O: stage 5
