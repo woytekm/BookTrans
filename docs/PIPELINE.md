@@ -23,6 +23,9 @@ This document distinguishes the intended pipeline from the currently implemented
    nothing to its left, no other large letter beside it, and clean paper around it. It is read alone (four readings; unreadable: no
    initial). Stages 1 and 2 then work on a copy of the page without the letter, and stage 2 puts it back in front of the first word
    (`join`). On 480 pages of five books: all 5 there are, and one wrong candidate, on a map, that is not read as a letter.
+   Then **lines with their letters far apart** (`areas.find_spaced`, since 0.119; not on contents pages): at least six pieces as large as
+   letters on one row, one distance between them (0.4 of their height or more), clean paper around, readable once the letters are moved
+   together (`closed_up`), and not read as well the usual way. They are handled like text areas marked by hand (detector `spaced`).
    Then use OpenCV thresholding and morphology to propose coarse text regions.
    The outer side of a page is ignored (65 px, `illustrations.edge_margins`), widened over a detected band of
    **stacked page edges** (`illustrations.book_edge`: vertical lines with an unbroken run of 8 % of the page height,

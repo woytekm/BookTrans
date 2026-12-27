@@ -10,17 +10,21 @@ right when the tilt, the resolution of the analysis or the fold changes; ``role`
 
 What an area does (the rest of the page is analysed as always):
 
-* stage 1 paints the areas over in paper colour before it looks for pictures and text, and adds them afterwards; a picture
+* stage 1 paints the areas over in the colour of the paper around them before it looks for pictures and text, and adds them afterwards; a picture
   it still finds across a picture area gives way to it;
 * a text area over a picture, found or marked, is a hole in it: the text is read, and ``docmodel`` blanks that part of the
   picture (``blank``).  A found picture with nothing drawn on that side of the text just ends at the text;
 * stage 2 reads a text area alone and makes one region of it, whatever its lines look like;
 * on a page whose type was set to ``contents`` a text area without a role, an ``entry`` or a ``heading`` is not read alone:
   it says which lines belong together (``contents.entries``), and the entry gets the page number on its line;
+* a line with its letters far apart (*V e r l a g*) is read with the letters moved together (``closed_up``); stage 1 finds such
+  lines by itself, too (``find_spaced``), and treats them like marked ones;
 * stages 3 and 4 neither drop it as noise nor join it to a neighbour on the page.
 """
+import difflib
 import re
 
+import cv2
 import numpy as np
 
 KINDS = ('text', 'picture')
@@ -28,6 +32,7 @@ ROLES = ('heading', 'caption', 'paragraph', 'footnote')
 PAGE_TYPES = {'text': ROLES, 'contents': ('entry', 'heading', 'paragraph')}      # a page's type decides what can be marked on it
 ALL_ROLES = tuple(dict.fromkeys(r for roles in PAGE_TYPES.values() for r in roles))
 LINE_TYPE = {'heading': 'heading_line', 'caption': 'caption_line', 'paragraph': 'body_line', 'footnote': 'footnote_or_footer'}
+FAR = .4                   # letters this far apart (x the height of the row) are moved together to be read
 MIN_SIDE = 12              # px of the working page: what is left of a picture beside an area must be larger
 
 
@@ -130,15 +135,46 @@ def on_page(areas, scan_size, offset, page_size, matrix):
 
 # ---------------------------------------------------------------- stage 1
 def paint_over(img, areas, f=1.0):
-    """A copy of ``img`` with the areas in paper colour (``f``: its pixels per pixel of the areas)."""
+    """A copy of ``img`` with the areas in the colour of the paper around each (``f``: its pixels per pixel of the areas)."""
     if not areas:
         return img
     from imgutil import paper_color
     out, paper = img.copy(), paper_color(img)
     for a in areas:
         x1, y1, x2, y2 = (int(round(v * f)) for v in a['box'])
-        out[y1:y2, x1:x2] = paper
+        out[y1:y2, x1:x2] = _ground(img, max(0, x1), max(0, y1), min(img.shape[1], x2), min(img.shape[0], y2), paper, f)
     return out
+
+
+def _ground(img, x1, y1, x2, y2, paper, f):
+    """Paper for a box, running from the shade at its left to the one at its right and from top to bottom: in one colour on a page
+    that gets darker to one side, the edges of the box looked like ink.  Where no paper is beside it: ``paper``."""
+    h, w = y2 - y1, x2 - x1
+    if h <= 0 or w <= 0:
+        return np.zeros((max(h, 0), max(w, 0), 3), img.dtype)
+    n, paper = max(4, int(round(6 * f))), np.array(paper, np.float32)
+
+    def shade(strip, along):
+        """The paper along one side: light parts of the strip beside it, smoothed."""
+        if not strip.size:
+            return None
+        line = np.percentile(strip, 75, axis=1 - along).astype(np.float32)
+        k = min(len(line), max(3, int(round(40 * f)))) | 1
+        line = cv2.blur(cv2.copyMakeBorder(line.reshape(-1, 1, 3), k // 2, k // 2, 0, 0, cv2.BORDER_REPLICATE), (1, k))[k // 2:len(line) + k // 2, 0]
+        return line if line.mean(1).min() > .75 * paper.mean() else None
+    a, b = shade(img[y1:y2, max(0, x1 - n):x1], 0), shade(img[y1:y2, x2:x2 + n], 0)
+    c, d = shade(img[max(0, y1 - n):y1, x1:x2], 1), shade(img[y2:y2 + n, x1:x2], 1)
+    a, b = (a if a is not None else b), (b if b is not None else a)
+    c, d = (c if c is not None else d), (d if d is not None else c)
+    u, v = np.linspace(0, 1, w, dtype=np.float32)[None, :, None], np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
+    across = a[:, None] * (1 - u) + b[:, None] * u if a is not None else None
+    down = c[None] * (1 - v) + d[None] * v if c is not None else None
+    if across is None and down is None:
+        return np.broadcast_to(paper.astype(img.dtype), (h, w, 3))
+    if across is None or down is None:
+        return np.clip(down if across is None else across, 0, 255).astype(img.dtype)
+    near_x, near_y = np.minimum(u * w, (1 - u) * w) + 1, np.minimum(v * h, (1 - v) * h) + 1      # each side counts most beside it
+    return np.clip((across * near_y + down * near_x) / (near_x + near_y), 0, 255).astype(img.dtype)
 
 
 def cut_pictures(pictures, areas, page):
@@ -159,7 +195,7 @@ def cut_pictures(pictures, areas, page):
 def regions(areas):
     """Stage 1 regions of the areas."""
     return [{'bbox': list(a['box']), 'detector': 'marked', 'marked': True, 'type': 'image_or_drawing'} if a['kind'] == 'picture' else
-            {'bbox': list(a['box']), 'detector': 'marked', 'marked': True, 'type': 'text', 'role': a.get('role') or '',
+            {'bbox': list(a['box']), 'detector': 'spaced' if a.get('spaced') else 'marked', 'marked': True, 'type': 'text', 'role': a.get('role') or '',
              'text': '', 'ocr_confidence': 0, 'ocr_line_height': 0} for a in areas]
 
 
@@ -201,8 +237,161 @@ def without_edges(lines):
     return lines
 
 
+def closed_up(img):
+    """The rows of an area whose letters stand far apart (*V e r l a g*), with the letters moved together: [(image, top of the row, places)];
+    ``places``: (first column in the image, last, how far it was moved).  [] when no row is set like that.  Tesseract takes
+    such letters for specks, or for words of their own."""
+    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    _, bw = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    if bw.mean() > .35 * 255:
+        return []
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
+    tall = sorted(s[3] for s in stats[1:])[-max(1, (n - 1) // 4):]
+    high = float(np.median(tall)) if n > 1 else 0
+    good = np.zeros(n, bool)
+    for i in range(1, n):
+        good[i] = stats[i][4] >= max(9, .003 * high * high)
+    ink = good[labels]
+    rows = [r for r in _runs(ink.any(1), .25 * high) if r[1] - r[0] >= .4 * high]
+    out, spaced = [], False
+    for y1, y2 in rows:
+        tall = y2 - y1
+        letters = _runs(ink[y1:y2].any(0), 0)
+        gaps = [b[0] - a[1] for a, b in zip(letters, letters[1:])]
+        wide = [g for g in gaps if g > .2 * tall]                       # (a letter in two pieces has a small gap inside)
+        usual = float(np.median(wide)) if len(wide) >= 4 else 0
+        if usual < FAR * tall or len(wide) < .6 * len(gaps):
+            out.append((img[max(0, y1 - tall // 4):y2 + tall // 4], max(0, y1 - tall // 4), [(0, img.shape[1], 0)]))
+            continue
+        spaced = True
+        top, foot, pad = max(0, y1 - tall // 4), min(img.shape[0], y2 + tall // 4), int(.1 * tall)
+        paper = np.percentile(img[top:foot].reshape(-1, 3), 75, axis=0).astype(np.uint8)
+        # pieces are cut in the middle of the gaps at most ``pad`` away from the letters
+        parts, places, at = [], [], 0
+        for k, (a, b) in enumerate(letters):
+            gap = letters[k + 1][0] - b if k + 1 < len(letters) else 0
+            new = gap if gap <= .2 * tall else int(.7 * tall) if gap > 1.35 * usual else int(.2 * tall)
+            left = min(pad, (letters[k][0] - letters[k - 1][1]) // 2) if k else min(pad, a)
+            right = min(pad, gap // 2) if gap else min(pad, img.shape[1] - b)
+            parts.append(img[top:foot, a - left:b + right])
+            places.append((at, at + b + right - a + left, a - left - at))
+            at += b + right - a + left
+            blank = new - right - min(pad, gap // 2) if gap else 0
+            if blank > 0:
+                parts.append(np.full((foot - top, blank, 3), paper, np.uint8))
+                at += blank
+        out.append((np.hstack(parts), top, places))
+    return out if spaced else []
+
+
+def _runs(on, join):
+    """Stretches of a row of booleans that are on; gaps up to ``join`` do not part them."""
+    e = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0])).reshape(-1, 2).tolist()
+    out = []
+    for a, b in e:
+        if out and a - out[-1][1] <= join:
+            out[-1][1] = b
+        else:
+            out.append([a, b])
+    return out
+
+
+def _spaced_lines(page, box, lang, scale, hires, f):
+    """The lines of an area with widely spaced letters (``closed_up``), in page pixels."""
+    from stage2 import ocr_lines
+    img, f = (hires, f) if hires is not None and f > 1 else (page, 1.0)
+    x0, y0 = max(0, int(round(box[0] * f))), max(0, int(round(box[1] * f)))
+    out = []
+    if img is None:
+        return out
+    for row, top, places in closed_up(img[y0:int(round(box[3] * f)), x0:int(round(box[2] * f))]):
+        def back(b):
+            move = [min(places, key=lambda p: max(p[0] - v * f, v * f - p[1], 0))[2] for v in (b[0], b[2])]
+            return [int(round((b[0] * f + move[0] + x0) / f)), int(round(b[1] + (top + y0) / f)),
+                    int(round((b[2] * f + move[1] + x0) / f)), int(round(b[3] + (top + y0) / f))]
+        lines = ocr_lines(row, [0, 0, row.shape[1] / f, row.shape[0] / f], lang, context=0, scale=scale, hires=row if f > 1 else None, f=f, psm=7)
+        out += [dict(l, bbox=back(l['bbox']), words=[dict(w, bbox=back(w['bbox'])) for w in l['words']],
+                     **({'spaced': True} if len(places) > 1 else {})) for l in lines]
+    return rows(out)
+
+
+def find_spaced(page, margins, lang, scale=2.0, hires=None, f=1.0):
+    """Lines printed with the letters far apart (*V e r l a g*), which the search for text takes for specks: areas like those marked
+    by hand, with ``spaced``.  Such a line stands alone on clean paper, has one distance between its letters, and can be read once
+    they are moved together, with about as many letters as there are pieces.  A line the usual reading gets as well is left to it."""
+    from stage2 import ocr_lines
+    out = []
+    for box, n in _letter_rows(page, margins):
+        got = _spaced_lines(page, box, lang, scale, hires() if hires else None, f)
+        text = ''.join(c for l in got for c in l['text'] if c.isalnum())
+        if len(got) == 1 and got[0].get('spaced') and got[0]['confidence'] >= 75 and .7 * n <= len(text) <= 1.5 * n:
+            usual = ' '.join(l['text'] for l in ocr_lines(page, box, lang, psm=6, scale=scale) if l['confidence'] >= 60)
+            if len(usual.split()) <= len(got[0]['text'].split()) and difflib.SequenceMatcher(None, usual, got[0]['text']).ratio() >= .85:
+                continue
+            out.append({'kind': 'text', 'role': '', 'box': box, 'spaced': True})
+    return out
+
+
+def _letter_rows(page, margins):
+    """[(box, pieces)] of rows of at least six pieces as large as letters, evenly far apart, with nothing else near them."""
+    gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY)
+    H, W = gray.shape
+    bw = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 41, 15)
+    stats = cv2.connectedComponentsWithStats(bw, 8)[2][1:]
+    all_ = np.array([(x, y, x + w, y + h) for x, y, w, h, a in stats.tolist() if a >= 8] or [(0, 0, 0, 0)])
+    big = all_[(all_[:, 3] - all_[:, 1] >= 9) & (all_[:, 3] - all_[:, 1] <= 60) & (all_[:, 2] - all_[:, 0] <= 70) &
+               (all_[:, 1] >= margins[1]) & (all_[:, 3] <= H - margins[3])]
+    big = big[np.argsort(big[:, 0])]
+    used, out = np.zeros(len(big), bool), []
+    for i in range(len(big)):
+        if used[i]:
+            continue
+        row = [i]
+        while True:
+            x1, y1, x2, y2 = big[row[-1]]
+            high = max(big[k][3] - big[k][1] for k in row)
+            apart = [big[b][0] - big[a][2] for a, b in zip(row, row[1:])]
+            reach = max(2.2 * high, 3 * np.median(apart) if len(apart) > 2 else 0)            # over the space between words
+            on = ~used & (big[:, 0] > x1) & (big[:, 0] - x2 < reach) & \
+                (np.minimum(big[:, 3], y2) - np.maximum(big[:, 1], y1) >= .6 * np.minimum(big[:, 3] - big[:, 1], y2 - y1))
+            on[row] = False
+            nxt = np.flatnonzero(on)
+            if not len(nxt):
+                break
+            row.append(int(nxt[0]))
+        if len(row) < 6:
+            continue
+        b = big[row]
+        if ((b[:, 0] >= margins[0]) & (b[:, 2] <= W - margins[2])).mean() < .8:      # a letter may stand in the margin, not a row
+            used[row] = True
+            continue
+        high = float(np.percentile(b[:, 3] - b[:, 1], 75))
+        gaps = b[1:, 0] - np.maximum.accumulate(b[:, 2])[:-1]
+        wide = gaps[gaps > .2 * high]
+        if len(wide) < 5 or len(wide) < .8 * len(gaps) or np.median(wide) < FAR * high or \
+                np.mean(abs(wide - np.median(wide)) <= max(3, .3 * np.median(wide))) < .65:
+            continue
+        x1, y1, x2, y2 = b[:, 0].min(), b[:, 1].min(), b[:, 2].max(), b[:, 3].max()
+        slope = np.polyfit(b[:, 0], b[:, 3], 1)[0]                    # the page may be a little askew
+        level = b[:, 3] - slope * b[:, 0]
+        if abs(slope) > .05 or level.max() - level.min() > .9 * high:
+            continue
+        used[row] = True
+        pad = int(.4 * high)
+        box = [int(max(0, x1 - pad)), int(max(0, y1 - pad)), int(min(W, x2 + pad)), int(min(H, y2 + pad))]
+        near = (all_[:, 0] < box[2]) & (all_[:, 2] > box[0]) & (all_[:, 1] < box[3]) & (all_[:, 3] > box[1])
+        inside = near & (all_[:, 1] >= y1 - 2) & (all_[:, 3] <= y2 + 2)
+        part, ink = gray[box[1]:box[3], box[0]:box[2]], bw[box[1]:box[3], box[0]:box[2]]
+        ground = part[cv2.dilate(ink, np.ones((5, 5), np.uint8)) == 0]
+        if (near & ~inside).sum() > 2 or ground.size < 50 or np.percentile(ground, 95) - np.percentile(ground, 5) > 60:
+            continue
+        out.append((box, len(row)))
+    return out
+
+
 def read(page, box, lang, scale=2.0, hires=None, f=1.0):
-    """The lines of a text area, read alone: as a block and, when that gives a single row or none, also as one line."""
+    """The lines of a text area, read alone: as a block and, when that gives a single row or none, also as one line; one with
+    widely spaced letters also with the letters moved together."""
     from stage2 import ocr_lines
     get = lambda psm: without_edges(rows(ocr_lines(page, box, lang, context=0, scale=scale, hires=hires, f=f, psm=psm)))
     best = get(6)
@@ -210,7 +399,14 @@ def read(page, box, lang, scale=2.0, hires=None, f=1.0):
         one = get(7)
         if score(one) > score(best):
             best = one
-    return best
+    apart = _spaced_lines(page, box, lang, scale, hires, f)
+    if not apart:
+        return best
+    letters = lambda ls: sum(c.isalnum() for l in ls for c in l['text'])
+    sure = lambda ls: sum(l['confidence'] * len(l['text']) for l in ls) / max(1, sum(len(l['text']) for l in ls))
+    if letters(apart) >= .8 * letters(best) and sure(apart) > sure(best):       # letters read as words of their own make a longer text
+        return apart
+    return apart if score(apart) > score(best) else best
 
 
 def region(lines, role, others, images, page_h, page):
@@ -222,6 +418,8 @@ def region(lines, role, others, images, page_h, page):
     if not typ:
         types = [l['type'] for l in lines]
         typ = max(sorted(set(types)), key=types.count)
+        if typ == 'footnote_or_footer' and all(l.get('spaced') for l in lines):       # the publisher at the foot of a title page
+            typ = 'body_line'
     for i, ln in enumerate(lines):
         ln.update(type=typ, paragraph_break=i == 0, paragraph_break_reason='marked_by_hand' if i == 0 else None,
                   classification_reason='area marked by hand', classification_confidence=1.0)

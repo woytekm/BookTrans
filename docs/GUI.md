@@ -410,7 +410,7 @@ unsaved text before another block or page is shown; Cmd/Ctrl+S or Cmd/Ctrl+Enter
 the translation checks (punctuation, `<i>` markup); a problem is reported in the status line, the text is saved anyway. The
 Book tab counts the corrected blocks and lists corrections whose German changed since (*Show…*: their text, *Delete them*).
 `render.py` gets the file too (*Render book…*). *Clear project data* counts it as review work (kept by default). *Mark selection* (since 2026-11-20) wraps the selected words in a markup tag - *Italic* `<i>`, *Bold* `<b>`,
-*Spaced* `<sp>` (Sperrsatz), *Sup* `<sup>` (a note number), *Centre* `<c>` (on their own lines, centred) - or, with *Plain*, removes the tags inside the
+*Spaced* `<sp>` (Sperrsatz), *Wide* `<sp2>` (letters far apart, as on title pages; 0.119), *Sup* `<sup>` (a note number), *Centre* `<c>` (on their own lines, centred) - or, with *Plain*, removes the tags inside the
 selection; without a selection *Centre*, *Plain* and the heading sizes go for the whole text; *Save text* lays it out. The row *Font* (since 0.101) has *Alt font 1* `<f2>` (*Font B* before), *Alt font 2* `<f3>`, *Alt font 3* `<f4>` and *Default font*, which takes them off a selection, also in the middle of a longer marking, and leaves the other tags. The tags can also be typed. The alternative fonts are chosen in the Book tab, below Italic; blank they are Archivo Narrow Bold, Libre Bodoni Bold and Rum Raisin. The font fields list the bundled fonts by name (`typeset.LIBRARY`; *(default)* empties the field) and *…* takes a file; either is applied at once, with the other values of the tab, a typed value with *Apply*.
 
 **Glossary window** (since 2026-11-18; `gui_glossary.py`; Project > *Glossary…*, `Cmd/Ctrl+Shift+G`): the central glossary

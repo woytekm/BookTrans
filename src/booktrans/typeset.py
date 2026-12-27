@@ -414,12 +414,13 @@ def _pieces_of(text, font, track=0.0):
 
 # ---------------------------------------------------------------- emphasis inside a paragraph
 HTAGS = tuple('h%d' % n for n in range(1, 9))
-TAGS = ('i', 'b', 'sp') + tuple(EXTRA_FONTS) + ('sup', 'c') + HTAGS   # italic, bold, Sperrsatz, alternative fonts, superscript, centred, heading sizes
+TAGS = ('i', 'b', 'sp', 'sp2') + tuple(EXTRA_FONTS) + ('sup', 'c') + HTAGS   # italic, bold, Sperrsatz, alternative fonts, superscript, centred, heading sizes
 TAG = re.compile(r'</?(%s)>' % '|'.join(TAGS))
 # <h1>…<h8>: size × the text's size (a project can change them).  Until 0.93 there were four, 2.0 to 1.1: now <h4>…<h7>
 HEADING_SCALE = {1: 4.0, 2: 3.2, 3: 2.5, 4: 2.0, 5: 1.6, 6: 1.3, 7: 1.1, 8: 0.9}
 HEADING_RANGE = (0.5, 8.0)
 _HSTYLE = re.compile(r'^(sup_)?h([1-8])_')
+SP2_EM = 0.25                    # ... of <sp2>, letters set far apart as on title pages; its word spaces grow, too
 SP_EM = 0.16                     # extra letter-spacing of <sp> (Sperrsatz, the German emphasis by spacing), in em
 SUP_SCALE = 0.62                 # size of <sup> (a note number) relative to the line
 SUP_RAISE = 0.36                 # how far <sup> sits above the baseline, in the line's size
@@ -552,6 +553,7 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
                 lead[wi] += extra[wi - 1] + 1
                 extra[wi - 1] = 0
     base_size = fonts_for(base_style).size
+    more = lambda t: SP2_EM / SP_EM * sp_track if 'sp2' in t else sp_track if 'sp' in t else 0.0
     out = []
     plain = [''.join(c for c, _ in w) for w in words]
     for wi, w in enumerate(words):
@@ -570,14 +572,14 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
         if len(runs) == 1:
             t = runs[0][1]
             st = _style_of(base_style, t)
-            tr = (track + (sp_track if 'sp' in t else 0.0)) * hs
+            tr = (track + more(t)) * hs
             ps = pieces_of(word, fonts_for(st), tr)
             ps[-1]['brk'] = end
         else:
             ps = []
             for ri, (rt, t) in enumerate(runs):
                 st = _style_of(base_style, t)
-                tr = (track + (sp_track if 'sp' in t else 0.0)) * hs
+                tr = (track + more(t)) * hs
                 ps.append({'t': rt, 'w': text_width(fonts_for(st), rt) + tr * len(rt), 'brk': 'join', 'track': tr})
                 ps[-1]['_t'] = t
             ps[-1]['brk'] = end
@@ -590,6 +592,11 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
                 ps[-1]['w'] += ps[-1]['hx']
         elif mid[wi]:                         # nor is a centred one
             ps = _merge_soft(ps)
+        if 'sp2' in w[-1][1]:                 # after the last letter: nothing at the end of a line, twice as much before a word
+            wide = more(w[-1][1]) * hs
+            on = end in ('space', 'glue') and 'sp2' in words[wi + 1][0][1]
+            ps[-1]['w'] += wide if on else 0.0
+            ps[-1]['hx'] = ps[-1].get('hx', 0.0) + wide * (2 if on else 1)
         _add_spaces(ps, extra[wi], lead[wi])
         for p in ps:
             t = p.pop('_t', runs[0][1])
@@ -597,7 +604,7 @@ def styled_pieces(text, fonts_for, base_style, track=0.0, sp_track=0.0):
             st = _style_of(base_style, t)
             if st != base_style:
                 p['style'] = st
-            if 'sp' in t:
+            if 'sp' in t or 'sp2' in t:
                 p['sp'] = True
         out += ps
     return out

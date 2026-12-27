@@ -131,6 +131,16 @@ def fit_track(blocks, font, scale, size, max_em=FIT_MAX_EM):
     return float(min(max(np.median(gaps), 0.0), max_em * size))
 
 
+SPACED_PART = 0.5                # letters printed far apart are set with this part of the space, which reads better
+
+
+def printed_spacing(block, font, scale, size):
+    """Letter-spacing (px) of a block printed with its letters far apart (``spaced``): ``SPACED_PART`` of what it was."""
+    gaps = [((ln['bbox'][2] - ln['bbox'][0]) - text_width(font, ln['text'].strip()) / scale) / (len(ln['text'].strip()) - 1)
+            for ln in block['lines'] if len(ln['text'].strip()) > 1]
+    return SPACED_PART * float(min(max(np.median(gaps) if gaps else 0.0, 0.0), size))
+
+
 def line_tops(block, pitch=None, lines=None):
     """Top y of every original line of a block (or of ``lines``, a subset), regularised to the line pitch (OCR line
     boxes jitter by a pixel or two with the letters in them); a line clearly off the grid keeps its own top.
@@ -1034,6 +1044,7 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                     return Wc, lines, relaxed
         return None
 
+    wide = first.get('spaced') and '<sp' not in text and tracking is None        # printed with the letters far apart
     chosen = None
     # a caption keeps its original line count if a slightly smaller size (down to 90 %) allows it, before it takes
     # extra lines from the free space
@@ -1051,6 +1062,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
             track0 = tracking * size
         elif base_track_em is not None:
             track0 = base_track_em * size
+        elif wide:
+            track0 = printed_spacing(first, fonts.get(style, size * M), M, size)
         elif not upper:                               # fit the letter-spacing to the original line widths
             track0 = fit_track([first], fonts.get(style, size * M), M, size)
         else:                                         # letter-space capitals up to the original line widths
@@ -1061,7 +1074,7 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                 if n > 3:
                     gaps.append(((ln['bbox'][2] - ln['bbox'][0]) - text_width(font, ln['text'].strip()) / M) / (n - 1))
             track0 = float(min(max(np.median(gaps) if gaps else 0.0, 0.0), 0.25 * size))
-        for tf in ((1.0, 0.5, 0.0) if track0 > 0 else (1.0,)):
+        for tf in ((1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1, 0.0) if wide else (1.0, 0.5, 0.0) if track0 > 0 else (1.0,)):
             res = fit(size, track0 * tf, cps, wset)
             if res:
                 chosen = (shrink, res[0], res[1], res[2], size, track0 * tf)
@@ -1121,6 +1134,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         if emit:
             report['warnings'].append('%s: needs %d lines, frame holds %d (overflow)' % (uid, len(lines), max_lines(size)))
     shrink, Wc, lines, relaxed, size, track = chosen
+    if wide:                                          # the space after the last letter is not part of the line
+        lines = [dict(l, width=l['width'] - track * M) for l in lines]
     pitch_s, room = pitch_at(size), max_lines(size)
     if entry_pitch:
         pitch_s, room = entry_pitch, len(lines)

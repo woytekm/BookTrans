@@ -146,6 +146,11 @@ Untranslated body paragraphs keep their pixels.
   (report `notes_found`), also those of many lines. Only blocks of their own: a note joined with the text above needs a new reading, where
   stage 2 (`mark_foot_notes`) applies the same rule.
 
+### Lines with their letters far apart (since 0.119)
+
+A block with `spaced` gets half of its printed letter-spacing (`layout.printed_spacing`, `SPACED_PART`), less where the translation does not
+fit its frame. A `tracking_em` set by hand, or a `<sp>`/`<sp2>` tag in the text, replaces it.
+
 ### Large first letters (`first_letter.py`, since 0.118)
 
 A paragraph whose block has `initial`, or whose `first_line` asks for it, begins with a large letter: a line of its own in the plan
@@ -433,7 +438,7 @@ for an automatic choice later (roadmap).
 ## Emphasis inside a paragraph
 
 A translation may mark words with `<i>…</i>` (italic), `<b>…</b>` (bold), `<sp>…</sp>` (Sperrsatz: letter-spaced,
-+0.16 em, `typeset.SP_EM`), `<f2>…</f2>`, `<f3>…</f3>`, `<f4>…</f4>` (**alternative fonts 1 to 3**: another typeface, e.g. for a Latin quotation or
++0.16 em, `typeset.SP_EM`), `<sp2>…</sp2>` (since 0.119: wide, +0.25 em, `SP2_EM`, its word spaces grow, too), `<f2>…</f2>`, `<f3>…</f3>`, `<f4>…</f4>` (**alternative fonts 1 to 3**: another typeface, e.g. for a Latin quotation or
 run-in titles; `<f2>` since 2026-11-20, as "font B", the others since 0.101; one inside another: the inner one counts) and `<sup>…</sup>` (superscript: a note number, `SUP_SCALE` 0.62 of the size, raised
 `SUP_RAISE` 0.36 of it), also across words and inside a word (`<i>Steinmetzzeichen</i>u`, `valeat<sup>2</sup>`). Tags
 may nest (`<i><sup>3</sup></i>`); an alternative font wins over bold over italic. The line breaker measures each run in its own font;
