@@ -36,7 +36,7 @@ from gui_correction import CorrectionWindow          # noqa: E402
 from gui_dialogs import AboutDialog, ClearDataDialog, CommandDialog, EnvWindow, NewProjectDialog, change_input_dir   # noqa: E402
 from gui_run import RunWindow, TranslateWindow                          # noqa: E402
 from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, apply_dark_theme, InfoBar, Legend, copy_to_clipboard,   # noqa: E402
-                         StepButton, human_bytes, reveal_in_file_manager, run_async)
+                         StepButton, human_bytes, redraw_shown, reveal_in_file_manager, run_async)
 import carry                                           # noqa: E402
 import ocr_decisions                                   # noqa: E402
 import scan_settings                                   # noqa: E402
@@ -147,6 +147,7 @@ class MainWindow(tk.Tk):
     # ------------------------------------------------------------------ construction
     def _build_style(self):
         apply_dark_theme(self)
+        redraw_shown(self)
 
     def _build_menu(self):
         m = tk.Menu(self)

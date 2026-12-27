@@ -1754,6 +1754,23 @@ def test_every_setting_of_the_book_has_one_place(app):
     assert app.settings_window is d and d.area == 'page'                      # one window
 
 
+def test_an_area_of_the_settings_shown_again_draws_itself(app):
+    """Tk on the Mac does not tell widgets that were hidden to draw themselves: the panel stayed empty."""
+    d = _settings(app, 'page')
+    d.deiconify()                                                             # nothing is drawn in a hidden window
+    pump(app, lambda: d.panels['page'].winfo_ismapped())
+    d.show('project')
+    pump(app, lambda: not d.panels['page'].winfo_ismapped())
+    drawn, inside, todo = set(), [], [d.panels['page']]
+    while todo:
+        w = todo.pop()
+        inside.append(w)
+        todo += w.winfo_children()
+        w.bind('<Expose>', lambda e: drawn.add(e.widget), add='+')
+    d.show('page')
+    pump(app, lambda: drawn >= set(inside), timeout=5)                        # the ones in a box in the panel, too
+
+
 def test_settings_that_are_not_saved_are_marked_and_asked_about(app, monkeypatch):
     import tkinter.messagebox as mb
     p = app.project

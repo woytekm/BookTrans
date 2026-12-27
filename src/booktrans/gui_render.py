@@ -12,12 +12,13 @@ Layout of the window: the page list (with the check counts of every page) on the
 (the page's fit, its checks, what the whole book is set with), *Move* (blocks given another place, ``gui_move.py``) and *Block* (the selected block: how it is set, its adjustments; its Polish text opens in a window, ``gui_textblock.py``).
 """
 import tkinter as tk
+from pathlib import Path
 from tkinter import messagebox, ttk
 
 from PIL import Image, ImageColor
 
 from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHECK_COLORS, MOD, MOD_LABEL, MUTED, NOTE_FG, SELECT_OUTLINE,
-                         ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto,
+                         ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, FactTable, SafePhoto,
                          release_pending_images, reveal_in_file_manager, run_async)
 import added
 import render_overrides
@@ -27,7 +28,7 @@ from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
 from gui_move import MoveTab
 from gui_textblock import TextBlockWindow
-from typeset import font_spec
+from typeset import EXTRA_FONTS, font_spec
 
 FLOW_WAIT = 1200         # ms without another move before the text goes round a moved picture
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.15, 4.0
@@ -65,6 +66,15 @@ def fit_text(body):
 
 def checks_text(counts):
     return ' '.join('%s %d' % (CHECK_SHORT[k], counts[k]) for k in CHECK_KINDS if counts.get(k))
+
+
+FONT_NAMES = dict({'regular': 'Default font', 'bold': 'Bold', 'italic': 'Italic'}, **EXTRA_FONTS)
+
+
+def font_text(spec):
+    """The file name of a font without its folder and ending, with the weight of a variable one."""
+    path, weight = font_spec(spec)
+    return Path(path).stem + (' %g' % weight if weight else '')
 
 
 class FigureTextDialog(tk.Toplevel):
@@ -340,7 +350,7 @@ class RenderWindow(tk.Toplevel):
         for k, col in CHECK_COLORS.items():
             self.checks.tag_configure(k, foreground=col)
         ttk.Label(f, text='Whole book', font=('TkDefaultFont', 11, 'bold')).grid(row=7, column=0, columnspan=3, sticky='w', pady=(10, 0))
-        self.book_info = ttk.Label(f, text='', foreground=MUTED, wraplength=330, justify='left')
+        self.book_info = FactTable(f)
         self.book_info.grid(row=8, column=0, columnspan=3, sticky='w', pady=(4, 0))
         er = ttk.Frame(f)
         er.grid(row=9, column=0, columnspan=3, sticky='w', pady=(6, 0))
@@ -528,21 +538,20 @@ class RenderWindow(tk.Toplevel):
         s = self.session
         if s.plan is None:
             return
-        f = s.fonts()
-        info = ['Fonts: %s' % ', '.join('%s %s' % (k, font_spec(v)[0].rsplit('/', 1)[-1]) for k, v in f.paths.items())]
+        info = [(FONT_NAMES.get(k, k), font_text(v)) for k, v in s.fonts().paths.items()]
         if s.ink_info:
             ii = s.ink_info
-            info.append('Ink %s: shade %.2f of the scan’s ink %s, darkness %.3f (scan %.3f)%s' % (
-                ','.join(map(str, s.plan['ink'])), ii.get('k', 0), ','.join(map(str, ii.get('hue', []))),
-                ii.get('darkness_set', 0), ii.get('darkness_scan', 0), ('; ' + ii['note']) if ii.get('note') else ''))
+            info += [('Ink', '%s (%.2f × the scan’s %s)' % (','.join(map(str, s.plan['ink'])), ii.get('k', 0), ','.join(map(str, ii.get('hue', []))))),
+                     ('Darkness', '%.3f (scan %.3f)%s' % (ii.get('darkness_set', 0), ii.get('darkness_scan', 0),
+                                                          ('; ' + ii['note']) if ii.get('note') else ''))]
         else:
-            info.append('Ink %s (fixed)' % ','.join(map(str, s.plan['ink'])))
+            info.append(('Ink', '%s (fixed)' % ','.join(map(str, s.plan['ink']))))
         bodies = [p['body'] for p in s.plan['pages'] if p.get('body')]
         if bodies:
             base = bodies[0]['size_px'] / bodies[0]['size_factor']
-            info.append('Body: base size %.1f px; per-page fit used on %d of %d pages' % (
-                base, sum(1 for b in bodies if b['size_factor'] != 1.0 or b['track_delta_em']), len(bodies)))
-        self.book_info.configure(text='\n'.join(info))
+            info += [('Text size', '%.1f px' % base),
+                     ('Fitted', '%d of %d pages' % (sum(1 for b in bodies if b['size_factor'] != 1.0 or b['track_delta_em']), len(bodies)))]
+        self.book_info.set(info)
 
     # ------------------------------------------------------------------ pages
     def go(self, delta):

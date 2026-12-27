@@ -164,7 +164,7 @@ def test_book_settings_apply_and_refuse_bad_values(win, monkeypatch):
     pump(app, lambda: not w._busy and 'Laid out' in w.status_lbl.cget('text'))
     saved = json.loads(app.project.file.read_text(encoding='utf-8'))['render']
     assert saved['ink'] == '40,30,20' and saved['size_scale'] == 1.0
-    assert w.session.plan['ink'] == [40, 30, 20] and 'fixed' in w.book_info.cget('text')
+    assert w.session.plan['ink'] == [40, 30, 20] and dict(w.book_info.rows)['Ink'] == '40,30,20 (fixed)'
 
 
 def test_render_book_runs_render_py(win, monkeypatch):
@@ -784,7 +784,9 @@ def test_every_field_of_the_tabs_shows_in_a_narrow_panel(win):
 def test_the_render_window_has_no_book_tab_and_opens_the_settings(win):
     app, w = win
     assert w._tabs() == ['Page', 'Block', 'Move']
-    assert 'Fonts:' in w.book_info.cget('text') and 'corrected by hand' in w.edits_lbl.cget('text')
+    facts = dict(w.book_info.rows)
+    assert {'Default font', 'Alt font 3', 'Ink', 'Text size', 'Fitted'} <= set(facts) and facts['Default font'].startswith('CrimsonText')
+    assert len(w.book_info.winfo_children()) == 2 * len(facts) and 'corrected by hand' in w.edits_lbl.cget('text')
     w.close()
     (app.project.root / 'view.json').write_text('{"render": {"tab": "Book"}}')          # left at the tab of 0.122
     app.open_render()
