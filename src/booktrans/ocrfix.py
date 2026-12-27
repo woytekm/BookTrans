@@ -19,6 +19,8 @@ What it does, per unit (text of a ``document.json`` unit, already dehyphenated b
    ``AUTO_MAX`` and it beats the runner-up clearly.  Everything else is *flagged* with the best candidates
    (``ocr_review.json``) for a human.  A known word that looks like a frequent OCR confusion of a far more
    common word (``Fin`` for ``Ein``) is flagged as *suspect*, never changed.
+   The numbers of the pictures are checked against each other over the whole book: one that is out of order where exactly one
+   is missing was misread and is put right (``picture_numbers.py``).
 4. Every automatic change is recorded (unit, offset, before, after, rule, cost) in ``ocr_corrections.json``.
 
 The corrected file is a copy of ``document.json`` in which each unit has ``text`` (corrected), ``text_raw``
@@ -45,6 +47,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import glossary as G   # noqa: E402
 import log             # noqa: E402
+import picture_numbers # noqa: E402
 import typeface        # noqa: E402
 import wordstore       # noqa: E402
 
@@ -774,6 +777,15 @@ class Progress:
                 self.unit, self.total, 100 * (self.unit - 1) // max(self.total, 1), self.store.new))
 
 
+def with_number(text, r, unit):
+    """The text of a caption with its misread picture number put right (``picture_numbers.survey``) -> (text, [correction])."""
+    if not r or text[r['start']:r['start'] + len(r['before'])] != r['before']:
+        return text, []
+    log.info('ocrfix', 'picture number %s read as %s: %s' % (r['after'], r['before'], text[:60]))
+    return text[:r['start']] + r['after'] + text[r['start'] + len(r['before']):], [
+        {'unit': unit, 'offset': r['start'], 'before': r['before'], 'after': r['after'], 'rule': 'picture_number', 'cost': 0.0}]
+
+
 def run(doc, fixer, review_res=None, progress=None):
     """Correct ``doc['units']`` in place.  -> (corrections, flags)."""
     info = {}
@@ -782,13 +794,16 @@ def run(doc, fixer, review_res=None, progress=None):
             if b['kind'] == 'text' and b.get('unit_id') and b['unit_id'] not in info:
                 info[b['unit_id']] = b.get('translation_status')
     all_c, all_f = [], []
+    renumber = {r['unit']: r for r in picture_numbers.survey(doc)['repairs']}
     for i, u in enumerate(doc['units'], 1):
         if progress:
             progress.unit = i
         if info.get(u['unit_id'], 'translate') == 'exclude':
             continue
-        new, cors, flags = fixer.process(u['text'], u['unit_id'], review_res)
         u['text_raw'] = u['text']
+        text, own = with_number(u['text'], renumber.get(u['unit_id']), u['unit_id'])
+        new, cors, flags = fixer.process(text, u['unit_id'], review_res)
+        cors = own + cors
         u['text'] = new
         u['ocr_corrections'] = cors
         u['ocr_flags'] = len(flags)

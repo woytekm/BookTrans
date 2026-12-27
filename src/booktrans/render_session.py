@@ -26,7 +26,7 @@ import unitmatch
 from project import FONT_KEYS, ProjectError, _font_path, check_render, heading_sizes
 from typeset import Fonts, font_set
 
-CHECK_KINDS = ('collision', 'overflow', 'drift', 'blank', 'loose', 'tight')
+CHECK_KINDS = ('collision', 'overflow', 'drift', 'blank', 'loose', 'tight', 'caption')
 FIXED_KEYS = ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width', 'max_height')
 
 

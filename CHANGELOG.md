@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.127 — Captions that were missed
+
+- A **caption of four lines or more on a page of pictures** was set as running text: the text of the page before flowed into its place and pushed it to the next page. A text that begins like a caption (*Abb. 25*, *52 LEOBSCHÜTZ*), or is smaller than the text of the book, stays a caption. Render the book again; nothing has to be read again.
+- **A second look**: under a picture without a caption the program reads the foot of the picture again. It finds captions that were part of a drawing's frame, that no reading made sense of, or that were taken for a heading.
+- **Picture numbers** are checked over the whole book. One that is out of order where exactly one is missing was misread and is put right (65 between 62 and 64 is 63) by the OCR correction, like its other changes.
+- **What is still missing is shown**: the page list of the render window has *caption* for a picture without a caption, a caption without its number, or a number found nowhere. The *Page* tab says what it is; a click selects the picture.
+- *Run pipeline* offers the scans with such a picture under *Redo changed pages*, once. Other scans keep their reading.
+
 ## 0.126 — Text printed sideways
 
 - Captions that **run up or down the page**, beside a picture printed sideways, are found, read, translated and set in Polish in the same direction and place. So are turned legends in columns, one entry a line. Until now they were left out or stayed German as part of the picture.

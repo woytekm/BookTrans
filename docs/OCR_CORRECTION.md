@@ -55,7 +55,12 @@ Add book-specific words (regional names, technical terms, old spellings) to `glo
 | `lost_space` (segmentation, inner capital) | `nichtmehr`, `dieChorportale`, `besondersderaufschlußreichen` | 0.5-1.5 |
 | `abbrev_space` | `z. B.in` -> `z. B. in` | 0.2 |
 | `ligature` (Fraktur books only, see below) | `Schuß` -> `Schutz`, `Entde>ung` -> `Entdeckung` | 0.2 per ligature, 0.7 per look-alike letter |
+| `picture_number` (0.127, see below) | `65 VERBREITUNGSGEBIET` -> `63 VERBREITUNGSGEBIET` | 0 |
 | `hunspell` (flag only) | `Kirchenortale` -> `Kirchenportale` | edit distance + 0.2 |
+
+`picture_number` looks at the captions of the whole book (`picture_numbers.survey`): the longest rising run of their numbers is taken as
+right; a number outside it is replaced when its place lacks exactly as many numbers as there are such captions and one digit differs. Fewer than five
+numbered captions, or fewer than 70 % in order: nothing is done.
 
 An exact glossary/vocabulary name gets a bonus (`Niederschlesten` -> `Niederschlesien`, cost 0.3).
 
