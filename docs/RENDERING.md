@@ -122,6 +122,10 @@ Untranslated body paragraphs keep their pixels and their slots are not used.
 - *Body text classified as a caption* (`looks_like_body`: a caption, footnote or byline of 4 lines or more at body size,
   e.g. a whole page under a plate) is set as body text (report `reclassified`).
 - A paragraph block narrower than 30 % of the text column (a note beside it) is a fixed frame, not body text.
+- *Footnotes classified as paragraphs* (`with_notes`, `footnotes.first_note`: a note mark, at least 1.25 lines below the text, lines closer than
+  0.95 of the text's, nothing but such lines down to the page number; a single line must have smaller letters) are footnotes
+  (report `notes_found`), also those of many lines. Only blocks of their own: a note joined with the text above needs a new reading, where
+  stage 2 (`mark_foot_notes`) applies the same rule.
 
 ## Body text: flow kept in step with the pages
 
@@ -289,6 +293,11 @@ centre as the original, uppercase blocks letter-spaced, baselines on the block's
 Candidate widths up to 1.3x the frame width are allowed, but never into a neighbouring block on the same rows
 and never beyond the column; reduce tracking then size (down to 0.82) until every line fits. Headings and captions
 are never hyphenated (`typeset(..., hyphenate=False)`).
+
+*Space above footnotes* (`footnotes.make_space`, after the text is placed, before the moves by hand): from the last line of a column to
+the first note there are at least 1.5 line pitches of the text (`SPACE`), half a line more than normal. Notes that are closer move down
+together, up to 0.3 lines above what stands below them (the page number) or 97 % of the sheet. Nothing else moves, so on a full page the space is
+smaller. Left alone: notes moved by hand or under a heading (*Literature*), text set below the first note, and a "note" that is the rest of the last sentence (`goes_on`).
 
 ### Tables of contents (since 0.69)
 

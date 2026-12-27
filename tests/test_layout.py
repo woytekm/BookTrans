@@ -1217,3 +1217,97 @@ def test_whole_heading():
     assert L.whole_heading('<b><h5><c>B. Rodzaje</c></h5></b>\n') == 5
     assert L.whole_heading('<h2>A</h2>\n<h2>B</h2>') == 2
     assert not L.whole_heading('Wstęp <h5>B</h5>') and not L.whole_heading('<h2>A</h2><h3>B</h3>') and not L.whole_heading('B')
+
+
+# ---------------------------------------------------------------- footnotes
+def _note_page(space=30.0, number=None, role='paragraph', first='1) Vgl. Krause'):
+    """Ten lines of text and two notes, ``space`` from the last line of the text to the first of the notes."""
+    body = _para('b1', 'u1', 10, 40, 560, 100, last_short=False)
+    top, out = 100 + 9 * PITCH + space, [body]
+    for k, u in enumerate(('n1', 'n2')):
+        y = top + k * 34
+        lines = [dict(ln, bbox=[40, y + i * 17, 560, y + i * 17 + 12], glyph_height_px=12.5)
+                 for i, ln in enumerate(_lines(2, 40, 560, y, last_short=False))]
+        lines[0]['text'] = first if k == 0 else '2) Schier, B., Kultur'
+        out.append({'block_id': u, 'kind': 'text', 'role': role, 'unit_id': u, 'line_count': 2, 'bbox': [40, y, 560, y + 29], 'lines': lines,
+                    'typography': {'glyph_height_px': 12.5, 'line_pitch_px': 17.0, 'alignment': 'justified', 'uppercase_ratio': 0.0,
+                                   'relative_size': 0.92, 'first_line_indent_px': 0.0}})
+    if number:
+        out.append({'block_id': 'no', 'kind': 'text', 'role': 'paragraph', 'unit_id': None, 'line_count': 1, 'bbox': [40, number, 56, number + 12],
+                    'lines': [{'bbox': [40, number, 56, number + 12], 'text': '18', 'glyph_height_px': 12}],
+                    'typography': {'glyph_height_px': 12.0, 'uppercase_ratio': 0.0, 'alignment': 'left'}})
+    return out
+
+
+def _note_plan(tmp_path, found, **settings):
+    tr = {'units': {'u1': {'pl': _pl(560)}, 'n1': {'pl': '1 Zob. Krause, Laubenhäuser.'}, 'n2': {'pl': '2 Schier, Kultur.'}}}
+    plan = L.make_plan(_doc(tmp_path, [found]), tr, _fonts(), settings)
+    ln = plan['pages'][0]['lines']
+    last = max(l['baseline'] for l in ln if l['unit'] == 'u1')
+    return plan, [next(l for l in ln if l['unit'] == u) for u in ('n1', 'n2')], last
+
+
+def test_notes_taken_for_paragraphs_do_not_flow_with_the_text(tmp_path):
+    plan, notes, _ = _note_plan(tmp_path, _note_page())
+    assert plan['report']['notes_found'] == ['n1', 'n2']
+    assert [n['role'] for n in notes] == ['footnote_or_footer'] * 2 and [n['block'] for n in notes] == ['n1', 'n2']
+    assert all(n['size'] < next(l['size'] for l in plan['pages'][0]['lines'] if l['unit'] == 'u1') for n in notes)
+
+
+def test_half_a_line_above_the_notes(tmp_path):
+    for sub, role in (('a', 'paragraph'), ('b', 'footnote_or_footer')):       # found now, or by stage 2
+        (tmp_path / sub).mkdir()
+        _, notes, last = _note_plan(tmp_path / sub, _note_page(space=28.0, role=role))
+        full = _para('b1', 'u1', 10, 40, 560, 100)['lines'][-1]['bbox'][1]
+        assert last > full                                                    # the text reaches its last line
+        assert notes[0]['baseline'] - last == pytest.approx(1.5 * PITCH, abs=0.6)
+        assert notes[1]['baseline'] - notes[0]['baseline'] == pytest.approx(34, abs=1)    # the notes move together
+
+
+def test_on_a_full_page_the_notes_stay_off_the_page_number(tmp_path):
+    foot = 100 + 9 * PITCH + 28 + 34 + 29
+    (tmp_path / 'a').mkdir(); (tmp_path / 'b').mkdir()
+    _, free, last = _note_plan(tmp_path / 'a', _note_page(space=28.0, role='footnote_or_footer'))
+    plan, notes, last2 = _note_plan(tmp_path / 'b', _note_page(space=28.0, role='footnote_or_footer', number=foot - 14))
+    assert last2 == last and notes[0]['baseline'] < free[0]['baseline']       # less space, but no text pushed away
+    assert not [c for c in plan['report']['checks'] if c['kind'] in ('collision', 'overflow')]
+
+
+def test_a_note_placed_by_hand_and_the_end_of_a_sentence_get_no_space(tmp_path):
+    (tmp_path / 'a').mkdir(); (tmp_path / 'b').mkdir(); (tmp_path / 'c').mkdir()
+    _, free, _ = _note_plan(tmp_path / 'a', _note_page(space=24.0, role='footnote_or_footer'))
+    _, moved, _ = _note_plan(tmp_path / 'b', _note_page(space=24.0, role='footnote_or_footer'), blocks={'n1': {'dx': 0, 'dy': 1}})
+    assert moved[0]['baseline'] < free[0]['baseline'] - 2
+    _, rest, _ = _note_plan(tmp_path / 'c', _note_page(space=24.0, role='footnote_or_footer', first='und andere mehr'))
+    assert rest[0]['baseline'] < free[0]['baseline'] - 2
+
+
+def test_a_long_note_is_not_body_text(tmp_path):
+    for sub, role in (('a', 'paragraph'), ('b', 'footnote_or_footer')):
+        (tmp_path / sub).mkdir()
+        blocks = _note_page(role=role)
+        y = blocks[2]['bbox'][1]
+        blocks[2]['lines'] = [dict(blocks[2]['lines'][k > 0], bbox=[40, y + k * 17, 560, y + k * 17 + 12]) for k in range(5)]
+        blocks[2].update(line_count=5, bbox=[40, y, 560, y + 80])
+        blocks[2]['typography']['relative_size'] = 0.95
+        assert L.looks_like_body(dict(blocks[2], role='footnote_or_footer'))      # by its size alone
+        plan, notes, _ = _note_plan(tmp_path / sub, blocks)
+        assert notes[1]['role'] == 'footnote_or_footer' and notes[1]['block'] == 'n2'
+
+
+def test_notes_under_a_heading_keep_their_place(tmp_path):
+    tops = []
+    for sub, head in (('a', False), ('b', True)):
+        (tmp_path / sub).mkdir()
+        blocks = _note_page(space=26.0, role='footnote_or_footer')
+        if head:
+            last = blocks[0]['lines'].pop()
+            blocks[0].update(line_count=9, bbox=[40, 100, 560, last['bbox'][1] - 8])
+            blocks.insert(1, dict(blocks[0], block_id='h', unit_id='h', role='heading', line_count=1, bbox=[40] + last['bbox'][1:2] + [200] + last['bbox'][3:],
+                                  lines=[dict(last, bbox=[40, last['bbox'][1], 200, last['bbox'][3]], text='SCHRIFTTUM')]))
+        tr = {'units': {'u1': {'pl': _pl(400)}, 'h': {'pl': 'LITERATURA'}, 'n1': {'pl': '1 Zob. Krause.'}, 'n2': {'pl': '2 Schier.'}}}
+        ln = L.make_plan(_doc(tmp_path / sub, [blocks]), tr, _fonts())['pages'][0]['lines']
+        tops.append(next(l['baseline'] for l in ln if l['unit'] == 'n1'))
+        assert any(l['unit'] == 'h' for l in ln) == head
+    printed = 100 + 9 * PITCH + 26
+    assert printed < tops[1] < printed + 14

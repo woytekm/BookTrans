@@ -18,6 +18,7 @@ from illustrations import mask_box
 import areas
 import captions
 import contents
+import footnotes
 import log
 import typeface
 
@@ -368,6 +369,17 @@ def mark_foot_notes(lines, body, page_h):
             if l['type'] == 'body_line':
                 l.update({'type': 'footnote_or_footer', 'classification_reason': 'small lines at the foot of the column',
                           'classification_confidence': .74})
+    done = set()                                      # notes hardly smaller than the text: by their mark, space and leading
+    for ln in textual:
+        if ln['type'] != 'body_line' or id(ln) in done or ln['bbox'][2] - ln['bbox'][0] < 4 * body:
+            continue
+        col = sorted((l for l in textual if l is ln or footnotes.overlap_x(l['bbox'], ln['bbox'])), key=lambda l: l['bbox'][1])
+        done.update(id(l) for l in col)
+        i = footnotes.first_note(col)
+        for l in col[i:] if i is not None else []:
+            if l['type'] == 'body_line' and re.search(r'[^\W\d]', l['text']):
+                l.update({'type': 'footnote_or_footer', 'classification_reason': 'note mark, space above and closer lines at the foot',
+                          'classification_confidence': .74})
 
 
 def make_region(g,n,typ):
@@ -384,11 +396,12 @@ def make_region(g,n,typ):
             'lines':g}
 
 
-def group_stacked_lines(lines):
+def group_stacked_lines(lines, lap=0.0):
     """Group lines of one kind into blocks: stacked closely and sharing a column.
 
     Used for captions (keeps five side-by-side captions apart and two-line
-    captions whole), multi-line headings and footnotes.
+    captions whole), multi-line headings and footnotes.  ``lap``: how far a line may reach into the one above, as a part
+    of its height (footnotes stand so close that the boxes of two lines can overlap by a pixel or two).
     """
     groups=[]
     for ln in sorted(lines,key=lambda z:(z['bbox'][1],z['bbox'][0])):
@@ -397,7 +410,7 @@ def group_stacked_lines(lines):
             a,b,c,d=g[-1]['bbox']
             ov=max(0,min(x2,c)-max(x1,a))/max(1,min(x2-x1,c-a))
             same_left=abs(x1-a)<=6
-            if 0<=y1-d<=max(8,1.2*(d-b)) and (ov>=.3 or same_left):
+            if -lap*(d-b)<=y1-d<=max(8,1.2*(d-b)) and (ov>=.3 or same_left):
                 g.append(ln); break
         else:
             groups.append([ln])
@@ -537,7 +550,7 @@ def build_regions(lines, body):
             cur.append(ln)
         if cur: regs.append(make_region(cur,0,'body_line'))
     for kind in ('heading_line','footnote_or_footer','author_byline_candidate'):
-        for g in group_stacked_lines([l for l in lines if l['type']==kind]):
+        for g in group_stacked_lines([l for l in lines if l['type']==kind], .3 if kind=='footnote_or_footer' else 0.0):
             for part in (split_notes(g) if kind=='footnote_or_footer' else [g]): regs.append(make_region(part,0,kind))
     regs.sort(key=lambda r:(r['bbox'][1],r['bbox'][0]))
     for i,r in enumerate(regs,1): r['id']=i

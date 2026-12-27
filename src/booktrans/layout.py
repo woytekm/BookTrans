@@ -29,6 +29,7 @@ import re
 import numpy as np
 
 import areas
+import footnotes
 import moves
 from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags, heading_level, keep_spaces, \
     keep_blank_lines, drop_end_blanks, is_blank
@@ -211,7 +212,7 @@ def _even_grid(slots, pitch):
 def looks_like_body(block):
     """A block classified as caption / footnote / byline that is body text: four lines or more at body size
     (stage 2 sometimes takes a whole page of text under a plate for its caption).  A type set by hand stays."""
-    if block.get('set_apart'):
+    if block.get('set_apart') or block.get('note'):
         return False
     t = block.get('typography') or {}
     return block.get('role') in ('caption', 'footnote_or_footer', 'author_byline_candidate') \
@@ -265,6 +266,39 @@ def with_headings(doc, tr, noise):
             blocks.append(b)
         pages.append(dict(page, blocks=blocks))
     return (dict(doc, pages=pages) if found else doc), found
+
+
+def with_notes(doc, noise):
+    """The document with the paragraphs that are footnotes (``footnotes.first_note``) in that role: they stand at the foot
+    of their page and do not flow with the text.  ``doc`` itself is left as it is.  -> (document, [block ids])"""
+    parts = {}
+    for page in doc['pages']:
+        for b in page['blocks']:
+            if b['kind'] == 'text' and b.get('unit_id'):
+                parts[b['unit_id']] = parts.get(b['unit_id'], 0) + 1
+    found = set()
+    for page in doc['pages']:
+        if page.get('type') == 'contents':
+            continue
+        text = [b for b in page['blocks'] if b['kind'] == 'text' and b.get('unit_id') and b['block_id'] not in noise and b.get('lines')
+                and not b.get('set_apart') and b['role'] in ('paragraph', 'footnote_or_footer')]
+        for b in text:
+            if b['block_id'] in found:
+                continue
+            col = [(ln, o) for o in text if o is b or footnotes.overlap_x(o['bbox'], b['bbox']) for ln in o['lines']]
+            col.sort(key=lambda e: e[0]['bbox'][1])
+            i = footnotes.first_note([ln for ln, _ in col])
+            if i is None:
+                continue
+            above = {o['block_id'] for _, o in col[:i]}
+            notes = [o for _, o in col[i:]]
+            if all(o['block_id'] not in above and parts[o['unit_id']] == 1 for o in notes):
+                found.update(o['block_id'] for o in notes)
+    if not found:
+        return doc, []
+    new = sorted(b['block_id'] for p in doc['pages'] for b in p['blocks'] if b['block_id'] in found and b['role'] == 'paragraph')
+    return dict(doc, pages=[dict(p, blocks=[dict(b, role='footnote_or_footer', note=True) if b['block_id'] in found else b for b in p['blocks']])
+                            for p in doc['pages']]), new             # (``note``: also one of many lines is not body text)
 
 
 def _overlap(a1, a2, b1, b2):
@@ -1950,6 +1984,7 @@ def make_plan(doc, trans, fonts, settings=None):
                     plan['pages'][pi]['keep'].append(b['block_id'])
     report['noise_blocks'] = len(noise)
 
+    doc, report['notes_found'] = with_notes(doc, noise)
     doc, headings = with_headings(doc, tr, noise)
     chains = {}                                   # unit -> [(page index, block)] in document order
     for pi, page in enumerate(doc['pages']):
@@ -2089,6 +2124,10 @@ def make_plan(doc, trans, fonts, settings=None):
     for u in framed:                              # in the size the running text of its page got
         at = next((pp['body'] for pp in plan['pages'] if pp['body'] and any(ln['unit'] == u for ln in pp['lines'])), None)
         report['units'].append(framed_unit(u, (at['size_px'], at['tracking_em'], kind[2]) if at else kind, plan['pages']))
+    by_hand = {b for b, a in st['blocks'].items() if a.get('dx') or a.get('dy')}
+    for page, pp in zip(doc['pages'], plan['pages']):
+        if page.get('type') != 'contents':
+            footnotes.make_space(page, pp, by_hand)
     plan['flow_units'] = list(body_units)
     moves.place(doc, plan, st['blocks'], {int(k): v for k, v in st['pages'].items()})     # blocks moved by hand
     checks, summary = check_plan(doc, plan)
