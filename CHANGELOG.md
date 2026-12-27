@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.115 — Space above footnotes
+
+- Between the last text of a page and the footnotes under it there is now at least half a line more than between two lines of the text, in every book. Notes that stood closer move down as far as the sheet is free, up to the page number; on a page that is completely full the space stays smaller, and no text is pushed to the next page. Notes you moved by hand stay where you put them.
+- Footnotes printed only a little smaller than the text were often taken for paragraphs: they ran on directly under the text, in its size (Helmigk, page 20 L). They are now recognised by their mark (*1)*, *\**), the space above and the closer lines, and stand at the foot of the page in their own size. This works in books already read, with no new reading or translation.
+- Not without a new reading: notes that were joined with the paragraph above into one block. *Redo* the spreads concerned; stage 2 now keeps such notes apart.
+
 ## 0.114 — Fraktur ligatures
 
 - Books in Fraktur are read much better: the words with OCR data trained on German Fraktur prints (Mannheim University Library), which know the ligatures *tz*, *ch* and *ck*, and the numbers with the data used so far, because the new ones often take a 3 for a 5. On 68 paragraphs corrected by hand the misread words fell from 5.6 to 1.6 %, the misread numbers from 16 to 11 of 116. The new data have to be downloaded once (5 MB): `cd src/booktrans && python typeface.py fetch`; *Check environment* says when they are missing. *Run pipeline* then offers to read the finished scans of a Fraktur book again.

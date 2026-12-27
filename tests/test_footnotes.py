@@ -1,4 +1,5 @@
 """Footnote classification in Stage 2: small lines at the foot of a column, wherever they start, one block per note."""
+import footnotes
 import stage2
 
 
@@ -111,3 +112,44 @@ def test_the_body_size_of_other_pages_does_not_change():
     assert _types(_page_of(20, 5, '1) Vgl. Lutsch'))[0] == 16.0                         # the usual page
     assert _types(_page_of(7, 18, '1 Vorlagen', gap=11))[0] == 13.0                     # no gap
     assert _types(_page_of(7, 18, '1 Vorlagen', notes=15.0))[0] == 15.0                 # hardly smaller
+
+
+def note_page(mark='1)', space=34, step=19, h=14):
+    """Notes in letters as tall as the text's (Fraktur, a point smaller): told by mark, space and leading."""
+    body = [line(100 + i * 24, 'Fließtext Zeile %d mit genug Wörtern hier' % i, h=14) for i in range(9)]
+    top = body[-1]['bbox'][1] + space
+    notes = [line(top, mark + ' Vgl. Krause, W., Oberschlesische Laubenhäuser, in der', h=h),
+             line(top + step, 'Zeitschrift 1936, Heft 4, mit der Aufnahme.', h=h),
+             line(top + 2 * step, '2) Schuh, G., Oberschlesische Bauernspeicher.', h=h)]
+    return body, notes
+
+
+def test_notes_in_letters_as_tall_as_the_text_are_found():
+    for mark in ('1)', '(1)', '?)', 'l)', '*)', '*', '¹', '7'):
+        body, notes = note_page(mark)
+        number = line(notes[-1]['bbox'][1] + 33, '18', x1=72, x2=90)
+        stage2.mark_foot_notes(body + notes + [number], 14.0, 1500)
+        assert [l['type'] for l in notes] == ['footnote_or_footer'] * 3, mark
+        assert {l['type'] for l in body + [number]} == {'body_line'}
+        assert [len(p) for p in stage2.split_notes(notes)] == [2, 1]
+
+
+def test_lists_and_text_are_not_notes():
+    for kw in ({'mark': 'a)'}, {'mark': 'Auch'}, {'space': 24}, {'step': 24}):
+        body, notes = note_page(**kw)
+        assert footnotes.first_note(body + notes) is None, kw
+    body, notes = note_page()
+    after = [line(notes[-1]['bbox'][1] + 40 + i * 24, 'Und weiter geht der Text der Seite') for i in range(4)]
+    assert footnotes.first_note(body + notes + after) is None
+    body, notes = note_page()                            # a single line: only smaller letters can tell it from a list
+    assert footnotes.first_note(body + notes[:1]) is None
+    body, notes = note_page(h=11)
+    assert footnotes.first_note(body + notes[:1]) == 9
+    assert footnotes.first_note([]) is None
+
+
+def test_lines_of_a_note_that_overlap_by_a_pixel_stay_together():
+    """Helmigk page 25 R: the box of the first line ends at 1233, the second line starts at 1231."""
+    note = [{'bbox': [78, 1211, 797, 1233], 'text': '3) Die H. Palm in einer Reihe'}, {'bbox': [50, 1231, 799, 1248], 'text': 'schlesien bringt.'},
+            {'bbox': [50, 1249, 644, 1267], 'text': 'skript vor der Drucklegung.'}]
+    assert [len(g) for g in stage2.group_stacked_lines(note, .3)] == [3]
