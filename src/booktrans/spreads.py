@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 import scan_settings
+import typeface
 import version
 
 
@@ -91,6 +92,7 @@ def stamp_reading(stage_dir, settings=None):
     """Note in a spread's finished stages which reading (``version.READING``) made them, and with which settings of its
     own (``scan_settings.reading``)."""
     (Path(stage_dir) / 'reading.json').write_text(json.dumps({'reading': version.READING, 'version': version.__version__,
+                                                              'fraktur_words': typeface.have_words(),
                                                               'settings': settings or {}}) + '\n', encoding='utf-8')
 
 
@@ -102,13 +104,18 @@ def with_new_settings(book_dir, stems, scans, layout):
 
 
 def outdated(book_dir, stems):
-    """The finished spreads read by an older version than the present reading (no note: from before 0.72)."""
+    """The finished spreads read by an older version than the present reading (no note: from before 0.72), or, in a Fraktur
+    book, without the better data for its words (``typeface.WORDS``) that are there now."""
+    better = typeface.have_words() and typeface.load(book_dir).get('lang') == typeface.LANGS[typeface.FRAKTUR]
     out = []
     for stem in stems:
         if spread_state(book_dir, stem) != 'done':
             continue
         try:
-            made = int(json.loads((Path(book_dir) / 'stages' / stem / 'reading.json').read_text(encoding='utf-8'))['reading'])
+            note = json.loads((Path(book_dir) / 'stages' / stem / 'reading.json').read_text(encoding='utf-8'))
+            made = int(note['reading'])
+            if better and not note.get('fraktur_words'):
+                made = 0
         except (OSError, ValueError, KeyError, TypeError):
             made = 0
         if made < version.READING:

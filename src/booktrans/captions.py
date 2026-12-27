@@ -269,9 +269,7 @@ def read_strip(page, bbox, lang, hires=None, f=1.0, ocr=None):
     if img is None:
         return '', 0.0, []
     if ocr is None:
-        import pytesseract
-        from pytesseract import Output
-        ocr = lambda im: pytesseract.image_to_data(im, lang=lang, config='--psm 7', output_type=Output.DICT)
+        ocr = lambda im: typeface.image_data(im, lang, '--psm 7')
     d = ocr(img)
     words = []
     for i, t in enumerate(d['text']):
@@ -298,9 +296,7 @@ def read_gap(page, bbox, lang, hires=None, f=1.0, ocr=None):
     import cv2
     src, k = (hires, f) if hires is not None and f > 1 else (page, 1.0)
     if ocr is None:
-        import pytesseract
-        from pytesseract import Output
-        ocr = lambda im: pytesseract.image_to_data(im, lang=lang, config='--psm 7', output_type=Output.DICT)
+        ocr = lambda im: typeface.image_data(im, lang, '--psm 7')
     x1, x2, h = bbox[0], bbox[2], bbox[3] - bbox[1]
     best = (-1.0, [])
     for pad, tall, border in ((1, 48, 15), (3, 60, 15)):

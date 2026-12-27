@@ -251,8 +251,6 @@ def apply(doc, data):
 # ---------------------------------------------------------------- one-off OCR of a drawing
 def ocr_region(doc, page, block, lang='deu', upscale=2.0):
     """Read the drawing's area once (when a human asks): -> [{'text', 'bbox'}] in working pixels, one per line."""
-    import pytesseract
-    from pytesseract import Output
     from PIL import Image
     import typeface
     base = Path(doc.get('_dir', '.'))
@@ -269,7 +267,7 @@ def ocr_region(doc, page, block, lang='deu', upscale=2.0):
     if k != 1.0:
         crop = crop.resize((int(crop.width * k), int(crop.height * k)), Image.LANCZOS)
     typeface.use(lang)
-    d = pytesseract.image_to_data(crop, lang=lang, config='--psm 6', output_type=Output.DICT)
+    d = typeface.image_data(crop, lang, '--psm 6')
     lines = {}
     for i, t in enumerate(d['text']):
         t = typeface.clean((t or '').strip(), lang)

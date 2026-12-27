@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.114 — Fraktur ligatures
+
+- Books in Fraktur are read much better: the words with OCR data trained on German Fraktur prints (Mannheim University Library), which know the ligatures *tz*, *ch* and *ck*, and the numbers with the data used so far, because the new ones often take a 3 for a 5. On 68 paragraphs corrected by hand the misread words fell from 5.6 to 1.6 %, the misread numbers from 16 to 11 of 116. The new data have to be downloaded once (5 MB): `cd src/booktrans && python typeface.py fetch`; *Check environment* says when they are missing. *Run pipeline* then offers to read the finished scans of a Fraktur book again.
+- OCR correction of Fraktur books: an unknown word is checked for misread ligatures and look-alike letters (*Schuß* → *Schutz*, *Stüke* → *Stücke*, *nah* → *nach*, *Entde>ung* → *Entdeckung*). When that gives a word, it is corrected and marked amber until you confirm it (*Mark as correct*) or change it; when it gives several, they are offered. Known words that are likely such a slip (*Friß* for *Fritz*) are marked amber with the suggestion. In the texts read before, this corrects 183 misread words of the sample instead of 45, without reading anything again.
+
 ## 0.113 — A page in one request
 
 - *Run translation* with Claude sends the texts of a page together instead of one request for each paragraph, so the long instructions go once a page. On seven sample pages this took between 15 and 45 % of the tokens, and less time, and names were more consistent within a page. Every text is still checked and kept on its own: only one with a problem is asked again, a changed paragraph goes without the others (the finished texts of its page are shown to Claude for their wording), and an answer that is not exactly the list asked for is dropped and its texts are sent one by one. Local models get one text at a time as before (`--per-request`).

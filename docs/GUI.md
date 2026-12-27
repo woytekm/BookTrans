@@ -39,7 +39,7 @@ continues on the next page appears, whole, on both pages; one stored text per un
 
 **D3. Errors are marked by word, on the page image; the mark classes are five colours.**
 `auto` (blue: corrected by `ocrfix.py`), `uncertain` (red: flag with severity high or medium: no or weak candidate),
-`watch` (amber: flag with severity low: probably a name or a rare word, or a suspect known word), `human` (green: decided
+`watch` (amber: flag with severity low: probably a name or a rare word, or a suspect known word; since 0.114 also a corrected Fraktur ligature nobody has confirmed), `human` (green: decided
 by a human) and, since 0.69, `forward` (light green: corrected like the same word before it, not checked yet; section 6).
 
 **D4. Human work lives outside the pipeline's output folder.**

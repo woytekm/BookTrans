@@ -42,6 +42,7 @@ def test_scans_are_picked_over_the_whole_book():
 def fake(monkeypatch, have=('deu', 'deu_latf')):
     monkeypatch.setattr(T, 'installed', lambda: ('/nowhere', list(have)))
     monkeypatch.setattr(T, 'local_langs', lambda: [])
+    monkeypatch.setattr(T, 'have_words', lambda: False)
 
 
 def test_detect_reads_on_until_there_is_enough_text(monkeypatch):
@@ -105,6 +106,8 @@ def test_fetch_refuses_an_unexpected_file(tmp_path, monkeypatch):
 
 def test_fraktur_text_is_written_in_todays_letters():
     assert T.clean('Beiſpiel na< Oſten, Wetterſc<utz', 'deu_latf') == 'Beispiel nach Osten, Wetterschutz'
+    assert T.clean('Entde>ung, Dru>, Stü>kc, Blo&>, na<h, Bau⸗', 'deu_latf') == 'Entdeckung, Druck, Stückc, Block, nach, Bau-'
+    assert T.clean('5 > 3', 'deu_latf') == '5 > 3'                    # no letter beside it: no ligature
     assert T.clean('ſ <', 'deu') == 'ſ <'                             # other models: nothing is touched
 
 
@@ -113,7 +116,7 @@ def test_stage2_stores_the_cleaned_text(monkeypatch):
     import stage2
     d = {'text': ['Beiſpiel', 'na<'], 'conf': [90, 90], 'left': [10, 170], 'top': [10, 10], 'width': [150, 60], 'height': [20, 20],
          'block_num': [1, 1], 'par_num': [1, 1], 'line_num': [1, 1]}
-    monkeypatch.setattr(stage2.pytesseract, 'image_to_data', lambda *a, **k: {k2: list(v) for k2, v in d.items()})
+    monkeypatch.setattr('pytesseract.image_to_data', lambda *a, **k: {k2: list(v) for k2, v in d.items()})
     page = np.full((100, 300, 3), 240, np.uint8)
     (ln,) = stage2.ocr_lines(page, [5, 5, 280, 40], 'deu_latf', 1)
     assert ln['text'] == 'Beispiel nach' and [w['text'] for w in ln['words']] == ['Beispiel', 'nach']
@@ -247,3 +250,76 @@ def test_environment_check_names_the_fraktur_data(tmp_path, monkeypatch):
     assert rows('deu_latf')['language deu_latf'].status == E.FAIL and 'typeface.py fetch' in rows('deu_latf')['language deu_latf'].hint
     (tmp_path / 'deu_latf.traineddata').write_bytes(b'x')
     assert rows('auto')['language deu_latf'].status == rows('deu_latf')['language deu_latf'].status == E.OK
+
+
+# ------------------------------------------------------------------ two readings of a Fraktur page
+def tsv(*words):
+    """Tesseract's data for ``(text, left, width)`` on one line."""
+    return {'text': [w[0] for w in words], 'left': [w[1] for w in words], 'width': [w[2] for w in words], 'top': [10] * len(words),
+            'height': [20] * len(words), 'conf': [90] * len(words)}
+
+
+def merged(words, numbers):
+    return [t for t in T.with_numbers(tsv(*words), tsv(*numbers))['text'] if t]
+
+
+def test_numbers_come_from_the_other_reading_and_words_stay():
+    assert merged([('Schutz', 0, 60), ('1952.', 70, 50)], [('Schuß', 0, 60), ('1932,', 70, 50)]) == ['Schutz', '1932.']
+    assert merged([('193234', 0, 80)], [('1932—34', 0, 80)]) == ['1932—34']                      # a lost dash
+    assert merged([('1952', 0, 40), ('54', 45, 30)], [('1932—34', 0, 80)]) == ['1932—34']        # one box for two
+    assert merged([('Haus', 0, 50)], [('H4us', 0, 50)]) == ['Haus']                              # a figure read into a word
+    assert merged([('55', 0, 30)], [('35', 200, 30)]) == ['55']                                   # elsewhere on the line
+
+
+def test_a_raised_note_number_is_no_exclamation_mark():
+    assert merged([('hat!)', 0, 50)], [('hat)', 0, 50)]) == ['hat)']
+    assert merged([('hat!)', 0, 50)], [('hat!)', 0, 50)]) == ['hat!)']                            # both see it: printed
+
+
+def test_fraktur_is_read_twice_only_with_the_data_for_its_words(tmp_path, monkeypatch):
+    seen = []
+
+    def read(image, lang, **k):
+        seen.append(lang)
+        return tsv(('Schutz', 0, 60), ('1952', 70, 50)) if lang == T.WORDS else tsv(('Schuß', 0, 60), ('1932', 70, 50))
+    monkeypatch.setattr('pytesseract.image_to_data', read)
+    monkeypatch.setattr(T, 'DATA_DIR', tmp_path)
+    monkeypatch.setenv('TESSDATA_PREFIX', str(tmp_path))
+    assert T.image_data(None, 'deu_latf', '')['text'] == ['Schuß', '1932'] and seen == ['deu_latf']
+    (tmp_path / (T.WORDS + '.traineddata')).write_bytes(b'x')
+    assert T.image_data(None, 'deu_latf', '')['text'] == ['Schutz', '1932']
+    seen.clear()
+    T.image_data(None, 'deu', '')
+    assert seen == ['deu']
+
+
+def test_the_data_for_the_words_are_used_beside_an_installed_fraktur(tmp_path, monkeypatch):
+    system, own = tmp_path / 'system', tmp_path / 'own'
+    system.mkdir(); own.mkdir()
+    for n in ('deu', 'deu_latf'):
+        (system / (n + '.traineddata')).write_bytes(b'd')
+    (own / (T.WORDS + '.traineddata')).write_bytes(b'w')
+    monkeypatch.setattr(T, 'DATA_DIR', own)
+    monkeypatch.setattr(T, 'installed', lambda: (str(system), ['deu', 'deu_latf']))
+    monkeypatch.setenv('TESSDATA_PREFIX', '')
+    T.use('deu_latf')
+    assert T.words_lang('deu_latf') == T.WORDS and (own / 'deu_latf.traineddata').read_bytes() == b'd'
+
+
+def test_scans_read_without_the_data_for_the_words_are_outdated(tmp_path, monkeypatch):
+    import spreads
+    monkeypatch.setattr(T, 'DATA_DIR', tmp_path)
+    book = tmp_path / 'book'
+    st = book / 'stages' / 'a'
+    (st / 's3').mkdir(parents=True)
+    (st / 's3' / 'page_structure_stage3.json').write_text('{}')
+    T.store({'typeface': 'fraktur', 'lang': 'deu_latf'}, book)
+    spreads.stamp_reading(st)
+    assert spreads.outdated(book, ['a']) == []                         # the data are not there: nothing better to be had
+    (tmp_path / (T.WORDS + '.traineddata')).write_bytes(b'x')
+    assert spreads.outdated(book, ['a']) == ['a']
+    T.store({'typeface': 'antiqua', 'lang': 'deu'}, book)
+    assert spreads.outdated(book, ['a']) == []
+    T.store({'typeface': 'fraktur', 'lang': 'deu_latf'}, book)
+    spreads.stamp_reading(st)
+    assert spreads.outdated(book, ['a']) == []

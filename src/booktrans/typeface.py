@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Is the book printed in Fraktur or in Antiqua?  Decides the OCR data and the default font of the rebuilt pages.
 
-    python typeface.py fetch                # download the Fraktur data of Tesseract into ../../tessdata/ (13 MB, once)
+    python typeface.py fetch                # download the Fraktur data of Tesseract into ../../tessdata/ (18 MB, once)
     python typeface.py detect scans/        # what the pipeline would decide for these scans
 
 ``booktrans.py --lang auto`` asks once per book: from a few scans spread over the book the two densest text areas are read
@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.request
@@ -31,6 +32,12 @@ FILE = 'typeface.json'
 DATA_DIR = HERE.parent.parent / 'tessdata'          # git-ignored; used when the installed Tesseract lacks a language
 SOURCE = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/deu_latf.traineddata'
 SHA256 = '429b8c33d37e1a4823a2bb082a644ff13e252f735b7945e08a518d22ddcc459e'
+# Fraktur is read twice when these data are there too (Mannheim University Library, trained on German prints): the words with
+# them - they know the ligatures ch, ck and tz, which the data above take for other letters - and the numbers with the data
+# above, because these ones take many a 3 for a 5 (docs/PIPELINE.md)
+WORDS = 'frak2021'
+WORDS_SOURCE = 'https://ub-backup.bib.uni-mannheim.de/~stweil/tesstrain/frak2021/tessdata_fast/frak2021_1.069.traineddata'
+WORDS_SHA256 = '51ce57d0fb7c8cdd7a511f9a1cc0e502841308320466ad925398cdcafcf6ca2b'
 FETCH_HINT = 'cd src/booktrans && python typeface.py fetch'
 
 PATCH = (560, 230)       # a text area, in px of the working page (about ten lines)
@@ -60,10 +67,85 @@ def of_lang(lang):
 
 def clean(text, lang):
     """OCR text of a Fraktur model in today's letters: the long s becomes ``s`` (dictionary, translation and search know
-    only that), and ``<``, which the model writes for the ligature ch, becomes ``ch``.  Other languages: unchanged."""
+    only that), ``<`` and ``>``, which ``deu_latf`` writes for the ligatures ch and ck, become letters (without doubling
+    one it wrote as well), and the double hyphen of Fraktur becomes ``-``.  Other languages: unchanged."""
     if not is_fraktur(lang) or not text:
         return text
-    return text.replace('ſ', 's').replace('c<', 'ch').replace('<', 'ch')
+    text = text.replace('ſ', 's').replace('⸗', '-')
+    return re.sub(r'[c&]?>k?(?=[^\W\d_])|(?<=[^\W\d_])[c&]?>k?', 'ck', re.sub(r'c?<h?', 'ch', text))
+
+
+# ------------------------------------------------------------------ reading
+RAISED = re.compile(r'(?<=[^\W_])[?!*](?=\))')       # hat!): a raised note number, when only one of two readings has the mark
+
+
+def _runs(text):
+    return re.findall(r'\d+', text)
+
+
+def with_numbers(words, numbers):
+    """Tesseract's data ``words`` with the numbers of ``numbers`` (the same picture read with other data), matched by their
+    place.  The figures inside a word are exchanged one by one; where the two disagree about how many numbers there are (a
+    lost dash: ``193234``), the whole of ``numbers`` is taken, unless the place holds a proper word."""
+    out = {k: list(v) for k, v in words.items()}
+    out['text'] = [str(t or '') for t in out['text']]
+    box = lambda d, i: (d['left'][i], d['top'][i], d['left'][i] + d['width'][i], d['top'][i] + d['height'][i])
+    here = [i for i, t in enumerate(out['text']) if str(t).strip()]
+    for j, t in enumerate(numbers['text']):
+        t = str(t or '').strip()
+        if not t or float(numbers['conf'][j]) < 0:
+            continue
+        x1, y1, x2, y2 = box(numbers, j)
+        same = []
+        for i in here:
+            a1, b1, a2, b2 = box(out, i)
+            if y1 < (b1 + b2) / 2 < y2 or b1 < (y1 + y2) / 2 < b2:
+                if min(x2, a2) - max(x1, a1) > 0.5 * max(1, min(x2 - x1, a2 - a1)):
+                    same.append(i)
+        if not same:
+            continue
+        got = ' '.join(out['text'][i].strip() for i in same)
+        if len(same) == 1 and RAISED.search(got) and not re.search(r'[?!*]', t):
+            got = out['text'][same[0]] = RAISED.sub('', got)
+        old, new = _runs(got), _runs(t)
+        if not new or old == new:
+            continue
+        if len(same) == 1 and len(old) == len(new):
+            it = iter(new)
+            out['text'][same[0]] = re.sub(r'\d+', lambda m: next(it), got)
+        elif not re.search(r'[^\W\d_]{3}', got) and not re.search(r'[^\W\d_]{3}', t):
+            i = same[0]
+            bs = [box(out, k) for k in same]
+            out['left'][i], out['top'][i] = min(b[0] for b in bs), min(b[1] for b in bs)
+            out['width'][i], out['height'][i] = max(b[2] for b in bs) - out['left'][i], max(b[3] for b in bs) - out['top'][i]
+            out['text'][i] = t
+            for k in same[1:]:
+                out['text'][k], out['conf'][k] = '', -1
+    return out
+
+
+def have_words():
+    return (DATA_DIR / (WORDS + '.traineddata')).is_file()
+
+
+def words_lang(lang):
+    """The language that reads the words of ``lang``: itself, or for Fraktur the data ``WORDS`` when they are there
+    (``use`` has to point Tesseract at them first)."""
+    parts = str(lang).split('+')
+    if LANGS[FRAKTUR] not in parts or not have_words() or os.environ.get('TESSDATA_PREFIX') != str(DATA_DIR):
+        return lang
+    return '+'.join(WORDS if p == LANGS[FRAKTUR] else p for p in parts)
+
+
+def image_data(image, lang, config):
+    """``pytesseract.image_to_data`` as a dict, with cleaned text; Fraktur is read twice (see ``WORDS``)."""
+    import pytesseract
+    read = lambda x: pytesseract.image_to_data(image, lang=x, config=config, output_type=pytesseract.Output.DICT)
+    d, w = read(lang), words_lang(lang)
+    if w != lang:
+        d = with_numbers(read(w), d)
+    d['text'] = [clean(str(t or ''), lang) for t in d['text']]
+    return d
 
 
 # ------------------------------------------------------------------ Tesseract's data
@@ -96,6 +178,8 @@ def use(lang):
     takes all its languages from one folder.  Raises TypefaceError when the data are nowhere."""
     folder, have = installed()
     need = [p for p in lang.split('+') if p not in have]
+    if LANGS[FRAKTUR] in lang.split('+') and have_words():
+        need.append(WORDS)                              # read together with the others: from the program's folder
     if not need:
         return
     lost = [p for p in need if p not in local_langs()]
@@ -114,9 +198,9 @@ def use(lang):
     os.environ['TESSDATA_PREFIX'] = str(DATA_DIR)
 
 
-def fetch(url=SOURCE, sha256=SHA256):
-    """Download the Fraktur data; a file that is not the expected one is refused."""
-    dst = DATA_DIR / (LANGS[FRAKTUR] + '.traineddata')
+def fetch(url=SOURCE, sha256=SHA256, name=LANGS[FRAKTUR]):
+    """Download Fraktur data; a file that is not the expected one is refused."""
+    dst = DATA_DIR / (name + '.traineddata')
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     log.info('fetch', url)
     with urllib.request.urlopen(url, timeout=300) as r:
@@ -265,6 +349,12 @@ def decide(lang, tiffs, book, keep=False):
     return d
 
 
+def hint(answer):
+    """Say so when a Fraktur book is going to be read without the better data for its words."""
+    if LANGS[FRAKTUR] in answer['lang'].split('+') and not have_words():
+        log.info('type', 'better OCR data for the words of Fraktur books are not installed yet. Download them once: %s' % FETCH_HINT)
+
+
 def store(answer, book):
     p = Path(book) / 'stages' / FILE
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -280,7 +370,11 @@ def main():
     a = ap.parse_args()
     try:
         if a.cmd == 'fetch':
-            fetch()
+            for name, url, sha in ((LANGS[FRAKTUR], SOURCE, SHA256), (WORDS, WORDS_SOURCE, WORDS_SHA256)):
+                if (DATA_DIR / (name + '.traineddata')).is_file():
+                    log.info('fetch', '%s: already there' % name)
+                else:
+                    fetch(url, sha, name)
         else:
             from booktrans import expand_inputs
             print(json.dumps(detect(expand_inputs(a.inputs)[0]), ensure_ascii=False, indent=1))

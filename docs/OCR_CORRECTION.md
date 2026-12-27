@@ -54,6 +54,7 @@ Add book-specific words (regional names, technical terms, old spellings) to `glo
 | `edit_distance` (SymSpell, 1 edit for 5-7 letters, 2 for longer) | `wesentlihen` -> `wesentlichen` | 1.0 per edit |
 | `lost_space` (segmentation, inner capital) | `nichtmehr`, `dieChorportale`, `besondersderaufschlußreichen` | 0.5-1.5 |
 | `abbrev_space` | `z. B.in` -> `z. B. in` | 0.2 |
+| `ligature` (Fraktur books only, see below) | `Schuß` -> `Schutz`, `Entde>ung` -> `Entdeckung` | 0.2 per ligature, 0.7 per look-alike letter |
 | `hunspell` (flag only) | `Kirchenortale` -> `Kirchenportale` | edit distance + 0.2 |
 
 An exact glossary/vocabulary name gets a bonus (`Niederschlesten` -> `Niederschlesien`, cost 0.3).
@@ -91,6 +92,16 @@ words. Expect some wrong "corrections", for example a real name changed into a s
 `Plasten`); all of them are in `ocr_corrections.json` (with rule and cost, so low-confidence ones can be
 reviewed first), and the mode is recorded in `ocr_correction.mode` of the corrected document.
 
+**Fraktur ligatures** (since 0.114, `Checker.ligatures`, only when `document.json` says the typeface is Fraktur). ch, ck and tz are single
+pieces of type, and the OCR takes them for ß, k, h, > and others. An unknown word is tried with the exchanges of `LIGATURES` and
+`LOOKALIKES`, up to three, fewest first, before the general candidates. One known word (or one 50 times more frequent than the next)
+is a correction with the rule `ligature`; several are the flag `ambiguous`. A capitalised word with a look-alike letter exchanged must also
+pass the name test above. `>` in a word that stays unknown (a name) becomes `ck`. These corrections carry a `key` like a flag:
+the GUI shows them as `watch` (amber) until a human confirms them, which stores the corrected word as the decision. A known word
+is a `suspect` when a ligature makes it one 20 times more frequent (`LIGATURE_SUSPECT`: `Friß`, `Aufsaß`). Measured on 7563
+words of hand-corrected text read with `deu_latf`: wrong words 325 -> 191 (without the rule 45 right corrections, with it 186);
+known wrong changes: `Laßbauern` -> `Latzbauern`, `Staatgsarchiven` -> `Staatssarchiven`.
+
 Flag reasons: `ambiguous`, `weak_candidate`, `name_risk`, `short_word`, `no_candidate` (severity high for
 lower-case words), `unknown_name_or_word` (capitalised, low), `suspect` (known word that looks like a frequent
 OCR slip of a much more common one, e.g. `Fin` for `Ein`; low), `stray_letter`, `mixed_digits_letters`.
@@ -100,7 +111,7 @@ OCR slip of a much more common one, e.g. `Fin` for `Ein`; low), `stray_letter`, 
 - `document.corrected.json`: copy of `document.json`; every unit has `text` (corrected), `text_raw`,
   `ocr_corrections`, `ocr_flags`. Blocks and lines keep the raw OCR (layout evidence). Top-level `ocr_correction`
   has the counts. Units whose block is `translation_status: exclude` are skipped.
-- `ocr_corrections.json`: `corrections[]`: `unit`, `offset` (in `text_raw`), `before`, `after`, `rule`, `cost`.
+- `ocr_corrections.json`: `corrections[]`: `unit`, `offset` (in `text_raw`), `before`, `after`, `rule`, `cost`; `key` with the rule `ligature`.
 - `ocr_review.json`: `flags[]` with `key`, `unit`, `offset`, `token`, `reason`, `severity`, `candidates[]`,
   `context`, `resolution`; `accepted_words[]`; `resolved[]` (decisions kept between runs).
 

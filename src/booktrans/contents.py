@@ -648,7 +648,6 @@ def tighten(gray, limit=.45):
 
 def read_spaced(page, hires, f, box, lang):
     """(text, confidence) of a letter-spaced line, or ``None`` when it is not one (``tighten``)."""
-    import pytesseract
     src, k = (hires, f) if hires is not None and f > 1 else (page, 1.0)
     x1, y1, x2, y2 = [int(round(v * k)) for v in (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)]
     line = tighten(cv2.cvtColor(src[max(0, y1):y2, max(0, x1):x2], cv2.COLOR_RGB2GRAY))
@@ -657,7 +656,7 @@ def read_spaced(page, hires, f, box, lang):
     line = cv2.copyMakeBorder(line, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=int(np.percentile(line, 80)))
     k = 60 / max(1, y2 - y1)
     line = cv2.resize(line, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
-    d = pytesseract.image_to_data(line, lang=lang, config='--psm 7', output_type=pytesseract.Output.DICT)
+    d = typeface.image_data(line, lang, '--psm 7')
     got = [(typeface.clean(t.strip(), lang), float(c)) for t, c in zip(d['text'], d['conf']) if t.strip()]
     text = ''.join(t for t, _ in got)
     return (text, round(float(np.mean([c for _, c in got])), 1)) if len(text) >= 4 and text.isalpha() else None

@@ -164,6 +164,10 @@ def check_tesseract(lang='deu', find=find_tesseract, run=run_cmd):
     if lang == typeface.AUTO and typeface.LANGS['fraktur'] not in langs + own:
         out.append(Check(G_OCR, 'language deu_latf (Fraktur)', INFO, 'not installed: needed only for a book printed in Fraktur',
                          typeface.FETCH_HINT))
+    if typeface.LANGS['fraktur'] in langs + own and (lang == typeface.AUTO or typeface.is_fraktur(lang)):
+        ok = typeface.have_words()
+        out.append(Check(G_OCR, 'words of Fraktur (frak2021)', OK if ok else INFO, str(typeface.DATA_DIR / (typeface.WORDS + '.traineddata'))
+                         if ok else 'not installed: with them a Fraktur book has about a third of the misread words', '' if ok else typeface.FETCH_HINT))
     if lang == typeface.AUTO:
         lang = '+'.join(x for x in typeface.LANGS.values() if x == 'deu' or x in langs + own)
     for lg in lang.split('+'):

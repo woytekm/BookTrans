@@ -10,6 +10,12 @@ This document distinguishes the intended pipeline from the currently implemented
    (measured on single text scans: Fraktur 1.4-2.9, Antiqua at most 1.0). Under 100 letters: Antiqua. Without the Fraktur data the
    mean confidence of `deu` decides (under 74: the run stops and names the download). The answer is in `stages/typeface.json`; a
    named language skips all this. `typeface.use` points Tesseract at `tessdata/` when the installed one lacks a language.
+   **Two readings** (since 0.114). With `frak2021` in `tessdata/` (`typeface.py fetch`; <https://ub-backup.bib.uni-mannheim.de/~stweil/tesstrain/frak2021/>)
+   `typeface.image_data` reads every Fraktur crop twice: the words come from `frak2021`, the numbers, matched by place, from `deu_latf`
+   (`with_numbers`). Measured on 68 hand-corrected paragraphs (5891 words, 116 numbers), wrong words / numbers: `deu_latf` 5.6 % / 16,
+   `frak2021` 1.9 % / 33 (3 read as 5), Tesseract's own `frak2021+deu_latf` 1.7 % / 25, two readings 1.6 % / 11. The language of the
+   book stays `deu_latf`; without `frak2021` it is read with that alone. `reading.json` notes `fraktur_words`; `spreads.outdated`
+   lists scans read without them once they are there. Page numbers of contents pages and stage 1's coarse text use `deu_latf` only.
 1. Load an RGB representation of the TIFF using Pillow.
 2. Find the fold (a dark line or a brightness step that runs the whole height of the book; `detect_gutter`) and split the open spread into left and right page images.
 3. On each page, use OpenCV thresholding and morphology to propose coarse text regions.

@@ -41,7 +41,8 @@ CLASSES = {
     'human': 'decided by a human (review resolution)',
     'forward': 'corrected like the same OCR word a human corrected before it (forward.py), not checked yet',
     'uncertain': 'flagged: no or weak candidate, a strong candidate for checking (severity high or medium)',
-    'watch': 'flagged, low severity: probably a name or a rare word, or a known word that looks like a slip',
+    'watch': 'flagged, low severity: probably a name or a rare word, or a known word that looks like a slip; or a Fraktur '
+             'ligature corrected by ocrfix.py (kind auto, rule ligature), not checked yet',
 }
 
 
@@ -245,8 +246,12 @@ class DocIndex:
                 lo, hi = (off - len(before), off) if c.get('rule') == 'abbrev_space' else (off, off + len(before))
                 kind = 'human' if c.get('rule') == 'human' else 'auto'
                 changed = {'cls': 'human'} if edited and unit_edits.correction_touched(u, c, edited) else {}
-                marks.append(_mark(kind, uid, um, pages, lo, hi, token=before, after=c.get('after'), **changed,
-                                   rule=c.get('rule'), cost=c.get('cost')))
+                decision = None
+                if c.get('rule') == 'ligature':                       # changed, and to be looked at until a human decides
+                    decision = ocr_decisions.status({**self.decisions, 'accepted_words': []}, c.get('key'), before)
+                    changed = changed or {'cls': 'human' if decision else 'watch'}
+                marks.append(_mark(kind, uid, um, pages, lo, hi, token=before, after=c.get('after'), key=c.get('key'), decision=decision,
+                                   **changed, rule=c.get('rule'), cost=c.get('cost')))
             for f in flags_by_unit.get(uid, []):
                 lo, hi = f['offset'], f['offset'] + len(f.get('token', ''))
                 # a flag counts as decided when a human decided it, or edited the paragraph and changed that very word;

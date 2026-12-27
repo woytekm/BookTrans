@@ -23,6 +23,8 @@ def candidates_text(m):
         if d.startswith('replaced:'):
             s += '%sYou decided: replace with „%s” (applied by the next pipeline run).' % ('\n' if s else '', d.split(':', 1)[1])
         return s
+    if m.get('rule') == 'ligature' and m['cls'] == 'watch':
+        return 'The OCR read: %s\nCorrected as a misread Fraktur ligature.  Mark as correct confirms it.' % m['token']
     return 'The OCR read: %s' % m['token'] if m.get('token') else ''
 
 
@@ -109,7 +111,7 @@ class WordWindow(tk.Toplevel):
             btn.configure(state='normal' if on else 'disabled')
 
     def _open_flag(self):
-        return self.mark['kind'] == 'flag' and self.mark['cls'] != 'human' and bool(self.shown)
+        return (self.mark['kind'] == 'flag' or self.win.is_ligature(self.mark)) and self.mark['cls'] != 'human' and bool(self.shown)
 
     def _say(self, text, colour):
         self.result.configure(text=text, foreground=colour)

@@ -36,7 +36,7 @@ Tesseract is an external system dependency. Install Tesseract and German languag
 sudo port install tesseract tesseract-deu
 ```
 
-For books printed in Fraktur, download the Fraktur data once (13 MB, into `tessdata/`): `cd src/booktrans && python typeface.py fetch`.
+For books printed in Fraktur, download the Fraktur data once (18 MB, into `tessdata/`): `cd src/booktrans && python typeface.py fetch`. Run it again after an update: it downloads only what is missing.
 
 ## Running the current prototype
 
