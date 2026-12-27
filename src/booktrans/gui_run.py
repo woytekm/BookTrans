@@ -19,7 +19,7 @@ import shlex
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from gui_widgets import MUTED, STATUS_COLORS, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font, show_busy
+from gui_widgets import CopyText, MUTED, STATUS_COLORS, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font, show_busy
 from project import (LAYOUTS, OCR_LANGS, OCRFIX_MODES, PROVIDERS, TR_SOURCES, PipelineRun, ProjectError, check_params,
                      check_translation, tiffs_in)
 import spreads
@@ -47,8 +47,8 @@ class ProcessWindow(tk.Toplevel):
         f = ttk.Frame(self, padding=10)
         f.pack(fill='both', expand=True)
         self._build_settings(f)
-        self.warn = ttk.Label(f, text='', foreground=STATUS_COLORS['warn'], wraplength=860, justify='left')
-        self.warn.pack(anchor='w', pady=(2, 6))
+        self.warn = CopyText(f, foreground=STATUS_COLORS['warn'])
+        self.warn.pack(fill='x', pady=(2, 6))
 
         bar = ttk.Frame(f)
         bar.pack(fill='x')
@@ -214,13 +214,14 @@ class ProcessWindow(tk.Toplevel):
 class RunWindow(ProcessWindow):
     """The pipeline (``mode='pipeline'``, booktrans.py) or stage 5 alone (``mode='ocrfix'``)."""
 
-    def __init__(self, master, project, on_done=None, mode='pipeline', unsaved=None, redo=''):
+    def __init__(self, master, project, on_done=None, mode='pipeline', unsaved=None, redo='', ask=True, dont_ask=None):
         self.mode = mode
         self._redo0 = redo              # suggested spreads (the selected page's scan); the choice stays "keep finished"
         self.WHAT = 'OCR correction' if mode == 'ocrfix' else 'pipeline'
         super().__init__(master, project, ('Apply corrections to the text: %s' if mode == 'ocrfix' else 'Run pipeline: %s') % project.name,
                          on_done=on_done, unsaved=unsaved)
-        self.question = OutdatedDialog(self, len(self.outdated), self.choose_outdated) if mode == 'pipeline' and self.outdated else None
+        self.question = OutdatedDialog(self, len(self.outdated), self.choose_changed, dont_ask) \
+            if ask and mode == 'pipeline' and self.outdated else None
 
     def _build_settings(self, f):
         p = self.project.params
@@ -283,41 +284,56 @@ class RunWindow(ProcessWindow):
             self.controls.append(self.all_btn)
 
     def _build_what(self, f):
-        """What to process: everything from scratch, keep finished spreads (--resume), or keep them but redo some."""
+        """What to process: everything from scratch, keep finished spreads (--resume), or keep them but redo
+        those that changed or the ones in the field."""
         box = ttk.LabelFrame(f, text='What to process', padding=(8, 4))
         box.pack(fill='x', pady=(6, 0))
         rows = [('scratch', 'Everything from scratch', 'deletes the previous result first'),
                 ('resume', 'Keep finished spreads', 'new scans are processed; stage 4 onwards is redone (--resume)'),
+                ('changed', 'Redo changed pages:', None),
                 ('redo', 'Keep finished spreads, but redo:', None)]
         for r, (val, text, note) in enumerate(rows):
             b = ttk.Radiobutton(box, text=text, value=val, variable=self.what, command=self._warn)
             b.grid(row=r, column=0, sticky='w')
             self.controls.append(b)
+            if val == 'changed':
+                self.changed_btn = b
             if note:
                 ttk.Label(box, text=note, foreground=MUTED).grid(row=r, column=1, columnspan=2, sticky='w', padx=(8, 0))
+        self.changed_lbl = CopyText(box)
+        self.changed_lbl.grid(row=2, column=1, columnspan=2, sticky='ew', padx=(8, 0))
+        box.columnconfigure(2, weight=1)
         self.redo_entry = ttk.Entry(box, textvariable=self.redo, width=34)
-        self.redo_entry.grid(row=2, column=1, sticky='w', padx=(8, 0))
+        self.redo_entry.grid(row=3, column=1, sticky='w', padx=(8, 0))
         self.choose_btn = ttk.Button(box, text='Choose\u2026', command=self.choose_spreads)
-        self.choose_btn.grid(row=2, column=2, sticky='w', padx=(6, 0))
+        self.choose_btn.grid(row=3, column=2, sticky='w', padx=(6, 0))
         ttk.Label(box, text='scan names or numbers, ranges allowed: 0010, 0012-0014', foreground=MUTED) \
-            .grid(row=3, column=1, columnspan=2, sticky='w', padx=(8, 0))
+            .grid(row=4, column=1, columnspan=2, sticky='w', padx=(8, 0))
         self.controls += [self.redo_entry, self.choose_btn]
-        self.outdated = spreads.outdated(self.project.book_dir(), [t.stem for t in tiffs_in(self.project.input_dir)])
-        if self.outdated:
-            n = len(self.outdated)
-            old = ttk.Frame(box)
-            old.grid(row=4, column=0, columnspan=3, sticky='w', pady=(6, 0))
-            ttk.Label(old, text='%d finished scan%s read by an older version of BookTrans; "Keep finished spreads" keeps that '
-                                'older text.' % (n, ' was' if n == 1 else 's were'),
-                      foreground=STATUS_COLORS['warn'], wraplength=640, justify='left').pack(side='left')
-            self.outdated_btn = ttk.Button(old, text='Redo %s' % ('it' if n == 1 else 'them'), command=self.choose_outdated)
-            self.outdated_btn.pack(side='left', padx=(8, 0))
-            self.controls.append(self.outdated_btn)
+        self._find_changed()
         self.redo.trace_add('write', lambda *a: self._on_redo_typed())
 
-    def choose_outdated(self):
-        self.redo.set(spreads.compact(self.outdated, [t.stem for t in tiffs_in(self.project.input_dir)]))
-        self.what.set('redo')
+    def _find_changed(self):
+        """The finished scans a new run would read differently: ``outdated`` (read by an older version), ``resettled`` (their own
+        settings changed since; every run that keeps finished spreads redoes these).  Both together, in scan order: ``changed``."""
+        p = self.project
+        stems = [t.stem for t in tiffs_in(p.input_dir)]
+        self.outdated = [s for s in spreads.outdated(p.book_dir(), stems) if not (p.scans.get(s) or {}).get('leave_out')]
+        self.resettled = p.scans_to_redo()
+        self.changed = [s for s in stems if s in self.outdated or s in self.resettled]
+        self.changed_btn.configure(state=self._control_state(self.changed_btn))
+        self.changed_lbl.configure(text=spreads.compact(self.changed, stems) or 'none: no finished page needs it',
+                                   foreground=STATUS_COLORS['warn'] if self.changed else MUTED)
+        if not self.changed and self.what.get() == 'changed':           # they were just redone
+            self.what.set('resume')
+
+    def _control_state(self, w):
+        if w is getattr(self, 'changed_btn', None) and not self.changed:
+            return 'disabled'
+        return super()._control_state(w)
+
+    def choose_changed(self):
+        self.what.set('changed')
         self._warn()
 
     def _on_redo_typed(self):
@@ -344,6 +360,8 @@ class RunWindow(ProcessWindow):
 
     def redo_spec(self):
         """(stems, error) of the redo choice; ([], None) when another choice is selected."""
+        if self.mode == 'pipeline' and self.what.get() == 'changed':
+            return list(self.changed), None
         if self.mode != 'pipeline' or self.what.get() != 'redo':
             return [], None
         if not self.redo.get().strip():
@@ -376,15 +394,22 @@ class RunWindow(ProcessWindow):
                 'edge_margin': v['edge_margin'].get().strip() or 'auto'}
 
     def _warn(self):
+        if self.mode == 'pipeline' and not (self.run is not None and self.run.running):
+            self._find_changed()
         self._warn_run()
         if self.mode != 'pipeline':
             return
+        stems = [t.stem for t in tiffs_in(self.project.input_dir)]
         out = [s for s, v in self.project.scans.items() if v.get('leave_out')]
-        new = self.project.scans_to_redo() if self.what.get() != 'scratch' else []
+        new = self.resettled if self.what.get() in ('resume', 'redo') else []
         more = []
         if new:
-            more.append('Redone too, because %s settings changed: %s.' % (
-                'its' if len(new) == 1 else 'their', spreads.compact(new, [t.stem for t in tiffs_in(self.project.input_dir)])))
+            more.append('Redone too, because %s settings changed: %s.' % ('its' if len(new) == 1 else 'their', spreads.compact(new, stems)))
+        if self.what.get() == 'changed' and self.resettled and self.outdated:
+            more.append('Settings changed: %s.' % spreads.compact(self.resettled, stems))
+        if self.outdated and self.what.get() != 'scratch':
+            more.append('Read by an older version of BookTrans: %s.%s' % (spreads.compact(self.outdated, stems), ''
+                        if self.what.get() == 'changed' else ' "Redo changed pages" reads them again; otherwise their older text stays.'))
         if out:
             more.append('Left out of the book: %s.' % ', '.join(sorted(out)))
         self.warn.configure(text='\n'.join(x for x in [self.warn.cget('text')] + more if x))
@@ -400,7 +425,8 @@ class RunWindow(ProcessWindow):
                                      'corrections are carried over to it word by word, and those that find no place are '
                                      'listed in Project › Corrections set aside. Block-tab text edits of such a block no '
                                      'longer apply. Your work in %s stays.'
-                                     % (len(stems), '' if len(stems) == 1 else 's', spreads.describe(stems),
+                                     % (len(stems), '' if len(stems) == 1 else 's',
+                                        spreads.compact(stems, [t.stem for t in tiffs_in(self.project.input_dir)]),
                                         self.project.review_dir))
         elif self.mode == 'pipeline' and b.exists() and self.what.get() == 'scratch':
             self.warn.configure(text='Without --resume the pipeline first DELETES %s, including its ocr_review.json. '
@@ -508,9 +534,10 @@ class RunWindow(ProcessWindow):
 
 class OutdatedDialog(tk.Toplevel):
     """Opens with the run window when finished scans were read by an older version: redo them, or cancel and go back to
-    the run window as it is.  ``redo()`` only selects the scans; the user still presses Start."""
+    the run window as it is.  ``redo()`` only selects the scans; the user still presses Start.  ``dont_ask()``: remember not to
+    open this again, in any project (the run window still offers and lists the scans)."""
 
-    def __init__(self, master, n, redo):
+    def __init__(self, master, n, redo, dont_ask=None):
         super().__init__(master)
         self.title('Scans read by an older version')
         self.transient(master)
@@ -525,7 +552,8 @@ class OutdatedDialog(tk.Toplevel):
             'This can affect all further work: words or lines may be missing or in the wrong place, and the correction, the '
             'translation and the rendered pages are made from that text. "Keep finished spreads" keeps it.\n\n'
             'Redo %s with the present version? Your corrections are carried over; the paragraphs that come out different '
-            'are translated again. Nothing runs until you press Start.' % ('it' if one else 'them')))
+            'are translated again. Nothing runs until you press Start.\n\n"Redo changed pages" in the run window does the same '
+            'at any time.' % ('it' if one else 'them')))
         self.text.pack(anchor='w', pady=(8, 14))
         bar = ttk.Frame(f)
         bar.pack(fill='x')
@@ -533,7 +561,11 @@ class OutdatedDialog(tk.Toplevel):
         self.cancel_btn.pack(side='right')
         self.redo_btn = ttk.Button(bar, text='Redo %s' % ('it' if one else 'them'), command=self.ok)
         self.redo_btn.pack(side='right', padx=6)
-        self.bind('<Return>', lambda e: self.cancel_btn.invoke() if self.focus_get() is self.cancel_btn else self.ok())
+        self.never_btn = ttk.Button(bar, text="Don't ask again", command=self.never)
+        if dont_ask:
+            self.never_btn.pack(side='left')
+        self.dont_ask = dont_ask
+        self.bind('<Return>', lambda e: self.focus_get().invoke() if self.focus_get() in (self.cancel_btn, self.never_btn) else self.ok())
         self.bind('<Escape>', lambda e: self.destroy())
         self.protocol('WM_DELETE_WINDOW', self.destroy)
         self.geometry('+%d+%d' % (master.winfo_rootx() + 180, master.winfo_rooty() + 120))
@@ -550,6 +582,10 @@ class OutdatedDialog(tk.Toplevel):
     def ok(self):
         self.destroy()
         self.redo()
+
+    def never(self):
+        self.destroy()
+        self.dont_ask()
 
 
 class SpreadChooser(tk.Toplevel):

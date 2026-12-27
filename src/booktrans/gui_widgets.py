@@ -239,6 +239,48 @@ class JsonView(ttk.Frame):
         return count
 
 
+class CopyText(tk.Text):
+    """Text to read that can be selected and copied (a label's cannot): wraps to its width and is as high as its lines.
+    Used like a label: ``configure(text=…, foreground=…)``, ``cget('text')``."""
+
+    def __init__(self, master, text='', foreground=None, **kw):
+        bg = ttk.Style(master).lookup('TFrame', 'background') or master.winfo_toplevel().cget('bg')
+        super().__init__(master, height=1, width=10, wrap='word', relief='flat', bd=0, highlightthickness=0, padx=0, pady=0, bg=bg,
+                         font='TkDefaultFont', cursor='xterm', takefocus=0, selectbackground=SEL_BG, selectforeground=SEL_FG,
+                         state='disabled', **kw)
+        self._text, self._width = '', 0
+        self.bind('<Button-1>', lambda e: self.focus_set())            # Cmd/Ctrl+C goes to the widget with the focus
+        self.bind('<Configure>', self._resized)
+        self.configure(text=text, **({'foreground': foreground} if foreground else {}))
+
+    def configure(self, cnf=None, **kw):
+        text = kw.pop('text', None)
+        if text is not None and text != self._text:                    # the same text again keeps the selection
+            self._text = text
+            super().configure(state='normal')
+            self.delete('1.0', 'end')
+            self.insert('1.0', text)
+            super().configure(state='disabled')
+            self._fit()
+        return super().configure(cnf, **kw) if cnf or kw or text is None else None
+
+    config = configure
+
+    def cget(self, key):
+        return self._text if key == 'text' else super().cget(key)
+
+    def _resized(self, event):
+        if event.width != self._width:
+            self._width = event.width
+            self._fit()
+
+    def _fit(self):
+        if self._width > 1:
+            n = self.count('1.0', 'end', 'update', 'displaylines')
+            n = n[-1] if isinstance(n, tuple) else n
+            super().configure(height=max(1, n or 1))
+
+
 class Legend(ttk.Frame):
     """The mark colours with their meaning (``short``: one word each, for narrow windows)."""
 

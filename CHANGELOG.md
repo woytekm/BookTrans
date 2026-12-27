@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.117 — Redo changed pages
+
+- *Run pipeline* has a new choice, **Redo changed pages**, with the list already filled in: the scans read by an older version of BookTrans and those whose scan settings changed since they were read. Scans left out of the book are not in it. The list is found again after every run.
+- The question about scans read by an older version has a **Don't ask again** button. It holds for all projects; the run window still lists these scans and offers to redo them. *Redo them* in the question now selects the new choice.
+- The list and the orange text in the run windows can be selected and copied, and the text names all scans instead of the first six.
+
 ## 0.116 — Text blocks placed anew, added pages
 
 - The running text is placed by one new step instead of several that got in each other's way. Paragraphs and headings follow each other at the distance they were printed with; the lines go round pictures, captions and notes. No more empty lines in the middle of a paragraph, and smaller type has closer lines. A signature or date that stands apart at the foot of a page stays there, and texts printed side by side on one line (*place, date* and *name*) stay on one line.

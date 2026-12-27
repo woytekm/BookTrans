@@ -851,17 +851,89 @@ def test_run_window_offers_to_redo_scans_read_by_an_older_version(edit_app):
     w = a.run_window
     w.withdraw()
     w.question.redo_btn.invoke()                                   # selects the scans, starts nothing
-    assert not w.question.winfo_exists() and w.what.get() == 'redo' and w.redo.get() == 'demo_0001' and w.run is None
+    assert not w.question.winfo_exists() and w.what.get() == 'changed' and w.run is None
+    assert w.changed_lbl.cget('text') == 'demo_0001' and 'carried over' in w.warn.cget('text')
+    cmd = w._prepare()[0]
+    assert cmd[cmd.index('--redo') + 1] == 'demo_0001' and '--resume' in cmd
     w.what.set('resume')
-    w.redo.set('')
-    w.outdated_btn.invoke()
-    assert w.what.get() == 'redo' and w.redo.get() == 'demo_0001' and 'carried over' in w.warn.cget('text')
+    w._warn()
+    assert '--redo' not in w._prepare()[0] and 'older version of BookTrans: demo_0001' in w.warn.cget('text')
     w.destroy()
     spreads.stamp_reading(stages / 'demo_0001')
     a.run_pipeline()
     a.run_window.withdraw()
-    assert a.run_window.outdated == [] and not hasattr(a.run_window, 'outdated_btn') and a.run_window.question is None
-    a.run_window.destroy()
+    w = a.run_window
+    assert w.outdated == [] and w.question is None and w.changed_lbl.cget('text').startswith('none')
+    assert str(w.changed_btn.cget('state')) == 'disabled'
+    w._set_running(True)
+    w._set_running(False)                                          # not switched on by the end of a run
+    assert str(w.changed_btn.cget('state')) == 'disabled'
+    w.destroy()
+
+
+def test_the_question_about_an_older_version_can_be_switched_off(edit_app):
+    import gui
+    import spreads
+    a = edit_app
+    stages = a.project.book_dir() / 'stages'
+    (stages / 'demo_0001' / 's3').mkdir(parents=True, exist_ok=True)
+    (stages / 'demo_0001' / 's3' / 'page_structure_stage3.json').write_text('{}')
+    a.run_pipeline()
+    w = a.run_window
+    w.withdraw()
+    w.question.never_btn.invoke()
+    assert not w.question.winfo_exists() and w.what.get() == 'resume' and w.run is None
+    w.destroy()
+    a._remember(a.project.root)                                    # opening a project keeps the answer, and it keeps the list
+    d = json.loads(gui.RECENT_FILE.read_text(encoding='utf-8'))
+    assert d['ask_outdated'] is False and str(a.project.root) in d['recent']
+    a.run_pipeline()
+    w = a.run_window
+    w.withdraw()
+    assert w.question is None and w.outdated == ['demo_0001']      # still offered and listed in the window
+    w.changed_btn.invoke()
+    assert w.redo_spec() == (['demo_0001'], None)
+    spreads.stamp_reading(stages / 'demo_0001')                    # as after the run
+    w._warn()
+    assert w.changed == [] and w.what.get() == 'resume'
+    w.destroy()
+
+
+def test_changed_pages_are_those_of_an_older_version_and_with_new_settings(edit_app, monkeypatch):
+    import spreads
+    a = edit_app
+    monkeypatch.setattr(spreads, 'outdated', lambda book, stems: ['demo_0002'])
+    monkeypatch.setattr(type(a.project), 'scans_to_redo', lambda self: ['demo_0001'])
+    a.run_pipeline()
+    w = a.run_window
+    w.withdraw()
+    w.question.cancel_btn.invoke()
+    assert w.changed_lbl.cget('text') == 'demo_0001-demo_0002'
+    w.changed_btn.invoke()
+    text = w.warn.cget('text')
+    assert 'Redo 2 spreads (demo_0001-demo_0002)' in text and 'Settings changed: demo_0001.' in text
+    a.project.data['scans'] = {'demo_0002': {'leave_out': True}}   # not in the book: nothing to read again
+    w._warn()
+    assert w.changed == ['demo_0001']
+    w.destroy()
+
+
+def test_text_that_can_be_copied(app):
+    from gui_widgets import CopyText
+    top = tk.Toplevel(app)
+    top.geometry('300x300')
+    t = CopyText(top, text='pages 0001-0004')
+    t.pack(fill='x')
+    pump(app, lambda: t.winfo_width() > 200)
+    assert t.cget('text') == 'pages 0001-0004' and str(t.cget('state')) == 'disabled' and int(t.cget('height')) == 1
+    t.tag_add('sel', '1.6', 'end-1c')
+    t.configure(text='pages 0001-0004')                            # shown again: the selection stays
+    t.event_generate('<<Copy>>')
+    assert app.clipboard_get() == '0001-0004'
+    t.configure(text='a longer text ' * 20)
+    pump(app)
+    assert int(t.cget('height')) > 3
+    top.destroy()
 
 
 def test_an_image_finalised_in_another_thread_is_parked_not_freed_there(app):

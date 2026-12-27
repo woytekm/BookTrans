@@ -319,18 +319,33 @@ class MainWindow(tk.Tk):
             s = next((s for s in found if s.key == key), None)
             b.show(s.state if s else '', s.note if s else '')
 
+    @staticmethod
+    def _remembered():
+        """What the program remembers between starts, for all projects: ``recent``, ``ask_outdated``."""
+        try:
+            d = json.loads(RECENT_FILE.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return {}
+        return d if isinstance(d, dict) else {}
+
     def _recent(self):
         try:
-            return [p for p in json.loads(RECENT_FILE.read_text(encoding='utf-8')).get('recent', []) if (Path(p) / 'project.json').exists()]
-        except (OSError, ValueError, AttributeError):
+            return [p for p in self._remembered().get('recent', []) if (Path(p) / 'project.json').exists()]
+        except TypeError:
             return []
+
+    def _dont_ask_outdated(self):
+        try:
+            write_json(RECENT_FILE, {**self._remembered(), 'ask_outdated': False})
+        except OSError as e:
+            self.status('Could not remember this: %s' % e, 'warn')
 
     def _remember(self, path):
         if RECENT_FILE == HOME_RECENT and is_temporary(path):   # a test project never pushes the user's own out of the list
             return
         rec = [str(path)] + [p for p in self._recent() if p != str(path)]
         try:
-            write_json(RECENT_FILE, {'recent': rec[:8]})
+            write_json(RECENT_FILE, {**self._remembered(), 'recent': rec[:8]})
         except OSError:
             pass
 
@@ -895,7 +910,8 @@ class MainWindow(tk.Tk):
                                               edit_prompt=self.edit_prompt)
         else:
             self.run_window = RunWindow(self, self.project, on_done=self._pipeline_done, mode=mode, unsaved=unsaved,
-                                        redo=self._selected_scan() if mode == 'pipeline' else '')
+                                        redo=self._selected_scan() if mode == 'pipeline' else '',
+                                        ask=self._remembered().get('ask_outdated', True), dont_ask=self._dont_ask_outdated)
 
     def _pipeline_done(self):
         self.reload()
