@@ -310,3 +310,45 @@ def test_a_long_run_tells_how_far_it_is(tmp_path, monkeypatch, lex, capsys):
     _run(monkeypatch, lex, doc)
     err = capsys.readouterr().err
     assert 'unit 1 of 3 (0%), 1 new words looked up' in err and 'unit 3 of 3 (66%)' in err
+
+
+# ---------------------------------------------------------------- Fraktur ligatures
+FRAKTUR = {'schutz': 500000, 'stücke': 400000, 'stück': 900000, 'nach': 90000000, 'fritz': 300000, 'friß': 900, 'entdeckung': 200000,
+           'haus': 900000, 'zuletzt': 700000, 'aufsatz': 100000, 'zweistöckig': 9000, 'die': 900000000, 'für': 900000000, 'trocken': 200000,
+           'trotzen': 150000}
+
+
+@pytest.fixture(scope='module')
+def flex():
+    return O.Lexicon(dict_dir='/nonexistent', vocab=(), use_hunspell=False, freq_lines=['%s %d' % kv for kv in FRAKTUR.items()])
+
+
+def test_misread_ligatures_become_words_and_stay_to_be_checked(flex):
+    text = 'Schuß für die Stüke, nah die Entde>ung zuleßt zweistö>kig'
+    new, cors, flags = fix(O.Fixer(flex, suggest=False, fraktur=True), text)
+    assert new == 'Schutz für die Stücke, nach die Entdeckung zuletzt zweistöckig' and not flags
+    assert {c['rule'] for c in cors} == {'ligature'} and cors[0]['key'] == 'u1|Schuß|1'
+    assert all(text[c['offset']:].startswith(c['before']) for c in cors)
+    new, cors, _ = fix(O.Fixer(flex, suggest=False), 'Schuß')                    # Antiqua: no ligatures
+    assert not any(c['rule'] == 'ligature' for c in cors)
+
+
+def test_two_possible_words_are_offered_not_chosen(flex):
+    new, cors, flags = fix(O.Fixer(flex, suggest=False, fraktur=True), 'die troken')
+    assert new == 'die troken' and not cors
+    assert flags[0]['reason'] == 'ambiguous' and [c['text'] for c in flags[0]['candidates']] == ['trocken', 'trotzen']
+
+
+def test_a_known_word_that_looks_like_a_ligature_slip_is_only_marked(flex):
+    new, cors, flags = fix(O.Fixer(flex, suggest=False, fraktur=True), 'die Friß')
+    assert new == 'die Friß' and not cors
+    assert (flags[0]['reason'], flags[0]['severity'], flags[0]['candidates'][0]['text']) == ('suspect', 'low', 'Fritz')
+    assert not fix(O.Fixer(flex, suggest=False), 'die Friß')[2]
+
+
+def test_a_sign_for_ck_in_a_name_is_replaced_and_a_decision_is_kept(flex):
+    fx = O.Fixer(flex, suggest=False, fraktur=True)
+    assert fix(fx, 'die Staue>')[0] == 'die Staueck'
+    new, cors, _ = fix(fx, 'die Schuß', resolutions={'u1|Schuß|1': 'Schutz'})
+    assert new == 'die Schutz' and cors[0]['rule'] == 'human'
+    assert fix(fx, 'die Schuß', resolutions={'u1|Schuß|1': '='})[0] == 'die Schuß'

@@ -10,9 +10,8 @@ and no first-line indent. See ``mark_paragraph_breaks``.
 """
 import argparse, json, re
 from pathlib import Path
-import cv2, numpy as np, pytesseract
+import cv2, numpy as np
 from PIL import Image
-from pytesseract import Output
 
 from imgutil import crop_for_ocr, load_pages, load_full_pages, paper_color
 from illustrations import mask_box
@@ -76,8 +75,7 @@ def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0, psm=6)
     if scale!=1 and not scale_done: gray=cv2.resize(gray,None,fx=scale,fy=scale,interpolation=cv2.INTER_CUBIC)
     # CLAHE helps soft ~135 DPI scans; on real high-resolution pixels it only distorts thin small caps.
     if not scale_done: gray=cv2.createCLAHE(clipLimit=1.5,tileGridSize=(8,8)).apply(gray)
-    d=pytesseract.image_to_data(gray,lang=lang,config='--psm %d' % psm,output_type=Output.DICT)
-    d['text']=[typeface.clean(t,lang) for t in d['text']]
+    d=typeface.image_data(gray,lang,'--psm %d' % psm)
     if scale!=1:
         for k in ('left','top','width','height'): d[k]=[int(round(v/scale)) for v in d[k]]
     groups={}; doubtful={}

@@ -44,7 +44,7 @@ def test_ocr_lines_keep_word_boxes_that_spell_the_line_and_stay_inside_it(monkey
     texts = ['', 'der', 'Spitzbogen', 'ist']
     d = {'text': texts, 'conf': ['-1', '90', '85', '40'], 'block_num': [1] * 4, 'par_num': [1] * 4, 'line_num': [1] * 4,
          'left': [0, 20, 80, 240], 'top': [0, 10, 10, 12], 'width': [400, 50, 140, 40], 'height': [40, 20, 22, 18]}
-    monkeypatch.setattr(stage2.pytesseract, 'image_to_data', lambda *a, **k: d)
+    monkeypatch.setattr('pytesseract.image_to_data', lambda *a, **k: d)
     page = np.full((200, 600, 3), 240, np.uint8)
     lines = stage2.ocr_lines(page, [100, 50, 500, 100], 'deu', scale=1.0)
     assert len(lines) == 1

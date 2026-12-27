@@ -45,6 +45,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import glossary as G   # noqa: E402
 import log             # noqa: E402
+import typeface        # noqa: E402
 import wordstore       # noqa: E402
 
 ROOT = HERE.parent.parent
@@ -93,6 +94,17 @@ CONF_BY_KEY = {}
 for _o, _t, _c in CONFUSIONS:
     CONF_BY_KEY.setdefault(_o, []).append((_t, _c))
 
+# Fraktur only.  Its ligatures are single pieces of type that the OCR takes for another letter (Schuß for Schutz, Stüke for
+# Stücke, na> or nah for nach), and some of its letters look alike.  Tried on unknown words alone; what comes out is a
+# correction with the rule 'ligature', which the GUI shows as one to look at.
+LIGATURES = [('ß', 'tz'), ('kß', 'tz'), ('k', 'tz'), ('t', 'tz'), ('&>', 'ck'), ('>k', 'ck'), ('c>', 'ck'), ('>', 'ck'), ('k', 'ck'), ('chh', 'ch'), ('hch', 'ch'),
+             ('h', 'ch'), ('sc', 'sch')]
+LOOKALIKES = [('x', 'r'), ('f', 'k'), ('h', 'b'), ('g', 's'), ('y', 'u'), ('J', 'I'), ('V', 'P')]
+LIGATURE_COST, LOOKALIKE_COST = 0.2, 0.7    # any number of ligatures (LIGATURE_STEPS) costs less than one letter
+LIGATURE_STEPS = 3     # letters of one word that may be wrong
+SHORT_COUNT = 100000   # a word of two or three letters becomes only a word as frequent as this
+LIGATURE_SUSPECT = 20  # a known word is marked when it is this much rarer than what a ligature would make of it (Friß, Aufsaß)
+
 STOP = set('''ab am an da du er es ob oder um zu so je im in ist und der die das den dem des ein eine einer
 nicht mehr auch aber wie wenn nur noch bei mit von vor aus nach zum zur als wo ihr sie wir ihn uns
 dass daß hier dort sehr viel man''' .split())
@@ -100,6 +112,8 @@ LINK = ['', 's', 'es', 'n', 'en', 'e', 'er', 'ns', 'ens']
 SEG_STOP = STOP - {'er', 'es', 'du', 'ab', 'je', 'ob', 'ihr', 'sie', 'wir', 'uns', 'ihn', 'man', 'da', 'so', 'um', 'wo'}
 ABBREV_GLUE = re.compile(r'(?<![A-Za-zÄÖÜäöüß])([A-Z])\.(?=[a-zäöüß]{2,})')
 TOKEN = re.compile(r"[^\W_]+(?:-[^\W_]+)*", re.U)
+# the OCR writes > (or &>) for the ligature ck: part of the word it stands in
+TOKEN_FRAKTUR = re.compile(r"(?:[^\W_]|(?<=[^\W_])&?>|&?>(?=[^\W_]))+(?:-(?:[^\W_]|(?<=[^\W_])&?>|&?>(?=[^\W_]))+)*", re.U)
 ROMAN = re.compile(r'^[IVXLCDM]+$')
 # what stands right before a name: an initial (not "z. B."), a shortened first name or title, a title or a kind of place
 BEFORE_NAME = re.compile(r'''(?:(?<![\w.])(?<!z\.)(?<!z\.\s)[A-ZÄÖÜ]\.|\b(?:Dr|Prof|Frhr|Wilh|Joh|Jos|Friedr|Heinr|Chr|Ph|Th|Aug|Ferd|Herm|Ludw)\.
@@ -304,8 +318,8 @@ class Cand:
 
 
 class Checker:
-    def __init__(self, lex, suggest=True, policy='strict'):
-        self.lex, self.suggest = lex, suggest
+    def __init__(self, lex, suggest=True, policy='strict', fraktur=False):
+        self.lex, self.suggest, self.fraktur = lex, suggest, fraktur
         self.pol = POLICIES[policy] if isinstance(policy, str) else policy
         self._sug = {}
 
@@ -339,6 +353,32 @@ class Checker:
                 break
             frontier = nxt[:150]
         return out
+
+    # --- A2: Fraktur
+    def ligatures(self, tok):
+        """The known words that ``tok`` becomes with as few exchanged ligatures and letters (``LIGATURES``) as possible, the
+        most frequent first; only that one when the others are far behind."""
+        rules = [(a, b, LIGATURE_COST) for a, b in LIGATURES] + [(a, b, LOOKALIKE_COST) for a, b in LOOKALIKES]
+        frontier, seen, found = {tok: 0.0}, {tok}, {}
+        for _ in range(LIGATURE_STEPS):
+            nxt = {}
+            for word, base in frontier.items():
+                for a, b, c in rules:
+                    i = word.find(a)
+                    while i >= 0:
+                        v = word[:i] + b + word[i + len(a):]
+                        if v not in seen and base + c < nxt.get(v, 99):
+                            nxt[v] = base + c
+                        i = word.find(a, i + 1)
+            found = {v: c for v, c in nxt.items() if '>' not in v and self.lex.known(v)}
+            if found:
+                break
+            frontier = dict(sorted(nxt.items(), key=lambda e: e[1])[:250])
+            seen.update(frontier)
+        out = sorted((Cand(v, c, 'ligature', self.lex.count(v)) for v, c in found.items()), key=lambda c: (-c.count, c.cost))
+        if len(tok) <= 3:
+            out = [c for c in out if c.count >= SHORT_COUNT]
+        return out[:1] if len(out) > 1 and out[0].count >= self.pol['freq_ratio'] * max(out[1].count, 1) else out
 
     # --- B: edit distance in the frequency list
     def edits(self, tok):
@@ -500,6 +540,14 @@ class Checker:
         if len(lw) < 3 or c > SUSPECT_MAX_FREQ or tok in lex.names or lw in lex.names or lex.inflected_name(tok):
             return []
         out = []
+        if self.fraktur:
+            for key, rep in LIGATURES:
+                i = tok.find(key)
+                while i >= 0:
+                    v = tok[:i] + rep + tok[i + len(key):]
+                    if lex.count(v) >= LIGATURE_SUSPECT * max(c, 1) and lex.known_word(v):
+                        out.append(Cand(v, LIGATURE_COST, 'suspect', lex.count(v)))
+                    i = tok.find(key, i + 1)
         for key, reps in CONF_BY_KEY.items():
             i = tok.find(key)
             while i >= 0:
@@ -518,23 +566,24 @@ class Checker:
 
 # ---------------------------------------------------------------- text
 class Fixer:
-    def __init__(self, lex, suggest=True, accepted=(), aggressive=False, book=None, first_names=None, store=None):
+    def __init__(self, lex, suggest=True, accepted=(), aggressive=False, book=None, first_names=None, store=None, fraktur=False):
         self.lex = lex
+        self.token = TOKEN_FRAKTUR if fraktur else TOKEN
         self.store = store or wordstore.WordStore()
         self.book = book or BookWords()
         self.first_names = load_first_names() if first_names is None else {w.lower() for w in first_names}
         self.aggressive = aggressive
-        self.ck = Checker(lex, suggest, 'aggressive' if aggressive else 'strict')
+        self.ck = Checker(lex, suggest, 'aggressive' if aggressive else 'strict', fraktur)
         self.accepted = {w.lower() for w in accepted}
 
     def process(self, text, unit_id='', resolutions=None):
         """-> (corrected_text, corrections[], flags[]).  Offsets refer to ``text``."""
         resolutions = resolutions or {}
-        edits, flags, corrections = [], [], []
+        edits, flags, corrections, keys = [], [], [], {}
         for m in ABBREV_GLUE.finditer(text):
             edits.append((m.end(), m.end(), ' ', 'abbrev_space', 0.2, m.group(0), m.group(0) + ' '))
         occ = {}
-        for tm in TOKEN.finditer(text):
+        for tm in self.token.finditer(text):
             parts, pos = [], tm.start()
             for part in tm.group(0).split('-'):
                 parts.append((pos, part))
@@ -559,12 +608,14 @@ class Fixer:
                     continue
                 kind, cand, cands = res
                 sure = False
-                if kind == 'fix' and self.ck.pol['name_risk'] and tok[:1].isupper() and tok.isalpha():
+                if kind == 'fix' and self.ck.pol['name_risk'] and tok[:1].isupper() and tok.isalpha() \
+                        and not (cand.rule == 'ligature' and cand.cost < LOOKALIKE_COST):      # nothing but ligatures: no name
                     why = self._maybe_name(tok, cand, text, start, end)
                     if why:
                         kind, sure = 'name_risk', why == 'name'
                 if kind == 'fix':
                     edits.append((start, end, cand.text, cand.rule, cand.cost, tok, cand.text))
+                    keys[start, end] = key
                 else:
                     flags.append(self._flag(unit_id, tok, start, kind, cands, text, key))
                     if sure:
@@ -578,6 +629,8 @@ class Fixer:
             out.append(rep)
             last = e
             corrections.append({'unit': unit_id, 'offset': s, 'before': before, 'after': after, 'rule': rule, 'cost': cost})
+            if (s, e) in keys and rule == 'ligature':
+                corrections[-1]['key'] = keys[s, e]              # to be confirmed by a human, like a flag
         out.append(text[last:])
         return ''.join(out), corrections, flags
 
@@ -607,7 +660,7 @@ class Fixer:
         if new.strip('.') == lw:                        # only the dot of an abbreviation is added
             return ''
         beside = self._beside_name(text, start, end)
-        if cand.rule == 'ocr_confusion' or new in self.lex.cased:       # a typical slip, or a name of the glossary
+        if cand.rule in ('ocr_confusion', 'ligature') or new in self.lex.cased:       # a typical slip, or a name of the glossary
             if attested or new in self.lex.cased:
                 return ''
             again = n >= 2 and (self.book.prints_sz or lw != new.replace('ß', 'ss'))
@@ -656,6 +709,14 @@ class Fixer:
         if lex.known(tok):
             sus = ck.suspect(tok)
             return ('suspect', None, sus) if sus else None
+        lig = ck.ligatures(tok) if ck.fraktur else []
+        if len(lig) == 1:
+            return 'fix', lig[0], lig
+        if lig:
+            return 'ambiguous', None, lig
+        if '>' in tok:                                   # not a known word, but > is never anything else
+            c = Cand(re.sub('[c&]?>k?', 'ck', tok), LIGATURE_COST, 'ligature')
+            return 'fix', c, [c]
         if len(tok) <= 2:
             return None
         cands = ck.candidates(tok)
@@ -787,9 +848,10 @@ def cmd_run(a):
             '; %d carried over to a new OCR text' % len(found) if found else '',
             '; %d set aside (their text changed)' % len(stale) if stale else ''))
     proposals = load_proposals(review_path)
+    fraktur = doc.get('typeface') == typeface.FRAKTUR or typeface.is_fraktur(doc.get('ocr_lang'))
     store = wordstore.WordStore(out.with_name(wordstore.NAME), store_signature(
-        gl, suggest=not a.no_suggest, aggressive=a.aggressive, hunspell=not a.no_hunspell))
-    fixer = Fixer(lex, suggest=not a.no_suggest, accepted=accepted, aggressive=a.aggressive, store=store,
+        gl, suggest=not a.no_suggest, aggressive=a.aggressive, hunspell=not a.no_hunspell, fraktur=fraktur))
+    fixer = Fixer(lex, suggest=not a.no_suggest, accepted=accepted, aggressive=a.aggressive, store=store, fraktur=fraktur,
                   book=BookWords(u['text'] for u in doc['units']))
     log.info('ocrfix', '%d units' % len(doc['units']))
     cors, flags = run(doc, fixer, res, Progress(len(doc['units']), store))
@@ -817,7 +879,7 @@ def cmd_run(a):
 
 def cmd_text(a):
     lex = Lexicon(glossary_files=a.glossary or [str(p) for p in sorted((ROOT / 'glossary').glob('*.csv'))], use_hunspell=not a.no_hunspell)
-    fx = Fixer(lex, suggest=not a.no_suggest, aggressive=a.aggressive)
+    fx = Fixer(lex, suggest=not a.no_suggest, aggressive=a.aggressive, fraktur=a.fraktur)
     new, cors, flags = fx.process(a.string, 'text')
     print(new)
     for c in cors:
@@ -844,6 +906,7 @@ def main():
             p.add_argument('--edits', help='unit_edits.json written by the GUI: human texts that are applied after the correction')
         else:
             p.add_argument('string')
+            p.add_argument('--fraktur', action='store_true', help='the text was printed in Fraktur')
     a = ap.parse_args()
     {'fetch': lambda a: fetch(), 'run': cmd_run, 'text': cmd_text}[a.cmd](a)
 

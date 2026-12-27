@@ -73,7 +73,7 @@ def describe_mark(m):
         if m.get('rule'):
             s += '   [%s]' % m['rule']
         if m['kind'] == 'auto' and m['cls'] == 'human':
-            s += '   then changed by hand'
+            s += '   confirmed' if m.get('decision') else '   then changed by hand'
     else:
         s = '%s:  %s' % (what, m['token'])
         if m['cls'] == 'forward':
@@ -606,6 +606,10 @@ class CorrectionWindow(tk.Toplevel):
     def menu_for(self, m):
         """The actions for a mark: ``[(label, callable)]`` (``None`` is a separator)."""
         items = [('Find in the text', lambda: self.locate(m))]
+        if self.is_ligature(m):
+            if m.get('decision'):
+                return items + [None, ('Undo my decision', lambda: self.decide(m, None))]
+            return items + [None, ('Confirm \u201e%s\u201d' % m['after'], lambda: self.mark_correct(m))] if m['cls'] == 'watch' else items
         if m['kind'] != 'flag':
             return items
         items.append(None)
@@ -658,6 +662,8 @@ class CorrectionWindow(tk.Toplevel):
         key = m['key']
         if resolution is None:
             return self._update(lambda d: ocr_decisions.unresolve(d, key), 'Decision taken back.')
+        if self.is_ligature(m):
+            return self._update(lambda d: ocr_decisions.resolve(d, key, resolution), '\u201e%s\u201d is confirmed.' % resolution)
         what = 'accepted as it is' if resolution == ocr_decisions.ACCEPT else 'to be replaced with \u201e%s\u201d' % resolution
         return self._update(lambda d: ocr_decisions.resolve(d, key, resolution), '\u201e%s\u201d %s.' % (m['token'], what))
 
@@ -669,7 +675,8 @@ class CorrectionWindow(tk.Toplevel):
 
     def accept_page(self, classes):
         """Accept every still open flag of this page whose class is in ``classes`` as it is."""
-        flags = {m['key']: m for m in self._marks if m['kind'] == 'flag' and m['cls'] in classes and not m.get('decision')}
+        flags = {m['key']: m for m in self._marks if (m['kind'] == 'flag' or self.is_ligature(m)) and m['cls'] in classes
+                 and not m.get('decision')}
         if not flags:
             self.status.configure(text='No open %s words on this page.' % ' or '.join(classes), foreground=MUTED)
             return False
@@ -679,8 +686,8 @@ class CorrectionWindow(tk.Toplevel):
                     len(flags), sum(m['cls'] == 'uncertain' for m in flags.values()), self.page_no), icon='warning', parent=self):
             return False
         def mutate(d):
-            for k in flags:
-                ocr_decisions.resolve(d, k, ocr_decisions.ACCEPT)
+            for k, m in flags.items():
+                ocr_decisions.resolve(d, k, m['after'] if self.is_ligature(m) else ocr_decisions.ACCEPT)
         return self._update(mutate, '%d words accepted as they are.' % len(flags))
 
     def _hover(self, e):
@@ -712,6 +719,11 @@ class CorrectionWindow(tk.Toplevel):
     @staticmethod
     def same_mark(a, b):
         return all(a[k] == b[k] for k in ('unit', 'offset', 'length', 'kind'))      # the marks are rebuilt on every save
+
+    @staticmethod
+    def is_ligature(m):
+        """A Fraktur ligature the program corrected (``ocrfix.LIGATURES``): marked until a human confirms the word."""
+        return m['kind'] == 'auto' and m.get('rule') == 'ligature' and bool(m.get('key'))
 
     @staticmethod
     def _pipeline_word(m):
@@ -776,6 +788,8 @@ class CorrectionWindow(tk.Toplevel):
             text = '\u201e%s\u201d is confirmed.' % m['after']
             self.status.configure(text=text, foreground=STATUS_COLORS['ok'])
             return True, text
+        if self.is_ligature(m):
+            return self.decide(m, m['after']), self.status.cget('text')
         if not self.decide(m, ocr_decisions.ACCEPT):
             return False, self.status.cget('text') or 'Not saved.'
         return True, '\u201e%s\u201d is marked as correct.' % m['token']

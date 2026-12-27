@@ -309,3 +309,26 @@ def test_write_leaves_a_page_with_unsaved_changes_alone(forward_app):
     d.write()
     assert '1 left alone' in d.result.cget('text') and w2.dirty and 'vesten' in _text(a, m2)
     assert _vesten(a.index, 3)['cls'] == 'forward'
+
+
+# ---------------------------------------------------------------- corrected Fraktur ligatures
+def test_a_corrected_ligature_is_amber_until_it_is_confirmed(edit_app):
+    a = edit_app
+    m = next(x for x in a.index.page_marks(1) if x['kind'] == 'auto' and x['cls'] == 'auto' and x['rule'] != 'abbrev_space')
+    c = next(c for c in a.index.units[m['unit']]['ocr_corrections'] if c['offset'] == m['offset'])
+    c.update(rule='ligature', key='%s|%s|1' % (m['unit'], m['token']))
+    a.index.refresh()
+    w = g._open(a, 1)
+    m = next(x for x in w.word_marks() if x['rule'] == 'ligature')
+    assert m['cls'] == 'watch' and m['after'] in gui_correction.describe_mark(m)
+    d = _word_win(w, m)
+    assert d.var.get() == m['after'] and _enabled(d.correct_btn) and m['token'] in d.message.cget('text')
+    old = _text(a, m)
+    d.correct_btn.invoke()
+    now = next(x for x in w._marks if w.same_mark(x, m))
+    assert now['cls'] == 'human' and _text(a, m) == old
+    assert json.loads(a.project.decisions_file.read_text(encoding='utf-8'))['resolutions'] == {m['key']: m['after']}
+    dict(i for i in w.menu_for(now) if i)['Undo my decision']()
+    assert next(x for x in w._marks if w.same_mark(x, m))['cls'] == 'watch'
+    assert w.accept_page(('watch',))
+    assert json.loads(a.project.decisions_file.read_text(encoding='utf-8'))['resolutions'][m['key']] == m['after']

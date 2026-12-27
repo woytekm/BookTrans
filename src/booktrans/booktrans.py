@@ -74,7 +74,9 @@ def ocr_correct(out, suggest=False, aggressive=False, edits=None, decisions=None
 def type_of_book(lang, tiffs, out, keep):
     """``typeface.decide``, with a readable end when the OCR data are missing (nothing has been deleted yet)."""
     try:
-        return typeface.decide(lang, tiffs, out, keep)
+        face = typeface.decide(lang, tiffs, out, keep)
+        typeface.hint(face)
+        return face
     except typeface.TypefaceError as e:
         raise SystemExit(str(e))
 
