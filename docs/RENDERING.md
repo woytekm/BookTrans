@@ -78,10 +78,17 @@ centring, and such pages do not count for the page size of the `centered` positi
 **Page position** (since 2026-11-18; `--page-position`, project `render.page_position`, *Settings › Page and PDF*).
 `original` (default): the content stays where it is on the scan, so left and right pages keep their different
 margins (gutter / outer edge) and the scan's small shifts - right for a print edition. `centered`: every page gets the
-book's median page size, its content is centred horizontally (by the text column, else by the content box without
-scan noise) and its top is put at the book's median top (`render.page_frame`), so pages no longer jump left / right
-and up / down - better for a PDF read on a screen. The page is drawn as usual and moved onto the new page; the GUI
+book's median page size, its content is centred horizontally (by the text column if that is at least half as wide as
+the content, else by the content box without scan noise) and its top is put at the book's median top
+(`render.page_frame`), so pages no longer jump left / right and up / down - better for a PDF read on a screen. What is
+drawn on the page is never moved over its edge. The page is drawn as usual and moved onto the new page; the GUI
 preview and its outlines and clicks follow the shift.
+
+**One scale for all pages** (0.124, `evenscale.py`). A scan with too few lines to measure (pictures, a title page) gets its
+scale from the scan's resolution (`scale.py`), some 10 % off that of the text pages, and came out that much larger. Before
+the layout such pages get the median scale of the measured ones, in memory: boxes, all `*_px` measures, page size and
+`scale`; `document.json` stays as read. Only when that at least halves the difference in page height. A block keeps
+`read_bbox`, its place as read, which is what `render_overrides.json` refers to.
 
 **Output resolution** (since 2026-11-18). Final pages are drawn at `--dpi` (default 300, `render.DEFAULT_OUTPUT_DPI`;
 the project's `render.output_dpi`, *Output DPI* in *Settings › Page and PDF*): the scale is `dpi / WORK_DPI`, the

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.124 — Pages of pictures in the centred layout
+
+- *Page position: centered*: pages with pictures and hardly any text were **pushed off the sheet**. A page number read as text was taken for the text column, and the page was centred by it. A column counts now only when it is a good part of the content's width, and nothing that is drawn on a page is moved over its edge.
+- Pages with too few lines to measure came out some **10 % larger than the rest of the book**, with wider margins and larger pictures, in both page positions. They get the scale of the other pages now. Nothing has to be read again: render the book once more. Blocks moved by hand on such a page keep their distance in pixels, so they can be a little off.
+
 ## 0.123 — One window for all settings
 
 - **Project › Settings…** (Cmd+comma) has every setting of the book in one place: a list of areas at the left (*Project, Reading, OCR correction, Translation, Prompt, Fonts, Text, Page and PDF, Program*), the settings of the chosen one at the right. Each area says what a change costs: only new pages, a new translation, or reading the scans again.

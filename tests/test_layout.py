@@ -540,6 +540,29 @@ def test_centered_page_position_puts_every_page_on_one_size_centred_and_level(tm
     assert abs((ink.min() + ink.max()) / 2 - 445) < 12                          # the text sits in the middle
 
 
+def test_a_page_number_beside_pictures_is_not_what_the_page_is_centred_by(tmp_path):
+    text = [_para('a', 'u1', 6, 150, 750, 150)]
+    fig = _fig('f', (300, 150, 860, 900), tmp_path)
+    number = _para('n', 'u2', 1, 300, 322, 1100)                               # "32", read as a paragraph
+    doc = _doc(tmp_path, [text, [fig, number], text], cols=((0, 0), (0, 0)), size=(900, 1300))
+    for page, (a, b) in zip(doc['pages'], ((150, 750), (300, 322), (150, 750))):
+        page['layout']['columns'] = [{'left': a, 'right': b}]
+    dx, _, W, _ = R.page_frame(doc, 1, 'centered')
+    assert 300 + dx == pytest.approx(W - 860 - dx)                             # the picture in the middle
+
+
+def test_nothing_drawn_is_moved_over_the_edge_of_a_centred_page(tmp_path):
+    text = _para('a', 'u1', 6, 40, 500, 150)
+    fig = _fig('f', (520, 150, 880, 400), tmp_path)                            # beside a column that is wide enough
+    doc = _doc(tmp_path, [[text, fig]], cols=((40, 500),), size=(900, 1300))
+    trans = {'units': {'u1': {'pl': _pl(300)}}}
+    plan = L.make_plan(doc, trans, _fonts(), {})
+    assert 880 + R.page_frame(doc, 0, 'centered')[0] > 900                     # by the column alone
+    dx, _, W, _ = R.page_frame(doc, 0, 'centered', plan)
+    assert 880 + dx <= W and 40 + dx >= 0
+    assert R._onto(10.0, 0, 1000, 900) == -50.0                                # wider than the page: the same on both sides
+
+
 def test_a_caption_keeps_a_gap_to_its_picture_but_not_at_the_cost_of_the_text(tmp_path):
     fig = _fig('f0', (40, 100, 400, 300), tmp_path)
     cap = _cap('c0', 'u1', (40, 301, 400, 309), '49 ZIEGENHALS OS, HAUPTPORTAL', fig='f0')    # printed 1 px under it

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import added
 from carry import keep_copy
+import evenscale
 import figure_edits as FE
 import layout as L
 import render as R
@@ -178,7 +179,7 @@ class RenderSession:
     def shift(self, pi):
         """Where the rebuilt page puts page ``pi``'s content: (dx, dy) working px (0, 0 unless the page position is
         'centered')."""
-        dx, dy, _, _ = R.page_frame(self.doc, pi, self.settings.get('page_position') or 'original')
+        dx, dy, _, _ = R.page_frame(self.doc, pi, self.settings.get('page_position') or 'original', self.plan)
         return dx, dy
 
     # ------------------------------------------------------------ what the window shows
@@ -513,6 +514,7 @@ class RenderSession:
     def _apply_figure_edits(self):
         doc = json.loads(json.dumps(self.doc_pipeline))
         self.figure_stale = FE.apply(doc, self.figure_edits)['stale']
+        evenscale.even_out(doc)
         self.doc = doc
 
     def _store_figures(self, trial):

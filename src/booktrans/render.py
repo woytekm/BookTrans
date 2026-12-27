@@ -28,6 +28,7 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import added
+import evenscale  # noqa: E402
 import log  # noqa: E402
 import unitmatch  # noqa: E402
 from moves import offset, shifted  # noqa: E402
@@ -169,11 +170,13 @@ def _page_images(doc, page, background, resolution, scale=None):
 
 
 POSITIONS = ('original', 'centered')
+COLUMN_PART = 0.5                # a text column narrower than this part of the content is not what the page is centred by
+PAGE_EDGE = 0.03                 # of the page: what would be pushed over the edge keeps this distance from it
 
 
 def _reference_box(page):
-    """The box a page's content is placed by: its text columns, else its figures, graphics and text blocks (scan
-    noise left out).  None for an empty page."""
+    """The box a page's content is placed by: its text columns, if they are a good part of its width, else its figures,
+    graphics and text blocks (scan noise left out).  None for an empty page."""
     from layout import is_noise
     bs = [b['bbox'] for b in page['blocks']
           if b['kind'] in ('figure', 'graphic') or (b['kind'] == 'text' and not is_noise(b))]
@@ -181,19 +184,40 @@ def _reference_box(page):
         return None
     top = min(b[1] for b in bs)
     bottom = max(b[3] for b in bs)
+    left, right = min(b[0] for b in bs), max(b[2] for b in bs)
     cols = page['layout'].get('columns') or []
     if cols:
-        return [min(c['left'] for c in cols), top, max(c['right'] for c in cols), bottom]
-    return [min(b[0] for b in bs), top, max(b[2] for b in bs), bottom]
+        x1, x2 = min(c['left'] for c in cols), max(c['right'] for c in cols)
+        if x2 - x1 >= COLUMN_PART * (right - left):       # not a page number or a word beside pictures
+            left, right = x1, x2
+    return [left, top, right, bottom]
 
 
-def page_frame(doc, pi, position='original'):
+def _drawn_extent(page, pp):
+    """(left, top, right, bottom) of what is drawn on a page, with the moved and the translated text; None: nothing."""
+    ext = [added.line_extent(pp['lines'])] if pp['lines'] else []
+    keep = pp.get('keep', [])
+    ext += [shifted(b.get('crop_bbox') or b['bbox'], offset(pp, b['block_id'])) for b in page['blocks']
+            if b['kind'] in ('figure', 'graphic') or b['block_id'] in keep]
+    return (min(e[0] for e in ext), min(e[1] for e in ext), max(e[2] for e in ext), max(e[3] for e in ext)) if ext else None
+
+
+def _onto(d, lo, hi, size):
+    """The shift ``d`` changed so that lo … hi stays on a page of ``size``; in the middle when it is larger than that."""
+    if hi - lo >= size:
+        return (size - hi - lo) / 2
+    edge = min(PAGE_EDGE * size, (size - hi + lo) / 2)
+    return min(max(d, edge - lo), size - edge - hi) if lo + d < 0 or hi + d > size else d
+
+
+def page_frame(doc, pi, position='original', plan=None, extent=None):
     """Where page ``pi``'s content goes on the output page: (dx, dy, width, height) in working px.
 
     'original': as scanned (0, 0, the page's own size) - left and right pages keep their different margins, for a
     print edition.  'centered': every page has the book's median size, the content is centred horizontally (by the
     text column, else by the content) and its top is at the book's median top, so pages do not jump left and right
-    or up and down from one page to the next - for a PDF read on a screen."""
+    or up and down from one page to the next - for a PDF read on a screen.  Nothing drawn on the page (``plan``, or
+    ``extent``: left, top, right, bottom) is pushed over its edge."""
     page = doc['pages'][pi]
     w, h = float(page.get('width') or 0), float(page.get('height') or 0)
     if position != 'centered' or shown_as_scanned(page):
@@ -216,6 +240,10 @@ def page_frame(doc, pi, position='original'):
     dx = W / 2 - (box[0] + box[2]) / 2
     dy = cache['top'] - box[1]
     dy = min(max(dy, -box[1]), H - box[3])         # never push content off the page
+    if extent is None and plan:
+        extent = _drawn_extent(page, plan['pages'][pi])
+    if extent:
+        dx, dy = _onto(dx, extent[0], extent[2], W), _onto(dy, extent[1], extent[3], H)
     return float(dx), float(dy), W, H
 
 
@@ -290,7 +318,7 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
     for line in pp['lines']:
         draw_line(draw, line, fonts.get(line['style'], line['size'] * S), S, ink, fonts=fonts)
     if position == 'centered':                      # the drawn page moved onto a page of the book's size
-        dx, dy, W, H = page_frame(doc, pi, position)
+        dx, dy, W, H = page_frame(doc, pi, position, plan)
         paper = page['layout'].get('paper_color_rgb') or canvas.getpixel((canvas.width - 1, canvas.height - 1))
         out = Image.new('RGB', (max(1, int(round(W * S))), max(1, int(round(H * S)))), tuple(paper))
         out.paste(canvas, (int(round(dx * S)), int(round(dy * S))))
@@ -311,7 +339,7 @@ def measure_ink(doc, max_pages=12):
     samples = []
     for page in pages[::step][:max_pages]:
         try:
-            arr = np.asarray(Image.open(base / page['image']).convert('RGB')).astype(np.float32)
+            arr = np.asarray(evenscale.working_image(Image.open(base / page['image']).convert('RGB'), page)).astype(np.float32)
         except OSError:
             continue
         for b in page['blocks']:
@@ -548,6 +576,9 @@ def main():
         r = figure_edits.apply(doc, figure_edits.load(a.figure_edits))
         log.info('render', 'illustrations: %d removed, %d turned into text by hand%s' % (
             len(r['removed']), len(r['text']), '; %d stale (not applied): %s' % (len(r['stale']), ', '.join(r['stale'])) if r['stale'] else ''))
+    evened = evenscale.even_out(doc)
+    if evened:
+        log.info('render', 'pages without enough lines to measure their scale get that of the book: %s' % ', '.join(map(str, evened)))
     trans = json.loads(a.translations.read_text(encoding='utf-8'))
     trans, moved, lost = unitmatch.align(doc, trans)
     if moved or lost:

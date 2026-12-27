@@ -55,6 +55,11 @@ NEAR = 0.5                       # ... and their places overlap by this part of 
 MOVED_FAR = 25                   # px: a picture found this far from where it was when it was adjusted is another one
 
 
+def _place(b):
+    """Where the block was read, whatever scale the page got afterwards (``evenscale.py``)."""
+    return b.get('read_bbox') or b['bbox']
+
+
 def empty():
     return {'schema': SCHEMA, 'blocks': {}, 'pages': {}}
 
@@ -144,7 +149,7 @@ def _valid(adj, base):
 
 def _elsewhere(adj, block):
     """A picture has no text to tie an adjustment to: its place (``at``) says whether it is still the same one."""
-    return 'at' in adj and any(abs(a - b) > MOVED_FAR for a, b in zip(adj['at'], block['bbox']))
+    return 'at' in adj and any(abs(a - b) > MOVED_FAR for a, b in zip(adj['at'], _place(block)))
 
 
 def block_adjustment(data, block):
@@ -165,7 +170,7 @@ def set_block(data, block, **adj):
     check_block(cur)
     if cur:
         data['blocks'][block['block_id']] = dict(cur, base=block_hash(block), **(
-            {} if block.get('kind', 'text') == 'text' else {'at': [int(round(v)) for v in block['bbox']]}))
+            {} if block.get('kind', 'text') == 'text' else {'at': [int(round(v)) for v in _place(block)]}))
     else:
         data['blocks'].pop(block['block_id'], None)
     return data
@@ -212,7 +217,7 @@ def remember(doc, data):
         for b in p['blocks']:
             adj = data['blocks'].get(b['block_id'])
             if adj and adj.get('base') in (None, block_hash(b)) and not _elsewhere(adj, b):
-                was = {'page': page_key(p), 'box': [int(round(v)) for v in b['bbox']], 'kind': b.get('kind', 'text'), 'text': _text(b)}
+                was = {'page': page_key(p), 'box': [int(round(v)) for v in _place(b)], 'kind': b.get('kind', 'text'), 'text': _text(b)}
                 if adj.get('was') != was:
                     adj['was'], adj['base'], added = was, block_hash(b), True
         adj = data['pages'].get(page_key(p))
@@ -236,9 +241,9 @@ def carry(doc, data):
         was = adj.get('was') or {}
         found = []
         for b in (pages.get(was.get('page')) or {'blocks': []})['blocks']:
-            if b.get('kind', 'text') != was.get('kind') or in_force(b['block_id']) or _overlap(b['bbox'], was['box']) < NEAR:
+            if b.get('kind', 'text') != was.get('kind') or in_force(b['block_id']) or _overlap(_place(b), was['box']) < NEAR:
                 continue
-            like = _alike(was['text'], _text(b)) if b.get('kind', 'text') == 'text' else _overlap(b['bbox'], was['box'])
+            like = _alike(was['text'], _text(b)) if b.get('kind', 'text') == 'text' else _overlap(_place(b), was['box'])
             if like >= ALIKE:
                 found.append((like, b))
         found.sort(key=lambda f: -f[0])
@@ -246,7 +251,7 @@ def carry(doc, data):
             continue
         b = found[0][1]
         del loose[bid]
-        adj.update(base=block_hash(b), **({'at': [int(round(v)) for v in b['bbox']]} if 'at' in adj else {}))
+        adj.update(base=block_hash(b), **({'at': [int(round(v)) for v in _place(b)]} if 'at' in adj else {}))
         data['blocks'][b['block_id']] = adj
         moved.append(bid)
     for bid, adj in loose.items():                  # no place found: kept, not applied

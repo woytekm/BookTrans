@@ -72,6 +72,12 @@ def names(plan):
     return out
 
 
+def line_extent(lines):
+    """(left, top, right, bottom) of typeset lines, or None."""
+    return (min(ln['x'] for ln in lines), min(ln['baseline'] - ln['size'] for ln in lines), max(ln['x'] + ln['width'] for ln in lines),
+            max(ln['baseline'] for ln in lines)) if lines else None
+
+
 def draw(doc, plan, sheet, fonts, ink, S, position='original'):
     """The sheet as a picture, ``S`` output pixels a working pixel."""
     import numpy as np
@@ -83,7 +89,7 @@ def draw(doc, plan, sheet, fonts, ink, S, position='original'):
     if not paper:
         with Image.open(base / page['image']) as im:
             paper = np.percentile(np.asarray(im.convert('RGB')).reshape(-1, 3), 90, axis=0).astype(int).tolist()
-    dx, dy, W, H = R.page_frame(doc, sheet['like'], position)
+    dx, dy, W, H = R.page_frame(doc, sheet['like'], position, extent=line_extent(sheet['lines']))
     if not (W and H):
         with Image.open(base / page['image']) as im:
             W, H = im.size
