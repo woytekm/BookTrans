@@ -310,6 +310,21 @@ def text_lines_among_captions(lines, body):
     return lines
 
 
+def named_captions(lines, images, body):
+    """A line or a few right under a picture that begin like a caption (*Abb. 16. ...*) are one, whatever their size: on a page of
+    pictures the captions are the only text, and their size counts as the size of the text."""
+    text=sorted((l for l in lines if l['type']=='body_line'),key=lambda l:l['bbox'][1])
+    under=lambda a,b: _x_overlap(a['bbox'],b['bbox']) and -.6*body<=b['bbox'][1]-a['bbox'][3]<1.5*body and b['bbox'][3]>a['bbox'][3]
+    for ln in text:
+        if not captions.PICTURE_NO.match(ln['text']) or any(under(a,ln) for a in text if a is not ln): continue
+        if not any(0<=ln['bbox'][1]-im['bbox'][3]+4<=max(30,2.5*body) and _x_overlap(ln['bbox'],im['bbox']) for im in images): continue
+        run=[ln]
+        for b in text:
+            if b not in run and b['bbox'][1]>run[-1]['bbox'][1] and under(run[-1],b) and re.search(r'[^\W\d]{2}',b['text']): run.append(b)       # not the page number
+        if len(run)<=4:
+            for l in run: l.update({'type':'caption_line','named_caption':True,'classification_reason':'begins like a caption, right under an illustration','classification_confidence':.8})
+
+
 def classify_lines(lines, images, page_h, page=None):
     if not lines:return [],0
     # Body size from running text only: captions are small and, on a drawing
@@ -330,6 +345,7 @@ def classify_lines(lines, images, page_h, page=None):
                 typ='caption_line'; reason='beside/below an illustration and smaller than body'; conf=.76; break
         ln.update({'type':typ,'classification_reason':reason,'classification_confidence':conf,
                    'relative_size':round(h/max(body,1),2),'style':'unknown'})
+    named_captions(lines,images,body)
     absorb_caption_continuations(lines,body)
     text_lines_among_captions(lines,body)
     mark_foot_notes(lines,body,page_h)
@@ -411,7 +427,8 @@ def group_stacked_lines(lines, lap=0.0):
             a,b,c,d=g[-1]['bbox']
             ov=max(0,min(x2,c)-max(x1,a))/max(1,min(x2-x1,c-a))
             same_left=abs(x1-a)<=6
-            if -lap*(d-b)<=y1-d<=max(8,1.2*(d-b)) and (ov>=.3 or same_left):
+            into=.3 if ln.get('named_caption') and g[-1].get('named_caption') else lap      # lines of one caption on a page that leans
+            if -into*(d-b)<=y1-d<=max(8,1.2*(d-b)) and (ov>=.3 or same_left):
                 g.append(ln); break
         else:
             groups.append([ln])
@@ -532,12 +549,20 @@ def split_notes(group):
     return parts
 
 
-def build_regions(lines, body):
+def picture_between(a, b, images):
+    """A picture stands between two lines of one column."""
+    top,foot=a['bbox'][3],b['bbox'][1]
+    return any(im['bbox'][1]>=top-8 and im['bbox'][3]<=foot+8 and _x_overlap(im['bbox'],a['bbox']) and _x_overlap(im['bbox'],b['bbox'])
+               for im in images)
+
+
+def build_regions(lines, body, images=()):
     """Turn classified lines into semantic regions, at page level.
 
     Paragraphs are built per text *column* of the whole page, not per coarse
     Stage 1 box: box boundaries are arbitrary and used to cut paragraphs in the
-    wrong place (and split ``mu\u00dften.`` from its own paragraph).
+    wrong place (and split ``mu\u00dften.`` from its own paragraph).  A picture (``images``) ends a region; stage 4 links
+    a paragraph that goes on under it.
     """
     regs=[]
     caps=[l for l in lines if l['type']=='caption_line']
@@ -546,6 +571,8 @@ def build_regions(lines, body):
     for col in body_columns(bodyl):
         cur=[]
         for ln in mark_paragraph_breaks(col,body):
+            if cur and not ln['paragraph_break'] and picture_between(cur[-1],ln,images):
+                ln.update(paragraph_break=True,paragraph_break_reason='picture_between')
             if ln['paragraph_break'] and cur:
                 regs.append(make_region(cur,0,'body_line')); cur=[]
             cur.append(ln)
@@ -653,7 +680,7 @@ def main():
                 if ln['type']=='caption_line':
                     lines[i]=captions.reocr_line(ln,ocr_page,a.lang,hires=ocr_full,f=f)
                     if lines[i] is not ln: log.info('stage2','  caption re-read: %r (%.0f) -> %r (%.0f)' % (ln['text'],ln['confidence'],lines[i]['text'],lines[i]['confidence']))
-            junk=[l for l in lines if l['type']=='caption_line' and captions.is_junk_caption(l)]
+            junk=[l for l in lines if l['type']=='caption_line' and (captions.is_junk_caption(l) or 0<l['glyph_height']<.4*body)]     # specks of dust
             if junk:
                 log.info('stage2','  dropped %d junk caption piece(s): %s' % (len(junk),', '.join(repr(l['text']) for l in junk)))
                 lines=[l for l in lines if l not in junk]
@@ -665,7 +692,7 @@ def main():
                 if ln['type']!='caption_line' and i+1<len(lines) and ln['bbox'][1]<page.shape[0]*.55 and ln['bbox'][0]>page.shape[1]*.45:
                     if lines[i+1]['type']=='heading_line':
                         ln['type']='author_byline_candidate'; ln['classification_reason']='right-aligned line immediately before heading'; ln['classification_confidence']=.72
-            regs=build_regions(lines,body)
+            regs=build_regions(lines,body,image_boxes)
             log.info('stage2','  built %d regions: %s' % (len(regs),', '.join('%d %s' % (sum(r['type']==t for r in regs),t) for t in sorted({r['type'] for r in regs}))))
         for r in marked:
             own=areas_read[id(r)]

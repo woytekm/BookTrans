@@ -26,6 +26,7 @@ import first_letter
 import flow
 import footnotes
 import moves
+from captions import PICTURE_NO
 from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags, heading_level, keep_spaces, \
     keep_blank_lines, drop_end_blanks, is_blank
 
@@ -294,9 +295,6 @@ def side_by_side(chains, units):
             else:
                 out.setdefault(pi, []).append([b])
     return {pi: [r for r in rs if len(r) > 1] for pi, rs in out.items() if any(len(r) > 1 for r in rs)}
-
-
-PICTURE_NO = re.compile(r'\s*(?:Abb(?:ildung(?:en)?)?|Bild(?:er)?|Fig(?:ur)?|Tafel|Taf)\b\.?\s*\d')
 
 
 def with_captions(doc, noise):

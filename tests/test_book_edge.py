@@ -132,3 +132,42 @@ def test_marks_beside_the_page_are_dropped():
     assert docmodel._off_page([593, 37, 625, 52], m, 1100, 1450)       # above the page
     assert docmodel._off_page([100, 700, 140, 730], m, 1100, 1450)     # on the cover
     assert not docmodel._off_page([420, 1300, 440, 1316], m, 1100, 1450)
+
+
+def test_the_cover_flap_is_found_beside_a_page_with_dark_pictures():
+    """The dark strips of the pictures are part of the page (Landbaukunst, page 30); only the table above and below is left out."""
+    g = _spread_page(flap=200)
+    g[:50], g[-60:] = 50, 50
+    g[50:75] = 230                                       # the strip on the border of the book: the edge does not show there
+    g[500:700, 420:1090] = 60
+    g[900:1150, 420:1090] = 60
+    assert 236 <= I.page_edge(g, 'L') <= 256
+
+
+def _photo(sky=224, paper=233, top=300, w=1000, h=1100):
+    """A house with a gable against the sky."""
+    rng = np.random.default_rng(1)
+    g = np.full((h, w), paper, np.float32)
+    g[top:800, 150:850] = sky
+    for x in range(150, 850):
+        g[top + 80 + abs(x - 500) // 2:800, x] = 90
+    return np.clip(g + rng.normal(0, 3, g.shape), 0, 255).astype(np.uint8)
+
+
+def test_a_photograph_keeps_its_pale_sky():
+    limits = (10, 10, 10, 10)
+    grown = I.pale_edges(_photo(), [150, 380, 850, 800], limits)
+    assert abs(grown[1] - 300) <= 4 and grown[0] == 150 and grown[2:] == [850, 800]
+    found = I.detect_tonal_images(np.dstack([_photo()] * 3), 'L', limits)
+    assert len(found) == 1 and abs(found[0]['bbox'][1] - 300) <= 4
+
+
+def test_a_photograph_does_not_grow_over_its_caption_or_into_the_next_picture():
+    limits = (10, 10, 10, 10)
+    g = _photo(sky=90)                                   # dark up to its edge: nothing to add
+    for x in range(200, 800, 12):
+        g[815:826, x:x + 7] = 50                         # the caption under it
+    g[860:] = 222                                        # a darker sheet further down
+    assert I.pale_edges(g, [150, 300, 850, 800], limits) == [150, 300, 850, 800]
+    p = _photo()
+    assert I.pale_edges(p, [150, 380, 850, 800], limits, [[150, 200, 850, 350]])[1] == 380

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.121 — Pages of photographs
+
+- Two pictures with a caption each and no other text on the page: the captions were read as **one paragraph** across the picture between them, which went on to a later page. Lines right under a picture that begin *Abb. 16* are now captions whatever their size, and no paragraph runs across a picture.
+- The **cover board and the stack of page edges** beside a page are recognised on pages with large dark pictures, too. They were taken for a tall picture and pasted over the page, with strips of the photographs in it.
+- A **photograph keeps its pale sky.** Where the sky is nearly as light as the paper the picture was cut off below it, and the rest stayed an empty area.
+- Specks of dust between two pictures are not read as captions.
+- Only a new reading brings these: *Redo* the scans that show such faults. Other scans keep their reading, so they are not listed as outdated.
+
 ## 0.120 — Text on pictures
 
 - Text marked on a picture **never joins the running text**, whatever type it was given. A caption on a map that ended without a full stop was glued to the first paragraph of the next page. That paragraph now follows the text before the picture page, and the caption is a text of its own. The same goes for an area marked as a caption that is as long and as large as body text.
