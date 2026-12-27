@@ -313,7 +313,8 @@ index; on a title page every paragraph is a heading, else the lines would be set
 Zoom with +, − or Ctrl/Cmd and the wheel; dashed outlines show what the last run found.
 
 **What to process** (*Run pipeline*, since 2026-11-20): *Everything from scratch* (deletes the result folder first),
-*Keep finished spreads* (`--resume`: new scans get stages 1-3, stage 4 onwards is redone for all) or *Keep finished
+*Keep finished spreads* (`--resume`: new scans get stages 1-3, stage 4 onwards is redone for all), *Redo changed pages:* (since 0.117; the list is
+filled in by `RunWindow._find_changed`: scans read by an older version and scans with new settings, without those left out) or *Keep finished
 spreads, but redo:* a list of scans (`--redo`): their `stages/<scan>` folders are deleted and run again, the others are
 kept - after a detection fix, or a setting such as the edge margin that only matters for a few scans. The field takes scan
 names or numbers with ranges (`0010, 0012-0014`, `10,12-14`, `scan_0012-scan_0014`; `spreads.select`); *Choose…* opens a
@@ -323,7 +324,8 @@ checklist of the input folder's scans with their state, done / incomplete / new 
 German text comes out different it is translated again, its corrections are carried over (section 6), and Block-tab text edits
 (keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
 `stages/<scan>/reading.json`, or one below `version.READING`) the window opens with a question
-(`gui_run.OutdatedDialog`): *Redo them* fills the field, *Cancel* leaves it; the same offer stays as a line in the window. A name that matches no scan is reported before the run starts.
+(`gui_run.OutdatedDialog`): *Redo them* selects *Redo changed pages*, *Cancel* changes
+nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.booktrans_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
 
 **Start all stages** (*Run pipeline*, since 0.96; `RunWindow.start_all`): the pipeline as chosen in the window, which ends with the OCR
 correction, then `translate.py` for the whole book with the saved translation settings (cached and unchanged texts are not sent again).
