@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.122 — Hidden lists in the Book tab
+
+- *Render › Book*: the lists for **Page position** and **Added pages** are back. In a narrow panel the hint beside them took all the room and the lists had no width at all, so only the hints were left.
+
 ## 0.121 — Pages of photographs
 
 - Two pictures with a caption each and no other text on the page: the captions were read as **one paragraph** across the picture between them, which went on to a later page. Lines right under a picture that begin *Abb. 16* are now captions whatever their size, and no paragraph runs across a picture.

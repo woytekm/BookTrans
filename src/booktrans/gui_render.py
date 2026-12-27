@@ -34,6 +34,7 @@ from typeset import DEFAULT_EXTRA, EXTRA_FONTS, LIBRARY, default_fonts, default_
 FLOW_WAIT = 1200         # ms without another move before the text goes round a moved picture
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.15, 4.0
 GAP = 16                                             # px between original and rebuilt in the side-by-side view
+FIELD_MIN, HINT_WRAP = 100, 160     # px: a field beside a hint, and the width at which the hint goes on on a new line
 VIEWS = (('both', 'Side by side'), ('rebuilt', 'Rebuilt'), ('original', 'Original'))
 PAGE_COLUMNS = (('page', 'Page', 44, 'e'), ('side', '', 22, 'center'), ('lines', 'Lines', 52, 'e'),
                 ('fit', 'Fit', 70, 'w'), ('checks', 'Checks', 110, 'w'))
@@ -304,7 +305,8 @@ class RenderWindow(tk.Toplevel):
         ttk.Label(f, text=label).grid(row=r, column=0, sticky='w', padx=(0, 8), pady=2)
         widget.grid(row=r, column=1, columnspan=span, sticky='we', pady=2)
         if hint:
-            ttk.Label(f, text=hint, foreground=MUTED).grid(row=r, column=2, sticky='w', padx=(6, 0))
+            f.columnconfigure(1, minsize=FIELD_MIN)         # in a narrow panel the hint is cut off, not the field
+            ttk.Label(f, text=hint, foreground=MUTED, wraplength=HINT_WRAP, justify='left').grid(row=r, column=2, sticky='w', padx=(6, 0))
 
     def _pair(self, f, r, label, make, label2, make2, hint=''):
         """Two short fields in one row; ``make(parent)`` builds each."""
@@ -361,7 +363,7 @@ class RenderWindow(tk.Toplevel):
         self._row(f, row, 'Page position', ttk.Combobox(f, textvariable=self.bv['page_position'], values=PAGE_POSITIONS,
                                                         state='readonly', width=9), 'original: print; centered: PDF'); row += 1
         self._row(f, row, 'Added pages', ttk.Combobox(f, textvariable=self.bv['added_pages'], values=ADDED_PAGES,
-                                                      state='readonly', width=9), 'for text with no place; book: spreads get a spread'); row += 1
+                                                      state='readonly', width=9), 'for text with no place: a spread, one page, none'); row += 1
         bb = ttk.Frame(f)
         bb.grid(row=row, column=0, columnspan=3, sticky='w', pady=(10, 4)); row += 1
         self.book_apply = ttk.Button(bb, text='Apply', command=self.apply_book)
