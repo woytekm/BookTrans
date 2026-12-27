@@ -691,3 +691,60 @@ def test_one_frame_for_the_selection_and_added_pages_beside_theirs(win):
     w.apply_book()
     pump(app, lambda: not w._busy)
     assert not s.plan['added'] and app.project.render_settings['added_pages'] == 'none'
+
+
+def _again(app, w, select=None):
+    """Close the render window and open it again."""
+    assert w.close()
+    if select is not None:
+        app.tree.selection_set(select)
+    app.open_render()
+    n = app.render_window
+    n.withdraw()
+    pump(app, lambda: n._photo is not None and not n._busy)
+    return n
+
+
+def test_the_window_opens_as_it_was_left(win):
+    app, w = win
+    w.show_page(2)
+    w.view.set('rebuilt')
+    w.set_zoom(1.5)
+    w.show_blocks.set(True)
+    w.show_checks.set(False)
+    w.nb.select(3)
+    pump(app, lambda: w._scale == 1.5)
+    before = w.project.file().read_bytes() if callable(w.project.file) else w.project.file.read_bytes()
+    n = _again(app, w)
+    assert n is not w and (n.pi, n.view.get(), n.zoom, n._scale) == (2, 'rebuilt', 1.5, 1.5)
+    assert n.show_blocks.get() and not n.show_checks.get() and n.nb.tab('current', 'text') == 'Move'
+    assert before == (n.project.file().read_bytes() if callable(n.project.file) else n.project.file.read_bytes())
+    n.set_zoom(None)
+    pump(app, lambda: n._last['zoom'] is None)                                    # kept at once, not only on closing
+    other = app.tree.get_children()[1]
+    n = _again(app, n, select=other)                                              # another page chosen in the main window
+    assert str(n.session.doc['pages'][n.pi]['page']) == other and n.zoom is None
+    n.show_page(0)
+    pump(app, lambda: n._last.get('page_no') == n.session.doc['pages'][0]['page'])
+    assert _again(app, n).pi == 0                                                 # the same choice still: where it was left
+
+
+@pytest.mark.parametrize('text', ['{"render": {"zoom": "x", "view": 7, "tab": [], "window": "0x0", "page": 5, "left": "a", "scroll": 3}}', '[1]', '{'])
+def test_a_damaged_view_file_means_the_usual_view(win, text):
+    app, w = win
+    w.close()
+    (app.project.root / 'view.json').write_text(text)
+    app.open_render()
+    n = app.render_window
+    n.withdraw()
+    pump(app, lambda: n._photo is not None and not n._busy)
+    assert (n.pi, n.view.get(), n.zoom) == (0, 'both', None)
+
+
+def test_a_remembered_window_fits_the_present_screen():
+    import view_state
+    f = view_state.on_screen
+    assert f('1200x800+30+40', 1440, 900) == '1200x800+30+40'
+    assert f('2500x1400+30+40', 1440, 900) == '1440x900+30+40'
+    assert f('1200x800+2000+40', 1440, 900) == f('1200x800+-900+40', 1440, 900) == '1200x800'      # a monitor that is gone
+    assert f('1x1+0+0', 1440, 900) is None and f(None, 1440, 900) is None and f('x', 1, 1) is None

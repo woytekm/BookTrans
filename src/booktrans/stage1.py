@@ -14,6 +14,7 @@ from illustrations import detect_illustrations, mask_box, edge_margins, page_ign
 from scale import estimate_scale
 import areas
 import contents
+import initials
 import scan_settings
 import log
 import typeface
@@ -213,7 +214,7 @@ def detect_text_regions(rgb, lang='deu', side='L', exclude=(), margins=None):
     return regions
 
 def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0, marked=(), kind=''):
-    """-> (regions, ignore margins, contents): ``contents`` is ``None`` or what ``contents.detect`` found; such a page has
+    """-> (regions, ignore margins, contents, initials): ``contents`` is ``None`` or what ``contents.detect`` found; such a page has
     no text regions, stage 2 reads its entries.  ``full``: a function giving the full-resolution page (``f`` x this one).
     ``marked``: areas marked by hand (``areas.on_page``): the analysis does not see them, they are added as they are.
     ``kind``: the page type set by hand; on a ``contents`` page areas can say what belongs to one entry."""
@@ -225,13 +226,22 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
         if full:
             whole = full
             full = lambda: areas.paint_over(whole(), marked, f)
-    # Illustrations first (geometry only), then text outside them.
     # the stacked page edges at the outer side of a thick book can be wider than the fixed margin
     margins = page_ignore_margins(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), side, edge_margin)
     if edge_margin not in (None, '', 'auto'):
         log.info('stage1', '  page %s: edge margin set by hand, ignore margins %s' % (side, list(margins)))
     elif margins != edge_margins(side):
         log.info('stage1', '  page %s: stacked page edges, ignore margins %s' % (side, list(margins)))
+    # Large first letters are taken out: they would be drawings, with the line they begin.  Then illustrations (geometry only),
+    # then text outside them.
+    found = [] if kind == 'contents' else initials.find(seen[0], margins, lang, seen[1], f)
+    if found:
+        log.info('stage1', '  large first letter: %s' % ', '.join('%s (%s, %d line%s) at %s' % (
+            i['letter'], i['kind'], i['lines'], '' if i['lines'] == 1 else 's', i['bbox']) for i in found))
+        rgb = initials.paint_over(rgb, found)
+        if full:
+            lettered = full
+            full = lambda: initials.paint_over(lettered(), found, f)
     image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(rgb, side, margins)]
     image_regions = areas.cut_pictures(image_regions, marked, rgb)
     cont = None if kind == 'text' else contents.detect(rgb, side, margins, lang, full, f, kind == 'contents', groups)
@@ -264,7 +274,7 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
         x1,y1,x2,y2=r['bbox']; r['bbox_global']=[x1+x_offset,y1,x2+x_offset,y2]
         regions.append(r)
     regions.sort(key=lambda r:(r['bbox'][1],r['bbox'][0]))
-    return regions, margins, cont
+    return regions, margins, cont, found
 
 def draw_debug(rgb, regions, out_path):
     img=cv2.cvtColor(rgb,cv2.COLOR_RGB2BGR).copy()
@@ -351,11 +361,12 @@ def main():
             h,w=page.shape[:2]
             regions,margins,cont=[{'bbox':[0,0,w,h],'detector':'whole_page','type':'image_or_drawing','id':1,'side':side,
                                    'bbox_global':[offset,0,offset+w,h]}],(0,0,0,0),None
+            found=[]
         else:
             log.info('stage1','  detecting illustrations and text regions...')
             here=areas.on_page(marked,(rgb.shape[1],rgb.shape[0]),offset,(page.shape[1],page.shape[0]),skew['matrix_src_to_dst'])
             if here: log.info('stage1','  %d area(s) marked by hand' % len(here))
-            regions,margins,cont=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f,here,types.get('P' if side=='C' else side,''))
+            regions,margins,cont,found=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f,here,types.get('P' if side=='C' else side,''))
         nimg=sum('image' in r['type'] or 'drawing' in r['type'] for r in regions)
         log.info('stage1','  found %d illustrations, %d text regions' % (nimg,len(regions)-nimg))
         for r in regions: log.debug('stage1','%s %s %s' % (r['id'],r['type'],[int(v) for v in r['bbox']]))
@@ -365,6 +376,7 @@ def main():
         rec={'page':page_no,'side':side,'x_offset':offset,'width':page.shape[1],'height':page.shape[0],
              'skew_deg':skew['angle_deg'],'deskew':skew,'page_image':name,'scale':f,
              'ignore_margins':[int(v) for v in margins],'regions':regions}
+        if found: rec['initials']=found
         if cont: rec.update({'page_type':'contents','contents':cont})
         if picture: rec['page_type']='picture'
         if f>1:

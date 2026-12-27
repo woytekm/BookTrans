@@ -201,6 +201,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
                        'glyph_height_px': l.get('glyph_height'),
                        'paragraph_start': l.get('paragraph_break', False),
                        **({'words': l['words']} if l.get('words') else {})} for l in r['lines']]
+        if r['lines'] and r['lines'][0].get('initial'):          # a large first letter (initials.py)
+            b['initial'] = r['lines'][0]['initial']
         blocks.append(b)
     blocks += list(fig_of.values())
     layout_cols = [{'left': round(L, 1), 'right': round(R, 1)}] if edges else []
@@ -210,7 +212,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         _save_crop(page_img, full_img, f, box, fig_dir / fn)
         blocks.append({'block_id': ipre + 'p%d-number-%d' % (page['page'], k), 'kind': 'graphic', 'role': 'page_ref',
                        'bbox': box, 'crop_bbox': box, 'file': 'figures/' + fn})
-    boxes = [b['bbox'] for b in blocks] + [b['leader']['bbox'] for b in blocks if b.get('leader')]
+    boxes = [b['bbox'] for b in blocks] + [b['leader']['bbox'] for b in blocks if b.get('leader')] \
+        + [b['initial']['bbox'] for b in blocks if b.get('initial')]
     marks = [] if picture else [m for m in find_marks(page_img, boxes, content_area, layout_cols)
              if not (margins and page['side'] in ('L', 'R') and _off_page(m['bbox'], margins, w, h))]
     for k, m in enumerate(marks, 1):

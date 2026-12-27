@@ -22,6 +22,7 @@ import re
 import numpy as np
 
 import areas
+import first_letter
 import flow
 import footnotes
 import moves
@@ -1327,23 +1328,35 @@ def _framed_unit(doc, uid, frames, text, fonts, ratios, settings, kind, body_ids
                 held += n == 0 or top <= end
                 n += 1
                 top += pitch
+        letter = first_letter.make(frames, text, settings, fonts, ratios, size, rows[0][0]['pitch'] * close, size_b) \
+            if anchor in (None, 'left') else None
+        if letter and (len(rows) < letter['lines'] or letter['width'] > 0.6 * (rows[0][3] - rows[0][2])):
+            letter = None
+        for k in range(letter['lines'] if letter else 0):     # a large first letter: the lines beside it give way
+            sp, top, x1, x2 = rows[k]
+            rows[k] = (sp, top, x1 + letter['width'], x2)
         ws = [x2 - x1 for _, _, x1, x2 in rows]
-        lines, _ = typeset(text, fonts.get('regular', size * M), None, indent * M, anchor is None, space_factor=word_space,
+        lines, _ = typeset(letter['rest'] if letter else text, fonts.get('regular', size * M), None,
+                           (letter['indent'] if letter else indent) * M, anchor is None, space_factor=word_space,
                            track=track_em * size * M, widths=lambda n: ws[min(n, len(ws) - 1)] * M,
                            fonts_for=lambda st: fonts.get(st, size * M), uniform=max(ws) - min(ws) < 0.5)
-        return rows, held, lines, sum(line_need(ln, size, spots[0]['pitch']) for ln in lines)
+        need = sum(line_need(ln, size, spots[0]['pitch']) for ln in lines)
+        return rows, held, lines, max(need, letter['lines']) if letter else need, letter
     if at:
-        _, _, lines, need = attempt(size_b * scale, 1.0)
+        _, _, lines, need, _ = attempt(size_b * scale, 1.0)
         tall = height if high else (need - 1) * spots[0]['pitch'] + ink * scale
         grid = spots[0]['grid']
         return tall - ink + grid, max(1, 1 + int((spots[0]['free'] - ink) / grid + 0.2)), grid, asked and (asked, need)
     for shrink, close in [(a, c) for a in ((1.0,) if by_hand else (1.0, 0.98, 0.96, 0.94, 0.92, 0.9, 0.86, 0.82))
                           for c in (1.0, 0.96, 0.92, 0.88, 0.84, 0.8)]:
         size = size_b * scale * shrink
-        rows, held, lines, need = attempt(size, close)
+        rows, held, lines, need, letter = attempt(size, close)
         if need <= held:
             break
     asc, at, mine = r['asc'] * size, -1, []
+    if letter:
+        sp, top, x1, _ = rows[letter['lines'] - 1]
+        plan_pages[sp['pi']]['lines'].append(first_letter.plan_line(letter, uid, sp['block']['block_id'], rows[0][2] - letter['width'], top + asc))
     for line in lines:
         at += line_need(line, size, spots[0]['pitch'])
         if is_blank(line):
@@ -1377,6 +1390,8 @@ def line_box(line, ratios, core=False):
     r = ratios[line['style']]
     asc = (r['cap'] if line.get('upper') else r['asc']) * line['size']
     x1, x2 = line['x'], line['x'] + line['width']
+    if line.get('initial'):                          # a large first letter: all of it, and nothing below its baseline
+        return (x1, line['baseline'] - (0.9 if core else 1.0) * asc, x2, line['baseline'])
     if core:
         return (x1, line['baseline'] - 0.5 * asc, x2, line['baseline'])
     return (x1, line['baseline'] - asc, x2, line['baseline'] + r['desc'] * line['size'])

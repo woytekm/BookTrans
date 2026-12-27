@@ -14,6 +14,7 @@ import re
 import numpy as np
 
 import added
+import first_letter
 import footnotes
 import layout as L
 import moves
@@ -506,9 +507,14 @@ class Flow:
                 break
             text = it['text'] if it.get('rest') else self.tr[uid]['pl'].strip()
             fresh = not it.get('rest')
+            below = y
             if fresh and not blank_col:
                 apart = it['gap'] > SET_APART * p.pitch and y + 0.5 * pitch <= it['y'] and it['col'] == c
                 y = it['y'] if apart and closer == 1.0 else y + it['gap'] * (closer if it['gap'] > 0.5 * pitch else 1.0)
+            letter = first_letter.make(self.chains[uid], text, self.settings, self.fonts, self.ratios, size, pitch, self.size0) \
+                if fresh and uid not in self.framed else None
+            if letter and letter['lines'] == 1 and not blank_col:                    # a raised one needs its room under the text above
+                y = max(y, below + letter['high'] - self.ratios['regular']['asc'] * size + 0.3 * pitch)
             rows = p.rows(c, y, pitch, deep)
             later = [g for g in todo[n + 1:] if 'ids' in g and g['col'] >= c]     # headings that need their place below
             if later and later[0]['col'] == p.last and rows:
@@ -520,7 +526,13 @@ class Flow:
             free = 0
             if uid in self.framed and fresh and rows:
                 text, free = self._stand_in(uid, p, rows[0][0], size, track)
-            lines, _ = self._typeset(text, size, track, widths, self.indents[uid] if fresh else 0.0)
+            if letter:                                      # a large first letter: the lines beside it are shorter
+                beside = [w - letter['width'] if i < letter['lines'] else w for i, w in enumerate(widths)]
+                letter = letter if min(beside) > 0.25 * (p.cols[c][1] - p.cols[c][0]) else None
+            if letter:
+                lines, _ = self._typeset(letter['rest'], size, track, tuple(round(w, 2) for w in beside), letter['indent'])
+            else:
+                lines, _ = self._typeset(text, size, track, widths, self.indents[uid] if fresh else 0.0)
             need = [L.line_need(ln, size, pitch) for ln in lines]
             room = len(rows)
             while sum(need) > room and is_blank(lines[-1]):  # empty lines typed at the end stay behind at a page's foot
@@ -528,7 +540,7 @@ class Flow:
             if uid in self.held and room > 0 and sum(need) > room:
                 cost += L.COST_OVERFLOW * max(0, sum(need) - max(room, free))
                 lines, need = lines[:room], need[:room]
-            rec = {'unit': uid, 'fresh': fresh}
+            rec = {'unit': uid, 'fresh': fresh, 'letter': letter}
             if sum(need) <= room:
                 cut = len(lines)
             else:
@@ -545,12 +557,16 @@ class Flow:
                     cut, breaks = cut - 1, breaks + 1
                 if cut and uid not in cross and 0 < len(lines) - cut < REST_MIN and cut >= 2 * REST_MIN:
                     cut = len(lines) - REST_MIN
+            if letter and cut and room < letter['lines'] or letter and cut < len(lines) and sum(need[:cut]) < letter['lines']:
+                cut, breaks, orphan = 0, breaks + 1, uid    # the letter is not parted from the lines beside it
             if cut:
                 placed.append((rec, lines[:cut], need[:cut], rows))
                 i = sum(need[:cut])
                 used += i
                 t, _, _, c = rows[i - 1]
                 y, blank_col = t + pitch, False
+                if letter:
+                    y = max(y, rows[0][0] + letter['lines'] * pitch)
                 if fresh:
                     started.append(uid)
             if cut < len(lines):
@@ -670,12 +686,17 @@ class Flow:
                     pp.setdefault('auto', {})[b] = [0.0, round(dy, 2)]
             own = {b['unit_id']: b['block_id'] for b in reversed(p.page['blocks']) if b['block_id'] in self.body_ids}
             for rec, lines, need, rows in placed:
-                j = 0
+                j, letter = 0, rec['letter']
+                if letter:
+                    top, x1 = rows[letter['lines'] - 1][0], rows[0][1]
+                    pp['lines'].append(first_letter.plan_line(letter, rec['unit'], own.get(rec['unit'], p.lines[0]['block']), x1,
+                                                              top + self.ratios['regular']['asc'] * st['size']))
                 for line, n in zip(lines, need):
                     j += n
                     if is_blank(line):
                         continue
                     top, x1, x2, _ = rows[j - 1]            # a heading line sits on the last of its places
+                    x1 += letter['width'] if letter and j <= letter['lines'] else 0.0
                     near = min(p.lines, key=lambda s: abs(s['top'] - top))['block']
                     self._draw(pi, rec['unit'], line, st, top, x1, x2, own.get(rec['unit'], near))
                 info = self._info(unit_info, rec['unit'], st, pi)

@@ -106,20 +106,26 @@ def with_new_settings(book_dir, stems, scans, layout):
 def outdated(book_dir, stems):
     """The finished spreads read by an older version than the present reading (no note: from before 0.72), or, in a Fraktur
     book, without the better data for its words (``typeface.WORDS``) that are there now."""
+    return list(outdated_why(book_dir, stems))
+
+
+def outdated_why(book_dir, stems):
+    """{scan: why it is ``outdated``}: ``version`` (read by an older reading) or ``data`` (read by the present one, but before the
+    better data for Fraktur were installed)."""
     better = typeface.have_words() and typeface.load(book_dir).get('lang') == typeface.LANGS[typeface.FRAKTUR]
-    out = []
+    out = {}
     for stem in stems:
         if spread_state(book_dir, stem) != 'done':
             continue
         try:
             note = json.loads((Path(book_dir) / 'stages' / stem / 'reading.json').read_text(encoding='utf-8'))
             made = int(note['reading'])
-            if better and not note.get('fraktur_words'):
-                made = 0
+            if made >= version.READING and better and not note.get('fraktur_words'):
+                out[stem] = 'data'
         except (OSError, ValueError, KeyError, TypeError):
             made = 0
         if made < version.READING:
-            out.append(stem)
+            out[stem] = 'version'
     return out
 
 

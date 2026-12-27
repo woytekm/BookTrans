@@ -146,6 +146,15 @@ Untranslated body paragraphs keep their pixels.
   (report `notes_found`), also those of many lines. Only blocks of their own: a note joined with the text above needs a new reading, where
   stage 2 (`mark_foot_notes`) applies the same rule.
 
+### Large first letters (`first_letter.py`, since 0.118)
+
+A paragraph whose block has `initial`, or whose `first_line` asks for it, begins with a large letter: a line of its own in the plan
+(`initial: true`), on the baseline of the last line beside it. *Dropped*: from the capitals of the first line down to that baseline; the
+lines beside it are narrower. *Raised*: as high as printed (x the page's size factor; by hand 3 capitals), the first line begins behind it, and
+it gets its room under the text above. Heights are those of a capital without its accent, so *Ś* and *Ż* reach higher. An opening
+quotation mark goes with the letter; a text that begins with anything else is set as usual. The page never ends beside the letter. A
+paragraph with a frame of its own keeps the letter when it is set to the left.
+
 ## Body text: flow kept in step with the pages
 
 Before, size and letter-spacing were chosen once for the book and the text flowed freely: in a book, a few
@@ -226,6 +235,7 @@ layout gets wrong:
 |---|---|
 | a text block | `size_scale` (x fitted size), `tracking_em` (fixed), `word_space`, `anchor` (`left`/`right`/`center`), `max_width` (x frame width, replaces the 1.0-1.3 candidates and the neighbour limit), `max_height` (x the printed lines: how many the frame has room for; 0.111). A paragraph of body text with one of these is set by `_framed_unit`, see below |
 | a paragraph of body text | `first_line`: `indent` / `flush`; else the book's indent, or none where the original has none (two lines or more, the first near the edge of the column and not right of the others; `paragraph_indent`, 0.109) |
+| | also `letter raised`, `letter 2 lines` … `letter 4 lines`: a large first letter (*Large first letters*, above) |
 | any text block | `keep_original`: keep the scan's pixels (the whole unit, also on other pages) |
 | a page (body text) | `size_factor`, `track_delta_em`: replace the automatic per-page fit |
 | any block, also illustrations and printed marks | `dx`, `dy`: moved by hand, working px |

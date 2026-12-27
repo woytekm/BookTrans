@@ -100,6 +100,7 @@ again raises it; closing the project closes them.
     prompts/                          this book's own translation prompt and rules, only when changed (Translation prompt…)
     review/render_overrides.json      human adjustments of the rebuilt pages, per block and per page (render window)
     review/figure_edits.json          illustrations removed or turned into text by hand (render window, figure_edits.py)
+    view.json                         how the render window was left: page, view, zoom, tab, sizes (view_state.py; may be deleted)
     render/                           render.py -o <project>/render (Render book: page PNGs, comparisons, layout, report, book.pdf)
 ```
 
@@ -323,7 +324,7 @@ checklist of the input folder's scans with their state, done / incomplete / new 
 *Keep finished spreads*). The warning line names the spreads and what a redo can invalidate: where a paragraph's
 German text comes out different it is translated again, its corrections are carried over (section 6), and Block-tab text edits
 (keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
-`stages/<scan>/reading.json`, or one below `version.READING`) the window opens with a question
+`stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there: `outdated_why`) the window opens with a question
 (`gui_run.OutdatedDialog`): *Redo them* selects *Redo changed pages*, *Cancel* changes
 nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.booktrans_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
 
@@ -343,7 +344,7 @@ render adjustments; tied to the OCR text, so they apply again after a new run; d
 folder loses only the link. Not while a run is going; correction and render windows are closed first (unsaved edits are asked about).
 
 **Render window** (`gui_render.RenderWindow`; step 5, *Render…*, Project menu, Cmd/Ctrl+Shift+P; one per project,
-opened at the page selected in the main window; reloaded when a pipeline or translation run ends). Built on
+opened as it was left (`view.json`, written whenever a page is drawn and on closing; 0.118), or at the page selected in the main window when that is another one than the last time; reloaded when a pipeline or translation run ends). Built on
 `render_session.RenderSession` (toolkit-free): the book's `document.json`, `translation/translations.json`, `project.json` ->
 `render` and `review/render_overrides.json`. The layout of the whole book (`layout.make_plan`) runs in the GUI process in a worker
 thread (3.7 s for the 14-page test book, the ink match included); a page is drawn at the zoom on screen (`render.draw_page(...,
@@ -358,7 +359,7 @@ in use, the ink match and the base size); *Page* (the page's body fit: lines, em
 size factor and letter-spacing change to fix the fit by hand, *Automatic* to clear; *Text ends on this page* (the next text page
 starts a new chapter: nothing runs on, what does not fit goes on an added page); the page's checks, selecting one outlines its
 block); *Block* (the selected block: role, unit, how it is set, size, letter-spacing, lines; size, letter-spacing, word space, block width, block height (× the printed lines; what stands below makes way, 0.111; the note says what is in the way and how far below) and alignment
-of any translated block (0.110; a paragraph of body text with one of them gets a frame of its own, the note says so and *Clear* puts it back into the flow); for body text *First line* indent / flush,
+of any translated block (0.110; a paragraph of body text with one of them gets a frame of its own, the note says so and *Clear* puts it back into the flow); for body text *First line* indent / flush / a large first letter,
 blank = as printed (0.109); for any translated block *keep the original*; *Format text block…* for the Polish text; for a selected illustration *Remove* (*Restore*) and *Turn into text…*, see below). Adjustments are hash-tied (`render_overrides.py`): when a page is read again they follow
 their block where that is certain (0.116); the others are not applied and the status line names them.
 
@@ -465,6 +466,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `unit_edits.py` | no | the edit store: hash-tied edits, `apply_edits`, `validate_review` (also used by `ocrfix.py run --edits`) |
 | `gui_run.py` | no | `ProcessWindow` (Start/Stop, live log); `RunWindow`: Run pipeline, mode `ocrfix`: Apply to text (stage 5 only); `TranslateWindow`: Run translation; `RenderRunWindow`: Render book |
 | `render_session.py` | yes | the render preview: load, lay out, draw a page at any scale, block under a point, adjustments, book settings |
+| `view_state.py` | yes | how the render window was left, per project |
 | `gui_render.py` | no | the render window (page list, page view, Book / Page / Block tabs) |
 | `gui_textblock.py` | no | the text window: the translation of one block, its formatting, the German original |
 | `gui_widgets.py` | no | colours, `JsonView` (read-only JSON with colouring and search), `run_async`, helpers |

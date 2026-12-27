@@ -112,7 +112,7 @@ def test_the_program_does_not_see_the_areas_but_still_finds_the_rest(monkeypatch
         {'id': 1, 'bbox': [100, 450, 300, 480], 'text': 'automatic', 'ocr_line_height': 10, 'ocr_confidence': 90}])
     page = np.full((500, 500, 3), 230, np.uint8)
     page[100:120, 100:200] = 0
-    regs, _, _ = stage1.process_page(page, 'P', 0, 'deu', marked=[{'kind': 'text', 'role': 'heading', 'box': [90, 90, 210, 130]}])
+    regs, _, _, _ = stage1.process_page(page, 'P', 0, 'deu', marked=[{'kind': 'text', 'role': 'heading', 'box': [90, 90, 210, 130]}])
     assert seen['img'].min() > 200 and page.min() == 0               # painted over in a copy
     assert [(r.get('marked', False), r['bbox']) for r in regs] == [(True, [90, 90, 210, 130]), (False, [300, 300, 400, 400]),
                                                                     (False, [100, 450, 300, 480])]

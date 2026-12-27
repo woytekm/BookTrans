@@ -18,7 +18,8 @@ Block adjustments (any text block; a paragraph of body text with one of the firs
 * ``max_width``    the widest the text may be, as a factor of the frame width (0.2 ... 3), instead of 1.0 ... 1.3
 * ``max_height``   the height of the frame, as a factor (0.2 ... 5): how many lines it has room for, x those printed;
                  what stands below makes way as far as the sheet is free
-* ``first_line``   ``indent`` / ``flush``: the first line of a paragraph of body text, instead of as in the original
+* ``first_line``   ``indent`` / ``flush``: the first line of a paragraph of body text, instead of as in the original; ``letter raised``,
+                   ``letter 2 lines`` … ``letter 4 lines``: it begins with a large letter (``first_letter.py``)
 * ``keep_original`` true: keep the scan's pixels of this block, do not set the translation
 * ``dx``, ``dy``   moved by hand, working px to the right and down (any block, illustrations and printed marks too; ``moves.py``)
 
@@ -41,11 +42,13 @@ import json
 import os
 from pathlib import Path
 
+import first_letter
+
 SCHEMA = '1.0'
 BLOCK_KEYS = {'size_scale': (0.5, 1.5), 'tracking_em': (0.0, 0.5), 'word_space': (0.5, 3.0), 'max_width': (0.2, 3.0), 'max_height': (0.2, 5.0),
               'dx': (-5000, 5000), 'dy': (-5000, 5000)}
 ANCHORS = ('left', 'right', 'center')
-FIRST_LINES = ('indent', 'flush')
+FIRST_LINES = ('indent', 'flush') + tuple(first_letter.BY_HAND)
 PAGE_KEYS = {'size_factor': (0.8, 1.2), 'track_delta_em': (-0.05, 0.05), 'body_dx': (-5000, 5000), 'body_dy': (-5000, 5000)}
 ALIKE = 0.6                      # an adjustment follows its block when old and new text share this much ...
 NEAR = 0.5                       # ... and their places overlap by this part of the smaller one

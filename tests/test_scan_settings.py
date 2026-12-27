@@ -171,7 +171,7 @@ def test_a_picture_page_goes_through_unread_and_is_shown_as_scanned(tmp_path, mo
     Image.fromarray(a).save(t)
     run = lambda mod, *args: (monkeypatch.setattr('sys.argv', [str(x) for x in args]), mod.main())
     s1, s2, s3, s4 = (tmp_path / n for n in ('s1', 's2', 's3', 's4'))
-    monkeypatch.setattr(stage1, 'process_page', lambda rgb, *x: ([], (10, 10, 10, 10), None))
+    monkeypatch.setattr(stage1, 'process_page', lambda rgb, *x: ([], (10, 10, 10, 10), None, []))
     run(stage1, 'stage1', t, '-o', s1, '--scale', '1', '--picture', 'left')
     run(stage2, 'stage2', t, '--stage1-json', s1 / 'page_structure.json', '-o', s2)
     run(stage3, 'stage3', s2 / 'page_structure_stage2.json', '--stage1-json', s1 / 'page_structure.json', '-o', s3)

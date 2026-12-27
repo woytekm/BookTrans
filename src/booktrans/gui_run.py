@@ -220,7 +220,7 @@ class RunWindow(ProcessWindow):
         self.WHAT = 'OCR correction' if mode == 'ocrfix' else 'pipeline'
         super().__init__(master, project, ('Apply corrections to the text: %s' if mode == 'ocrfix' else 'Run pipeline: %s') % project.name,
                          on_done=on_done, unsaved=unsaved)
-        self.question = OutdatedDialog(self, len(self.outdated), self.choose_changed, dont_ask) \
+        self.question = OutdatedDialog(self, self.outdated, self.choose_changed, dont_ask) \
             if ask and mode == 'pipeline' and self.outdated else None
 
     def _build_settings(self, f):
@@ -314,11 +314,12 @@ class RunWindow(ProcessWindow):
         self.redo.trace_add('write', lambda *a: self._on_redo_typed())
 
     def _find_changed(self):
-        """The finished scans a new run would read differently: ``outdated`` (read by an older version), ``resettled`` (their own
+        """The finished scans a new run would read differently: ``outdated`` ({scan: why},
+        ``spreads.outdated_why``), ``resettled`` (their own
         settings changed since; every run that keeps finished spreads redoes these).  Both together, in scan order: ``changed``."""
         p = self.project
         stems = [t.stem for t in tiffs_in(p.input_dir)]
-        self.outdated = [s for s in spreads.outdated(p.book_dir(), stems) if not (p.scans.get(s) or {}).get('leave_out')]
+        self.outdated = {s: why for s, why in spreads.outdated_why(p.book_dir(), stems).items() if not (p.scans.get(s) or {}).get('leave_out')}
         self.resettled = p.scans_to_redo()
         self.changed = [s for s in stems if s in self.outdated or s in self.resettled]
         self.changed_btn.configure(state=self._control_state(self.changed_btn))
@@ -408,8 +409,12 @@ class RunWindow(ProcessWindow):
         if self.what.get() == 'changed' and self.resettled and self.outdated:
             more.append('Settings changed: %s.' % spreads.compact(self.resettled, stems))
         if self.outdated and self.what.get() != 'scratch':
-            more.append('Read by an older version of BookTrans: %s.%s' % (spreads.compact(self.outdated, stems), ''
-                        if self.what.get() == 'changed' else ' "Redo changed pages" reads them again; otherwise their older text stays.'))
+            for why, text in (('version', 'Read by an older version of BookTrans'), ('data', 'Read before the better Fraktur data were installed')):
+                mine = [s for s in self.outdated if self.outdated[s] == why]
+                if mine:
+                    more.append('%s: %s.' % (text, spreads.compact(mine, stems)))
+            if self.what.get() != 'changed':
+                more[-1] += ' "Redo changed pages" reads them again; otherwise their older text stays.'
         if out:
             more.append('Left out of the book: %s.' % ', '.join(sorted(out)))
         self.warn.configure(text='\n'.join(x for x in [self.warn.cget('text')] + more if x))
@@ -533,20 +538,23 @@ class RunWindow(ProcessWindow):
 
 
 class OutdatedDialog(tk.Toplevel):
-    """Opens with the run window when finished scans were read by an older version: redo them, or cancel and go back to
+    """Opens with the run window when finished scans would be read better now (``outdated``: {scan: why}): redo them, or cancel and go back to
     the run window as it is.  ``redo()`` only selects the scans; the user still presses Start.  ``dont_ask()``: remember not to
     open this again, in any project (the run window still offers and lists the scans)."""
 
-    def __init__(self, master, n, redo, dont_ask=None):
+    def __init__(self, master, outdated, redo, dont_ask=None):
         super().__init__(master)
-        self.title('Scans read by an older version')
+        self.title('Scans that can be read better now')
         self.transient(master)
         self.resizable(False, False)
         self.redo = redo
+        n, old = len(outdated), sum(why == 'version' for why in outdated.values())
         one = n == 1
         f = ttk.Frame(self, padding=16)
         f.pack(fill='both', expand=True)
-        ttk.Label(f, text='%d finished scan%s read by an older version of BookTrans.' % (n, ' was' if one else 's were'),
+        how = 'by an older version of BookTrans' if old == n else 'before the better Fraktur data were installed' if not old else \
+            'by an older version of BookTrans or before the better Fraktur data were installed'
+        ttk.Label(f, text='%d finished scan%s read %s.' % (n, ' was' if one else 's were', how),
                   foreground=STATUS_COLORS['warn'], wraplength=460, justify='left').pack(anchor='w')
         self.text = ttk.Label(f, wraplength=460, justify='left', text=(
             'This can affect all further work: words or lines may be missing or in the wrong place, and the correction, the '
