@@ -215,3 +215,98 @@ def test_text_on_a_drawing_is_a_hole_in_it(tmp_path, monkeypatch, found):
     assert img[290 - y:395 - y, 310 - x:430 - x].min() > 200 and img[380 - y:399 - y, 110 - x:240 - x].max() < 60
     assert text['role'] == 'caption' and text['set_apart'] and not layout.looks_like_body(dict(text, typography={'relative_size': 1.0}))
     assert not any(A.crosses(p['bbox'], text['bbox']) for p in layout.solid_blocks(doc['pages'][0]) if p['kind'] == 'figure')
+
+
+# ---------------------------------------------------------------- widely spaced letters, a page with a shade
+def _spaced(text, gap, word, size=40, tail=60):
+    from PIL import ImageDraw
+    from typeset import Fonts
+    f = Fonts().get('regular', size)
+    im = Image.new('RGB', (2400, 160), (230, 220, 185))
+    d, x, at = ImageDraw.Draw(im), 60, []
+    for c in text:
+        if c == ' ':
+            x += word - gap
+            continue
+        d.text((x, 100), c, font=f, fill=(40, 38, 35), anchor='ls')
+        at.append((c, x, x + f.getlength(c)))
+        x += f.getlength(c) + gap
+    return np.array(im)[:, :int(x + tail)], at
+
+
+def test_letters_far_apart_are_moved_together():
+    img, at = _spaced('Verlag für Kunst', 34, 70)
+    (row, top, places), = A.closed_up(img)
+    assert row.shape[1] < .65 * img.shape[1] and row.shape[0] < img.shape[0] and len(places) == 14
+    for (c, x1, x2), (a, b, move) in zip(at, places):                 # every column is known by its place on the page
+        assert a + move <= x1 + 6 and b + move >= x2 - 6, c
+        assert (row[:, a:b] == img[top:top + row.shape[0], a + move:b + move]).all()
+    gaps = [q[0] - p[1] for p, q in zip(places, places[1:])]
+    assert min(gaps[5], gaps[8]) > max(g for k, g in enumerate(gaps) if k not in (5, 8))      # the words stay apart
+    assert A.closed_up(_spaced('Verlag für Kunst', 1, 14)[0]) == []                       # ordinary letters
+    assert A.closed_up(np.full((80, 500, 3), 230, np.uint8)) == []
+
+
+def test_an_area_with_letters_far_apart_is_read():
+    img, at = _spaced('Verlag Berlin', 34, 75)
+    page = np.full((400, img.shape[1] + 100, 3), img[0, 0], np.uint8)
+    page[200:200 + img.shape[0], 50:50 + img.shape[1]] = img
+    line, = A.read(page, [55, 205, 45 + img.shape[1], 195 + img.shape[0]], 'deu', 1.0)
+    assert line['text'] == 'Verlag Berlin'
+    assert abs(line['bbox'][0] - (50 + at[0][1])) < 12 and abs(line['bbox'][2] - (50 + at[-1][2])) < 12
+
+
+def test_a_painted_area_has_the_shade_of_the_page():
+    """A page that gets darker to the right: in one colour the edges of the patch looked like ink, and gave a text of its own."""
+    page = np.repeat(np.linspace(235, 165, 900)[None, :, None], 600, 0).repeat(3, 2).astype(np.uint8)
+    inked = page.copy()
+    inked[300:330, 200:700:12] = 30
+    out = A.paint_over(inked, [{'kind': 'text', 'box': [150, 280, 760, 350]}])
+    assert np.abs(out.astype(int) - page.astype(int)).max() <= 6
+    dark = page.copy()
+    dark[200:360, 100:148] = 20                                        # a picture beside it: its shade does not run in
+    out = A.paint_over(dark, [{'kind': 'text', 'box': [150, 280, 760, 350]}])
+    assert out[285:345, 155:755].min() > 150
+    assert (A.paint_over(page, [{'kind': 'text', 'box': [0, 0, 900, 600]}]) > 100).all()      # nothing beside it at all
+
+
+def test_a_line_with_letters_far_apart_is_found_and_kept_spaced():
+    img, at = _spaced('Verlag Berlin', 44, 95)
+    page = np.full((700, img.shape[1] + 300, 3), img[0, 0], np.uint8)
+    page[400:400 + img.shape[0], 150:150 + img.shape[1]] = img
+    M = np.float32([[1, 0, 0], [.012, 1, 0]])                                   # a little askew
+    import cv2
+    page = cv2.warpAffine(page, M, page.shape[1::-1], borderMode=cv2.BORDER_REPLICATE)
+    a, = A.find_spaced(page, (0, 0, 0, 0), 'deu', 1.0)
+    assert a['spaced'] and a['box'][0] < 215 and a['box'][2] > 145 + at[-1][2]
+    line, = A.read(page, a['box'], 'deu', 1.0)
+    assert line['text'] == 'Verlag Berlin' and line['spaced']
+    line['uppercase_ratio'] = .1
+    assert A.region([line], '', [], [], 450, page)['type'] != 'footnote_or_footer'        # at the foot of the page
+    assert A.find_spaced(page, (0, 0, 0, 0), 'deu', 1.0) and not A.find_spaced(page, (600, 0, 0, 0), 'deu', 1.0)
+    near, _ = _spaced('Verlag Berlin', 1, 14)                                    # an ordinary line
+    page[400:400 + img.shape[0], 150:] = img[0, 0]
+    page[400:400 + near.shape[0], 150:150 + near.shape[1]] = near
+    assert A.find_spaced(page, (0, 0, 0, 0), 'deu', 1.0) == []
+
+
+def test_a_spaced_line_is_set_with_half_of_the_space():
+    import layout
+    from typeset import Fonts, text_width
+    f = Fonts().get('regular', 20 * 8)
+    wide = text_width(f, 'Verlag') / 8
+    b = {'lines': [{'text': 'Verlag', 'bbox': [0, 0, wide + 5 * 12, 20]}]}
+    assert abs(layout.printed_spacing(b, f, 8, 20) - 6) < .01
+    assert layout.printed_spacing({'lines': [{'text': 'V', 'bbox': [0, 0, 90, 20]}]}, f, 8, 20) == 0
+
+
+def test_the_wide_tag():
+    from typeset import Fonts, line_words, typeset
+    fonts = Fonts()
+    get = lambda st: fonts.get(st, 160)
+    def width(t):
+        (l,), _ = typeset(t, get('regular'), 1e6, 0, False, fonts_for=get)
+        return l
+    plain, sp, wide = (width(t) for t in ('Nauk Sztuka', '<sp>Nauk Sztuka</sp>', '<sp2>Nauk Sztuka</sp2>'))
+    assert plain['width'] < sp['width'] < wide['width']
+    assert [w[0] for w in line_words(wide)] == ['Nauk', 'Sztuka']

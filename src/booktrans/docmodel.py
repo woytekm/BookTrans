@@ -186,6 +186,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
             over = r.get('area') and any(areas.crosses(r['area'], i['bbox']) for i in figs)
             if over or r.get('role_by_hand') and r['type'] != 'paragraph':
                 b['set_apart'] = True                  # its type is a human's, or it is text on a picture: never the running text
+        if r['lines'] and all(l.get('spaced') for l in r['lines']):      # letters printed far apart: kept so
+            b['spaced'] = b['set_apart'] = True
         if r['object_id'] in unit_of:
             b['unit_id'] = unit_of[r['object_id']]
         for key in ('continues_from', 'continues_to'):

@@ -10,7 +10,7 @@ from tkinter import messagebox, ttk
 from gui_widgets import MOD, MOD_LABEL, MUTED, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG
 from typeset import EXTRA_FONTS, HTAGS, TAG as TAG_RE, strip_tags
 
-MARKS = (('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('sup', 'Sup'), ('c', 'Centre'), ('', 'Plain'))
+MARKS = (('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('sp2', 'Wide'), ('sup', 'Sup'), ('c', 'Centre'), ('', 'Plain'))
 FONTS = (('font', 'Default font'), *EXTRA_FONTS.items())
 
 
@@ -175,7 +175,7 @@ class TextBlockWindow(tk.Toplevel):
         self.refresh()
 
     def mark_selection(self, tag):
-        """Wrap the selected text in ``<tag>…</tag>`` (i, b, sp, f2 to f4, sup, c, h1…h8), or with ``''`` remove the markup tags
+        """Wrap the selected text in ``<tag>…</tag>`` (i, b, sp, sp2, f2 to f4, sup, c, h1…h8), or with ``''`` remove the markup tags
         inside the selection; another heading size or typeface replaces the one that is there;
         ``'font'`` puts the words back in the default font and leaves their other markings.  A heading size, *Centre*, *Default font* and *Plain* go
         for the whole text when nothing is selected.  The text is not saved: *Save text* shows it on the page."""
@@ -203,7 +203,7 @@ class TextBlockWindow(tk.Toplevel):
         t.insert(a, new)
         t.tag_remove('sel', '1.0', 'end')
         t.tag_add('sel', a, '%s + %d chars' % (a, len(new)))
-        self.status('Marked; press Save text (%s+S) to lay it out (tags: <i> italic, <b> bold, <sp> spaced, <f2> <f3> <f4> alt font 1 to 3, '
+        self.status('Marked; press Save text (%s+S) to lay it out (tags: <i> italic, <b> bold, <sp> spaced, <sp2> wide, <f2> <f3> <f4> alt font 1 to 3, '
                     '<sup> superscript, <c> centred, <h1>…<h8> heading size, both on their own line).' % MOD_LABEL)
 
     def _default_font(self, a, b, sel):

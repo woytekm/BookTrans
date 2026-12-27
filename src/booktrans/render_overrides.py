@@ -12,7 +12,7 @@ Block adjustments (any text block; a paragraph of body text with one of the firs
 ``first_line`` is for body text only):
 
 * ``size_scale``   multiplies the fitted font size of the block (0.5 ... 1.5)
-* ``tracking_em``  fixed letter-spacing in em instead of the fitted one (0 ... 0.5)
+* ``tracking_em``  fixed letter-spacing in em instead of the fitted one (0 ... 1)
 * ``word_space``   multiplies the natural word space (0.5 ... 3)
 * ``anchor``       ``left`` / ``right`` / ``center`` instead of the detected one
 * ``max_width``    the widest the text may be, as a factor of the frame width (0.2 ... 3), instead of 1.0 ... 1.3
@@ -45,7 +45,7 @@ from pathlib import Path
 import first_letter
 
 SCHEMA = '1.0'
-BLOCK_KEYS = {'size_scale': (0.5, 1.5), 'tracking_em': (0.0, 0.5), 'word_space': (0.5, 3.0), 'max_width': (0.2, 3.0), 'max_height': (0.2, 5.0),
+BLOCK_KEYS = {'size_scale': (0.5, 1.5), 'tracking_em': (0.0, 1.0), 'word_space': (0.5, 3.0), 'max_width': (0.2, 3.0), 'max_height': (0.2, 5.0),
               'dx': (-5000, 5000), 'dy': (-5000, 5000)}
 ANCHORS = ('left', 'right', 'center')
 FIRST_LINES = ('indent', 'flush') + tuple(first_letter.BY_HAND)

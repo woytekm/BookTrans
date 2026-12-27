@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.119 — Widely spaced lines
+
+- A line printed with its **letters far apart** (*V e r l a g  f ü r  K u n s t w i s s e n s c h a f t* on a title page) is read as one line of text. The letters were taken for specks or read as nonsense, even in an area marked as text. Such lines are found without marking, too, when they stand alone on clean paper and the usual reading fails.
+- In the new edition such a line keeps its spacing, at **half of the printed space**, which reads better, and closer still where the translation is longer. *Block* tab, *Letter spacing* sets another value, now up to 1 em.
+- *Format text block* has a new button **Wide** (`<sp2>`), with more space between the letters than *Spaced* (`<sp>`) and wider word spaces, for any text.
+- A marked area no longer leaves a patch of another shade behind on a page that gets darker to one side. The edge of the patch was found as a text of its own and came out as a piece of the scan over the line.
+- Scans with such lines have to be read again (*Redo*); nothing else changes in finished books, so they are not listed as outdated.
+
 ## 0.118 — Large first letters, the render window as you left it
 
 - A **large first letter** at the start of a chapter is recognised, one that reaches down beside two or more lines as well as one that rises above its line. Such letters used to spoil what stands beside them: *DIESES* was read as *Din*, lines changed places, and a Fraktur *U* was taken for a picture together with the whole line it begins. The letter is now read alone and put back in front of its word.

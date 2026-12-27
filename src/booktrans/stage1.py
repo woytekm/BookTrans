@@ -213,11 +213,11 @@ def detect_text_regions(rgb, lang='deu', side='L', exclude=(), margins=None):
                         'ocr_confidence':round(avg_conf,1),'ocr_line_height':round(avg_h,1),'text':text})
     return regions
 
-def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0, marked=(), kind=''):
+def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0, marked=(), kind='', spaced=True):
     """-> (regions, ignore margins, contents, initials): ``contents`` is ``None`` or what ``contents.detect`` found; such a page has
     no text regions, stage 2 reads its entries.  ``full``: a function giving the full-resolution page (``f`` x this one).
     ``marked``: areas marked by hand (``areas.on_page``): the analysis does not see them, they are added as they are.
-    ``kind``: the page type set by hand; on a ``contents`` page areas can say what belongs to one entry."""
+    ``kind``: the page type set by hand; ``spaced``: look for lines with the letters far apart (``areas.find_spaced``).  On a ``contents`` page areas can say what belongs to one entry."""
     seen, every = (rgb, full), marked
     groups = [a for a in marked if a['kind'] == 'text' and a.get('role', '') in ('', 'entry', 'heading')] if kind == 'contents' else []
     marked = [dict(a, role='') if a.get('role') == 'entry' else a for a in marked if a not in groups]
@@ -242,9 +242,18 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
         if full:
             lettered = full
             full = lambda: initials.paint_over(lettered(), found, f)
+    far = areas.find_spaced(rgb, margins, lang, hires=full, f=f) if spaced and kind != 'contents' else []
+    if far:                                     # read alone, as if marked by hand
+        log.info('stage1', '  widely spaced letters: %d line(s) at %s' % (len(far), ', '.join(str(a['box']) for a in far)))
+        marked, rgb = list(marked) + far, areas.paint_over(rgb, far)
+        if full:
+            apart = full
+            full = lambda: areas.paint_over(apart(), far, f)
     image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(rgb, side, margins)]
     image_regions = areas.cut_pictures(image_regions, marked, rgb)
     cont = None if kind == 'text' else contents.detect(rgb, side, margins, lang, full, f, kind == 'contents', groups)
+    if cont and far:                            # its lines belong to the entries
+        return process_page(*seen[:1], side, x_offset, lang, edge_margin, seen[1], f, every, kind, False)
     if kind == 'contents' and not cont:
         log.info('stage1', '  WARNING: set to be a table of contents, but no page numbers were found: read as text')
         return process_page(*seen[:1], side, x_offset, lang, edge_margin, seen[1], f, every, 'text')

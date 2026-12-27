@@ -11,7 +11,7 @@ from typeset import EXTRA_FONTS, text_width
 RAISED = 3.0                    # height of a raised letter asked for by hand, x a capital of the text
 AIR = 0.06                      # space between a dropped letter and the lines beside it, x its size
 BY_HAND = {'letter raised': 1, 'letter 2 lines': 2, 'letter 3 lines': 3, 'letter 4 lines': 4}
-START = re.compile(r'((?:<(?:i|b|sp|f\d)>)*)([\u201e\u201a\u201c"\u00bb\u00ab(]?[^\W\d_])(?=([^\n]?))')
+START = re.compile(r'((?:<(?:i|b|sp2?|f\d)>)*)([\u201e\u201a\u201c"\u00bb\u00ab(]?[^\W\d_])(?=([^\n]?))')
 
 
 def wish(chain, settings):
