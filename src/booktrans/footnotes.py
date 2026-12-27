@@ -84,7 +84,7 @@ def make_space(page, plan_page, held=()):
     """Between the last text of a column and the notes under it there is at least half a line (``SPACE``): notes that stand
     closer move down as far as the sheet is free, up to the page number.  Nothing else moves, so on a full page the space
     stays smaller.  ``held``: blocks placed by hand; their column is left alone, as are notes under a heading."""
-    lines = plan_page['lines']
+    lines = [ln for ln in plan_page['lines'] if not ln.get('turn')]
     notes = {b['block_id']: b['bbox'] for b in page['blocks'] if b.get('role') == 'footnote_or_footer'
              and any(ln['block'] == b['block_id'] and ln['role'] == 'footnote_or_footer' for ln in lines)}
     span = lambda ln: (ln['x'], 0, ln['x'] + ln['width'], 0)

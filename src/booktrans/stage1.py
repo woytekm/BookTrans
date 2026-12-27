@@ -18,6 +18,7 @@ import initials
 import scan_settings
 import log
 import typeface
+import vertical
 
 
 def load_rgb(path):
@@ -249,10 +250,24 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
         if full:
             apart = full
             full = lambda: areas.paint_over(apart(), far, f)
-    image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(rgb, side, margins)]
+    turned, plain, plain_full = vertical.find(rgb, margins, lang, hires=full, f=f) if spaced and kind != 'contents' else [], rgb, full
+    while True:                                 # text that runs up or down: as well, unless it stands in a drawing
+        rgb, full = plain, plain_full
+        if turned:
+            rgb = areas.paint_over(plain, turned)
+            if full:
+                full = lambda now=turned: areas.paint_over(plain_full(), now, f)
+        image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(rgb, side, margins)]
+        keep = vertical.outside(turned, image_regions)
+        if len(keep) == len(turned):
+            break
+        turned = keep
+    if turned:
+        log.info('stage1', '  text that runs up or down the page: %s' % ', '.join('%s (%s)' % (a['box'], a['turn']) for a in turned))
+        marked = list(marked) + turned
     image_regions = areas.cut_pictures(image_regions, marked, rgb)
     cont = None if kind == 'text' else contents.detect(rgb, side, margins, lang, full, f, kind == 'contents', groups)
-    if cont and far:                            # its lines belong to the entries
+    if cont and (far or turned):                            # its lines belong to the entries
         return process_page(*seen[:1], side, x_offset, lang, edge_margin, seen[1], f, every, kind, False)
     if kind == 'contents' and not cont:
         log.info('stage1', '  WARNING: set to be a table of contents, but no page numbers were found: read as text')

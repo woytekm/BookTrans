@@ -27,6 +27,9 @@ import os
 import re
 from pathlib import Path
 
+import areas
+import vertical
+
 SCHEMA = '1.0'
 ROLES = ('heading', 'paragraph', 'caption')
 UNIT_PREFIX = 'h-'
@@ -89,7 +92,9 @@ def check(entry):
             b = ln.get('bbox')
             if not (isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b) and b[2] > b[0] and b[3] > b[1]):
                 raise ValueError('every line needs a box [x1, y1, x2, y2]')
-        extra = set(entry) - {'action', 'base', 'role', 'lines'}
+        if entry.get('turn') not in (None,) + vertical.TURNS:
+            raise ValueError('turn must be one of %s' % ', '.join(vertical.TURNS))
+        extra = set(entry) - {'action', 'base', 'role', 'lines', 'turn'}
     else:
         raise ValueError('action must be "remove" or "text"')
     if extra:
@@ -105,8 +110,15 @@ def set_remove(data, page, block):
 def set_text(data, page, block, role, text, ocr_lines=None):
     """Turn the drawing into text.  ``text``: the human's text, one line per line of the original; ``ocr_lines``: the
     boxes the one-off OCR found ([{'bbox': ...}, ...]) - used when the human kept their number, otherwise the lines
-    share the drawing's height evenly."""
-    entry = {'action': 'text', 'role': role, 'lines': line_boxes(text, block.get('figure_bbox') or block['bbox'], ocr_lines)}
+    share the drawing's height evenly.  Lines read with ``turn`` (up or down the page) make a text that runs like that."""
+    turn, box = next((ln['turn'] for ln in ocr_lines or [] if ln.get('turn')), None), block.get('figure_bbox') or block['bbox']
+    if turn:                                          # its lines stand side by side: shared out on the turned page
+        size = (page['width'], page['height'])
+        flat = line_boxes(text, vertical.to_turned(box, size, turn), [dict(ln, bbox=vertical.to_turned(ln['bbox'], size, turn)) for ln in ocr_lines])
+        lines = [dict(ln, bbox=[round(v, 1) for v in vertical.to_page(ln['bbox'], size, turn)]) for ln in flat]
+    else:
+        lines = line_boxes(text, box, ocr_lines)
+    entry = {'action': 'text', 'role': role, 'lines': lines, **({'turn': turn} if turn else {})}
     check(entry)
     data['figures'][block['block_id']] = dict(entry, base=figure_hash(page, block))
     return data
@@ -143,6 +155,17 @@ def joined(lines):
 
 
 # ---------------------------------------------------------------- applying
+def _turned_block(fig, entry, unit_id, size):
+    """A text block that runs up or down the page: made like a level one on the turned page, its boxes turned back."""
+    turn = entry['turn']
+    flat = dict(entry, lines=[dict(ln, bbox=vertical.to_turned(ln['bbox'], size, turn)) for ln in entry['lines']])
+    b = _text_block(fig, flat, unit_id)
+    back = lambda box: [round(v, 1) for v in vertical.to_page(box, size, turn)]
+    b.update(bbox=back(b['bbox']), turn=turn, set_apart=True)
+    b['lines'] = [dict(ln, bbox=back(ln['bbox']), turn=turn, words=[dict(w, bbox=back(w['bbox'])) for w in ln['words']]) for ln in b['lines']]
+    return b
+
+
 def _text_block(fig, entry, unit_id):
     lines = entry['lines']
     hs = sorted(ln['bbox'][3] - ln['bbox'][1] for ln in lines)
@@ -236,7 +259,7 @@ def apply(doc, data):
             res['removed'].append(bid)
         else:
             uid = UNIT_PREFIX + bid
-            nb = _text_block(b, entry, uid)
+            nb = _turned_block(b, entry, uid, (page['width'], page['height'])) if entry.get('turn') else _text_block(b, entry, uid)
             page['blocks'][k] = nb
             text = joined(entry['lines'])
             unit = {'unit_id': uid, 'type': 'caption' if entry['role'] == 'caption' else 'paragraph', 'text': text,
@@ -250,7 +273,8 @@ def apply(doc, data):
 
 # ---------------------------------------------------------------- one-off OCR of a drawing
 def ocr_region(doc, page, block, lang='deu', upscale=2.0):
-    """Read the drawing's area once (when a human asks): -> [{'text', 'bbox'}] in working pixels, one per line."""
+    """Read the drawing's area once (when a human asks): -> [{'text', 'bbox'}] in working pixels, one per line.  A high and narrow
+    area is also read turned; lines that run up or down the page have ``turn``."""
     from PIL import Image
     import typeface
     base = Path(doc.get('_dir', '.'))
@@ -267,6 +291,23 @@ def ocr_region(doc, page, block, lang='deu', upscale=2.0):
     if k != 1.0:
         crop = crop.resize((int(crop.width * k), int(crop.height * k)), Image.LANCZOS)
     typeface.use(lang)
+    level = _read_crop(crop, lang)
+    best, turn = level, None
+    if crop.height >= areas.TURNED_BOX * crop.width:
+        for t in vertical.TURNS:
+            got = _read_crop(vertical.turned_picture(crop, t), lang)
+            if vertical.real_text(got) and areas.score(got) > (areas.TURNED_BETTER if turn is None else 1) * areas.score(best):
+                best, turn = got, t
+    out = []
+    for ln in best:
+        bx = vertical.to_page(ln['bbox'], crop.size, turn) if turn else ln['bbox']
+        out.append({'text': ln['text'], 'bbox': [round(box[i % 2] / s + v / k / s, 1) for i, v in enumerate(bx)], **({'turn': turn} if turn else {})})
+    return out
+
+
+def _read_crop(crop, lang):
+    """[{'text', 'bbox', 'confidence'}] of a picture, in its pixels, one per line."""
+    import typeface
     d = typeface.image_data(crop, lang, '--psm 6')
     lines = {}
     for i, t in enumerate(d['text']):
@@ -275,11 +316,11 @@ def ocr_region(doc, page, block, lang='deu', upscale=2.0):
             continue
         key = (d['block_num'][i], d['par_num'][i], d['line_num'][i])
         bx = [d['left'][i], d['top'][i], d['left'][i] + d['width'][i], d['top'][i] + d['height'][i]]
-        bx = [box[0] / s + bx[0] / k / s, box[1] / s + bx[1] / k / s, box[0] / s + bx[2] / k / s, box[1] / s + bx[3] / k / s]
-        ln = lines.setdefault(key, {'words': [], 'bbox': bx})
+        ln = lines.setdefault(key, {'words': [], 'bbox': bx, 'conf': []})
         ln['words'].append(t)
+        ln['conf'].append(float(d['conf'][i]))
         lb = ln['bbox']
         ln['bbox'] = [min(lb[0], bx[0]), min(lb[1], bx[1]), max(lb[2], bx[2]), max(lb[3], bx[3])]
-    out = [{'text': re.sub(r'\s+', ' ', ' '.join(v['words'])), 'bbox': [round(c, 1) for c in v['bbox']]}
+    out = [{'text': re.sub(r'\s+', ' ', ' '.join(v['words'])), 'bbox': v['bbox'], 'confidence': sum(v['conf']) / len(v['conf'])}
            for _, v in sorted(lines.items(), key=lambda kv: kv[1]['bbox'][1])]
     return [ln for ln in out if ln['text']]

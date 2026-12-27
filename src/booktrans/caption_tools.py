@@ -13,6 +13,7 @@ from PIL import Image
 
 import captions
 import typeface
+import vertical
 
 ZOOM_PAD = 14                     # page px around a caption in the enlarged view
 
@@ -30,7 +31,8 @@ def caption_units(review, page):
             continue
         box = [min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)]
         out.append({'unit_id': u['unit_id'], 'text': u['text'], 'text_raw': u.get('text_raw', u['text']),
-                    'bbox': box, 'blocks': list(u.get('blocks', []))})
+                    'bbox': box, 'blocks': list(u.get('blocks', [])),
+                    **({'turn': t} if (t := next((blocks[b].get('turn') for b in u.get('blocks', []) if b in blocks), None)) else {})})
     return sorted(out, key=lambda c: (c['bbox'][1] // 6, c['bbox'][0]))
 
 
@@ -38,7 +40,7 @@ def row_box(cap, caps, page_w=None):
     """The area to show for a caption: its own box widened to the whole row of caption pieces it shares a line with
     (the letters between the pieces are often what the OCR missed), plus ``ZOOM_PAD``."""
     x1, y1, x2, y2 = cap['bbox']
-    for o in caps:
+    for o in () if cap.get('turn') else caps:
         ox1, oy1, ox2, oy2 = o['bbox']
         if min(y2, oy2) - max(y1, oy1) > 0.4 * min(y2 - y1, oy2 - oy1) and abs((ox1 + ox2) / 2 - (x1 + x2) / 2) < 400:
             x1, x2 = min(x1, ox1), max(x2, ox2)
@@ -49,18 +51,23 @@ def row_box(cap, caps, page_w=None):
     return box
 
 
-def zoomed(img, box, width=760, max_zoom=5.0):
+def zoomed(img, box, width=760, max_zoom=5.0, turn=None):
     """``img`` (PIL) cut to ``box`` and enlarged to about ``width`` px (at most ``max_zoom`` x): (image, zoom)."""
     crop = img.crop(tuple(int(round(v)) for v in box))
+    if turn:                                       # runs up or down the page: shown level
+        crop = vertical.turned_picture(crop, turn)
     z = float(min(max_zoom, max(1.0, width / max(1, crop.width))))
     return crop.resize((max(1, int(crop.width * z)), max(1, int(crop.height * z))), Image.LANCZOS), z
 
 
-def read_again(img, bbox, lang, ocr=None):
+def read_again(img, bbox, lang, ocr=None, turn=None):
     """The caption strip ``bbox`` of ``img`` (PIL or array) read alone: (text, confidence)."""
     arr = np.asarray(img.convert('RGB') if hasattr(img, 'convert') else img)
     if ocr is None:
         typeface.use(lang)
+    if turn:
+        h, w = arr.shape[:2]
+        arr, bbox = vertical.turned_image(arr, turn), vertical.to_turned(bbox, (w, h), turn)
     text, conf, _ = captions.read_strip(arr, bbox, lang, ocr=ocr)
     return text, conf
 

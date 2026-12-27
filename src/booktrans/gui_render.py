@@ -22,6 +22,7 @@ from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHE
                          release_pending_images, reveal_in_file_manager, run_async)
 import added
 import render_overrides
+import vertical
 import view_state
 from project import ProjectError
 from figure_edits import ROLES as FE_ROLES
@@ -1079,7 +1080,10 @@ class RenderWindow(tk.Toplevel):
             crop = self.session.figure_crop(pi, bid)
         except Exception:
             crop = None
-        role, text = given if given else ('heading' if ocr and len(ocr) <= 2 else 'paragraph',
+        turn = next((ln['turn'] for ln in ocr or [] if ln.get('turn')), None) or self.session.figure_turn(bid)
+        if crop is not None and turn:
+            crop = vertical.turned_picture(crop, turn)
+        role, text = given if given else ('caption' if turn else 'heading' if ocr and len(ocr) <= 2 else 'paragraph',
                                           '\n'.join(ln['text'] for ln in ocr or []))
         res = FigureTextDialog(self, bid, crop, role, text).result
         if res is None:

@@ -26,6 +26,7 @@ import first_letter
 import flow
 import footnotes
 import moves
+import vertical
 from captions import PICTURE_NO
 from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags, heading_level, keep_spaces, \
     keep_blank_lines, drop_end_blanks, is_blank
@@ -579,6 +580,11 @@ def caption_geometry(page, b, noise=(), pitch=None, tight=True):
         anchor = 'left'
     elif beside and x1 >= fig['bbox'][0] and x2 <= fig['bbox'][2]:       # printed on the picture
         anchor = printed_anchor(b)
+    elif b.get('turn') and not beside:                # under a row of pictures, often wider than its own
+        lines = b.get('lines') or []
+        starts = [ln['bbox'][0] - x1 for ln in lines]
+        listed = len(lines) >= 5 and sum(s <= gh for s in starts) >= 0.6 * len(lines)       # a legend, some of its lines hang in
+        anchor = 'center' if len(lines) < 2 else 'left' if listed else printed_anchor(b)
     elif beside:
         anchor = 'right' if (x1 + x2) / 2 < (fig['bbox'][0] + fig['bbox'][2]) / 2 else 'left'
     else:
@@ -748,7 +754,7 @@ def title_lines(page, noise=()):
         return {}
     tol = max(8.0, 0.02 * page['width']) if column else 8.0
     bl = [b for b in page['blocks'] if b['kind'] == 'text' and b.get('unit_id') and b['block_id'] not in noise
-          and b['role'] != 'caption']
+          and b['role'] != 'caption' and not b.get('turn')]
     mid = lambda b: (b['bbox'][0] + b['bbox'][2]) / 2
     best = []
     for b in bl:
@@ -1239,6 +1245,21 @@ FRAME_KEYS = ('size_scale', 'tracking_em', 'word_space', 'anchor', 'max_width', 
 ROW_MIN = 1.1                    # the closest lines of a paragraph in a frame of its own, x the size
 
 
+def _turned_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pages, base, noise, by_hand):
+    """Set a text that runs up or down the page: like any caption or heading, on a copy of the page turned so that it is level."""
+    pi, b = frames[0]
+    page, turn = doc['pages'][pi], b['turn']
+    size = (page['width'], page['height'])
+    level = vertical.turned_page(page, turn)
+    pages = list(doc['pages'])
+    pages[pi] = level
+    here = {pi: {'lines': []}}
+    block = next(o for o in level['blocks'] if o['block_id'] == b['block_id'])
+    res = _fixed_unit(dict(doc, pages=pages), uid, [(pi, block)], text, fonts, ratios, settings, report, here, base=base, noise=noise, by_hand=by_hand)
+    plan_pages[pi]['lines'] += vertical.plan_lines(here[pi]['lines'], size, turn)
+    return dict(res, turn=turn, **({'area': [round(v, 1) for v in vertical.to_page(res['area'], size, turn)]} if res.get('area') else {}))
+
+
 def standing(block, settings):
     """The box of a block where a human moved it."""
     adj = settings['blocks'].get(block['block_id'], {})
@@ -1417,6 +1438,8 @@ def line_box(line, ratios, core=False):
     (ascenders and descenders of neighbouring lines may interleave)."""
     r = ratios[line['style']]
     asc = (r['cap'] if line.get('upper') else r['asc']) * line['size']
+    if line.get('turn'):
+        return vertical.line_box(line, 0.5 * asc if core else asc, 0.0 if core else r['desc'] * line['size'])
     x1, x2 = line['x'], line['x'] + line['width']
     if line.get('initial'):                          # a large first letter: all of it, and nothing below its baseline
         return (x1, line['baseline'] - (0.9 if core else 1.0) * asc, x2, line['baseline'])
@@ -1574,8 +1597,12 @@ def make_plan(doc, trans, fonts, settings=None):
             keep(fr, None)
             report.setdefault('kept_by_hand', []).append(u)
             del chains[u]
+    turned = {u: fr for u, fr in chains.items() if fr[0][1].get('turn')}      # up or down the page: set on a turned copy of it
+    chains = {u: fr for u, fr in chains.items() if u not in turned}
+    level = {u: [(pi, vertical.turned_region(b, (doc['pages'][pi]['width'], doc['pages'][pi]['height']))) for pi, b in fr[:1]]
+             for u, fr in turned.items()}
     running = {pi for pi, p in enumerate(doc['pages']) for b in p['blocks']     # pages with running text
-               if b['kind'] == 'text' and b['block_id'] not in noise and b.get('line_count', 1) >= 2
+               if b['kind'] == 'text' and b['block_id'] not in noise and b.get('line_count', 1) >= 2 and not b.get('turn')
                and (b['role'] == 'paragraph' or looks_like_body(b))}
 
     titles = [title_lines(p, noise) for p in doc['pages']]      # texts that keep their place: the lines of a title page
@@ -1618,7 +1645,7 @@ def make_plan(doc, trans, fonts, settings=None):
 
     # captions first: one that has to grow into the paragraph under it leaves a floor the body flow starts below
     floors, pushes = {}, {}
-    bases = {**caption_bases(doc, chains, tr, fonts, ratios, st), **caption_bases(doc, chains, tr, fonts, ratios, st, 'footnote_or_footer',
+    bases = {**caption_bases(doc, {**chains, **level}, tr, fonts, ratios, st), **caption_bases(doc, chains, tr, fonts, ratios, st, 'footnote_or_footer',
                                                                                       {pi for pi, on in enumerate(flowing) if on})}
     entry_type = entry_bases(doc, chains, tr, fonts, ratios)
     # captions of one page share one size: a dry run gives each its fitted size, the page uses the smallest
@@ -1643,7 +1670,7 @@ def make_plan(doc, trans, fonts, settings=None):
     for pi, units in lone.items():
         page = doc['pages'][pi]
         for group in split_rows(page, units):
-            limit = max(b['bbox'][2] for b in page['blocks'] if b['kind'] == 'text' and b.get('unit_id') and b['block_id'] not in noise)
+            limit = max(b['bbox'][2] for b in page['blocks'] if b['kind'] == 'text' and b.get('unit_id') and b['block_id'] not in noise and not b.get('turn'))
             for u, b, style, upper, size, x, line in _split_row(page, group, tr, fonts, ratios, st, limit) or []:
                 r = ratios.get(style, ratios['regular'])
                 top = min(g['bbox'][1] for _, g in group)
@@ -1682,6 +1709,12 @@ def make_plan(doc, trans, fonts, settings=None):
     for page, pp in zip(doc['pages'], plan['pages']):
         if page.get('type') != 'contents':
             footnotes.make_space(page, pp, by_hand)
+    for u, fr in turned.items():
+        if u in tr:
+            report['units'].append(_turned_unit(doc, u, fr, tr[u]['pl'].strip(), fonts, ratios, st, report, plan['pages'], bases.get(u),
+                                                noise, bool(tr[u].get('edited'))))
+        else:
+            keep(fr, '%s: no translation; original pixels kept' % u)
     plan['flow_units'] = list(body_units)
     plan['added'] = running_text.added if body_units else []
     moves.place(doc, plan, st['blocks'], {int(k): v for k, v in st['pages'].items()})     # blocks moved by hand

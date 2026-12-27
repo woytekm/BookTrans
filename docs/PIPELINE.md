@@ -26,6 +26,12 @@ This document distinguishes the intended pipeline from the currently implemented
    Then **lines with their letters far apart** (`areas.find_spaced`, since 0.119; not on contents pages): at least six pieces as large as
    letters on one row, one distance between them (0.4 of their height or more), clean paper around, readable once the letters are moved
    together (`closed_up`), and not read as well the usual way. They are handled like text areas marked by hand (detector `spaced`).
+   Then **text that runs up or down the page** (`vertical.find`, since 0.126; not on contents pages): rows of letters on the page turned by a
+   quarter, level text and photographs left out; rows are grouped to texts, a list is parted at blank bands between its columns, the
+   first letters and a short last line are added. Each is read turned both ways and kept when one gives real words (`real_text`). Lettering inside
+   a drawing stays with it; the others are painted over before pictures are looked for, and a picture's crop ends at them. On all pages of three books: 13 found, all right;
+   the other candidates, bits of drawings and page edges, are not readable. All boxes stay in page coordinates; the region has `turn`: `up`
+   (from the foot to the head of the page) or `down`.
    Then use OpenCV thresholding and morphology to propose coarse text regions.
    The outer side of a page is ignored (65 px, `illustrations.edge_margins`), widened over a detected band of
    **stacked page edges** (`illustrations.book_edge`: vertical lines with an unbroken run of 8 % of the page height,

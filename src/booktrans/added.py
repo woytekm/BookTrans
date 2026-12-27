@@ -11,6 +11,8 @@ it has.  A book of spreads gets a whole spread, its text on the left page and th
 settings and corrections do not move when a sheet is added or goes away."""
 from pathlib import Path
 
+import vertical
+
 ADDED_PAGES = ('book', 'page', 'none')
 FULL = 0.6              # a page to copy the margins from has at least this part of the lines of a full one
 
@@ -74,8 +76,9 @@ def names(plan):
 
 def line_extent(lines):
     """(left, top, right, bottom) of typeset lines, or None."""
-    return (min(ln['x'] for ln in lines), min(ln['baseline'] - ln['size'] for ln in lines), max(ln['x'] + ln['width'] for ln in lines),
-            max(ln['baseline'] for ln in lines)) if lines else None
+    boxes = [vertical.line_box(ln, ln['size'], 0) if ln.get('turn') else
+             (ln['x'], ln['baseline'] - ln['size'], ln['x'] + ln['width'], ln['baseline']) for ln in lines]
+    return tuple(f(b[k] for b in boxes) for k, f in enumerate((min, min, max, max))) if boxes else None
 
 
 def draw(doc, plan, sheet, fonts, ink, S, position='original'):

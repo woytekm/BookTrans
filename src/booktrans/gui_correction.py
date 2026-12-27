@@ -1070,7 +1070,7 @@ class CaptionDialog(tk.Toplevel):
         c = self.caps[self.i]
         img = self.win._img
         box = caption_tools.row_box(c, self.caps, img.width)
-        z_img, _ = caption_tools.zoomed(img, box, width=max(200, self.canvas.winfo_width() or 780))
+        z_img, _ = caption_tools.zoomed(img, box, width=max(200, self.canvas.winfo_width() or 780), turn=c.get('turn'))
         if z_img.height > 300:
             z_img = z_img.resize((int(z_img.width * 300 / z_img.height), 300))
         self._photo = SafePhoto(z_img, master=self.canvas)
@@ -1096,7 +1096,7 @@ class CaptionDialog(tk.Toplevel):
         c = self.caps[self.i]
         self.configure(cursor='watch'); self.update_idletasks()
         try:
-            text, conf = caption_tools.read_again(self.win._img, c['bbox'], self.win.app.project.ocr_lang())
+            text, conf = caption_tools.read_again(self.win._img, c['bbox'], self.win.app.project.ocr_lang(), turn=c.get('turn'))
         except Exception as e:                       # tesseract missing or failing: say so, keep the text
             self.status.configure(text='Read again failed: %s' % e, foreground=NOTE_FG)
             return

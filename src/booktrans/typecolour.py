@@ -90,7 +90,7 @@ def sample_blocks(doc, pages, count):
     cand = []
     for pi in pages:
         for b in doc['pages'][pi]['blocks']:
-            if b['kind'] == 'text' and b.get('role') == 'paragraph' and len(b.get('lines') or []) >= 3 \
+            if b['kind'] == 'text' and not b.get('turn') and b.get('role') == 'paragraph' and len(b.get('lines') or []) >= 3 \
                     and b['typography'].get('glyph_height_px'):
                 cand.append((pi, b))
     if len(cand) <= count:

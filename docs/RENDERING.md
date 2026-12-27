@@ -158,6 +158,14 @@ Untranslated body paragraphs keep their pixels.
 A block with `spaced` gets half of its printed letter-spacing (`layout.printed_spacing`, `SPACED_PART`), less where the translation does not
 fit its frame. A `tracking_em` set by hand, or a `<sp>`/`<sp2>` tag in the text, replaces it.
 
+### Text that runs up or down the page (`vertical.py`, since 0.126)
+
+A block with `turn` is never part of the flow. It is laid out as a fixed frame on the page turned so that its text is level
+(`layout._turned_unit`), with the figures there turned too, and its lines are turned back: `x`, `baseline` is the point of the page where a line
+starts, and the line has `turn`. So moves by hand need nothing special, and *max width* is the length of the lines. `layout.line_box`
+gives the upright box for the checks; `render.draw_line` draws the line level and turns it. One line is centred on the printed one, more keep the printed
+flush side, a list is flush left. Without a translation the pixels of the scan stay.
+
 ### Large first letters (`first_letter.py`, since 0.118)
 
 A paragraph whose block has `initial`, or whose `first_line` asks for it, begins with a large letter: a line of its own in the plan
