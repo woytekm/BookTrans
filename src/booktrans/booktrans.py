@@ -40,6 +40,7 @@ sys.path.insert(0, str(HERE))
 
 import docmodel                        # noqa: E402
 from docmodel import build_document   # noqa: E402
+import evenscale                       # noqa: E402
 import log                             # noqa: E402
 import scan_settings                   # noqa: E402
 import spreads                         # noqa: E402
@@ -331,6 +332,7 @@ def main():
             from typeset import font_set
             log.info('wrap', '=== page assembly (render.py) ===')
             doc['_dir'] = str(out)
+            evenscale.even_out(doc)
             trans = json.loads(a.translations.read_text(encoding='utf-8'))
             names, rep = render(doc, trans, out / 'render', Fonts(a.font, a.bold_font, a.italic_font, a.f2_font, font_set(a.font_set, doc), a.f3_font, a.f4_font), a.background,
                                tracking=None if a.tracking == 'auto' else float(a.tracking),

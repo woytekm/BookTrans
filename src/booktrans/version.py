@@ -2,8 +2,8 @@
 
 Versions are ``0.N``, where N is the number of the GitHub pull request that produced them: every pull request sets
 ``__version__`` to ``0.<its number>`` and opens its CHANGELOG entry with ``## 0.<number> — …``.  Numbers only grow
-(0.50, 0.51, … 0.123), and they can skip, as closed pull requests and issues use numbers too.  Compare versions by the
-number after the dot (``version_tuple``), not as decimals: 0.123 is later than 0.50.
+(0.50, 0.51, … 0.124), and they can skip, as closed pull requests and issues use numbers too.  Compare versions by the
+number after the dot (``version_tuple``), not as decimals: 0.124 is later than 0.50.
 
 ``python version.py`` (or ``python booktrans.py --version``) prints the version; run from a git clone it adds the
 commit, and ``+changes`` when the working tree has uncommitted edits.
@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = '0.123'
+__version__ = '0.124'
 
 # The last pull request that changed what stages 1-3 make of a scan (lines, regions, OCR text).  Raise it with such a
 # change: the run window then says that the finished scans of a book were read by an older version.
@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def version_tuple(v=__version__):
-    """'0.123' -> (0, 123)."""
+    """'0.124' -> (0, 124)."""
     return tuple(int(p) for p in v.split('.'))
 
 

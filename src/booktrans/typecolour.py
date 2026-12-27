@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+from evenscale import working_image
 from typeset import pieces_of
 import layout as L
 
@@ -106,7 +107,7 @@ def _sample_pixels(doc, blocks):
     out = []
     for pi, b in blocks:
         try:
-            img = Image.open(base / doc['pages'][pi]['image']).convert('RGB')
+            img = working_image(Image.open(base / doc['pages'][pi]['image']).convert('RGB'), doc['pages'][pi])
         except OSError:
             continue
         pad = 6
