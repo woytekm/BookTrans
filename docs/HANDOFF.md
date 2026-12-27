@@ -117,15 +117,18 @@ write into it.
 | `src/booktrans/contents.py` | tables of contents: finds the column of page numbers, builds entries, reads their lines |
 | `src/booktrans/typeface.py`, `tessdata/` | Fraktur or Antiqua (`--lang auto`), Tesseract data for Fraktur (`fetch`; the folder is git-ignored), cleaned Fraktur text, `image_data`: every OCR call that needs word boxes (Fraktur is read twice: words, numbers) |
 | `src/booktrans/marks.py` | page numbers, printer's marks, rules (kept as image crops) |
-| `src/booktrans/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model). `Fonts.typeset_cache` keeps broken paragraphs from one layout to the next: whatever changes the line breaks must be in the key (`layout._Flow._typeset`) |
-| `src/booktrans/layout.py` | the layout plan of the book: line slots, page-synchronised body flow, per-page fit, fixed frames (`RENDERING.md`) |
+| `src/booktrans/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model). `Fonts.typeset_cache` keeps broken paragraphs from one layout to the next: whatever changes the line breaks must be in the key (`flow.Flow._typeset`) |
+| `src/booktrans/layout.py` | the layout plan of the book: what is a heading, caption, note or text, fixed frames, per-page fit, checks (`RENDERING.md`) |
+| `src/booktrans/flow.py` | where the running text and what stands between it goes, page by page; what a full page does |
+| `src/booktrans/added.py` | pages added for text without a place: which, how large, their number, drawing them |
+| `src/booktrans/unitmatch.py` | finds the translation of every text by its German when the numbers of the units changed after a new reading |
 | `src/booktrans/render.py` | drawing a page from the plan (canvas, figures, kept text, lines), `render()`, the CLI |
 | `src/booktrans/fontcheck.py` | which font matches the scan: specimens and a score per candidate (`RENDERING.md`) |
 | `src/booktrans/render_session.py`, `gui_render.py` | the render window: toolkit-free session (layout, drawing, adjustments) and the Tk window |
 | `src/booktrans/figure_edits.py` | toolkit-free: illustrations removed or turned into text by hand (`review/figure_edits.json`), one-off OCR of an area |
-| `src/booktrans/footnotes.py` | footnotes told by mark, space and leading (stage 2 and layout); the half line above them |
+| `src/booktrans/footnotes.py` | footnotes told by mark, space and leading (stage 2 and layout); the half line above them; the marks of notes in the text |
 | `src/booktrans/moves.py`, `gui_move.py` | blocks moved by hand: what can be moved, placing it on a finished layout; the *Move* tab of the render window |
-| `src/booktrans/render_overrides.py` | toolkit-free: human adjustments of blocks and pages (`review/render_overrides.json`), hash-tied |
+| `src/booktrans/render_overrides.py` | toolkit-free: human adjustments of blocks and pages (`review/render_overrides.json`), hash-tied; they follow their block when a page is read again |
 | `src/booktrans/wordstore.py` | words the OCR correction has looked up, kept between runs (`ocr_words.json`) |
 | `src/booktrans/areas.py` | areas marked by hand as text or picture: geometry, what each stage does with them, *Read now* |
 | `src/booktrans/scan_settings.py`, `gui_scans.py` | settings of single scans (layout, keep as a picture, straighten, page type, areas, leave out): toolkit-free logic and the Tk window (`GUI.md`) |
@@ -175,9 +178,9 @@ Full detail: `PIPELINE.md`, `RENDERING.md`, `DATA_MODEL.md`.
   block typography (glyph height, line pitch, alignment, indent, shortfall), figures with file links,
   page marks and rules, translation units.
 - **Render.** Two steps: `layout.py` makes a plan of every line of the book (`layout.json`), `render.py` draws
-  a page from it. Optimum-fit line breaking with justification and Polish hyphenation; body text poured into
-  the original line slots (so it never overprints a figure; two columns and text beside a picture work), kept in
-  step with the pages (a paragraph never starts before its original page), size and letter-spacing fitted per
+  a page from it. Optimum-fit line breaking with justification and Polish hyphenation; body text placed
+  item after item at the printed distances (round figures; two columns and text beside a picture work), kept in
+  step with the pages (a paragraph never starts before its original page), what has no place on a page added after it; size and letter-spacing fitted per
   page around one book size, orphans and widows avoided; headings, captions and footnotes in fixed frames
   (`RENDERING.md`).
 

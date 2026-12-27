@@ -185,3 +185,14 @@ Settings go to `project.json` (`render`, schema 1.2), adjustments to `review/ren
 **Consequences.** A change shows in a second or two on a small book (layout 2-4 s for 14 pages); on a 300-page book a re-layout
 will take some 20-60 s (measure; incremental layout from the changed page on would be the fix). The preview and the final render
 use the same code, so they agree; the preview is drawn at screen scale from the working images, the final render at full resolution.
+
+## ADR-023 — One placement step for the running text; text without a place gets a page of its own
+
+**Context.** Since ADR-021 the running text was poured into line slots, and headings, higher blocks, blocks moved by hand and sections each had a step of
+their own that changed the slots afterwards. The steps got in each other's way: empty lines in the middle of paragraphs, one line of a paragraph on the next
+page under a picture, headings away from their text.
+**Decision.** `flow.py` goes down every column once and places paragraphs and headings one after the other at the printed distances; pictures, captions and notes
+stay and are gone round. A page that is too full is a little closer, smaller or longer; a paragraph that ended on its page does not send its last line or two to the next. Text that may not go on on the next page
+gets an added page with the same number, in a book of spreads a whole spread (the owner's choice, setting `added_pages`).
+**Consequences.** The lines of a page no longer stand exactly where the original lines stood, only the paragraphs keep their distances. The book can have more
+pages than the original; page numbers, settings and files of the original pages do not change.

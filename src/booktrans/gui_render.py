@@ -20,6 +20,8 @@ from PIL import Image, ImageColor
 from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHECK_COLORS, MOD, MOD_LABEL, MUTED, NOTE_FG, SELECT_OUTLINE,
                          ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto,
                          release_pending_images, reveal_in_file_manager, run_async)
+import added
+from added import ADDED_PAGES
 from project import BACKGROUNDS, FONT_KEYS, FONT_SETS, PAGE_POSITIONS, RESOLUTIONS, ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
@@ -27,6 +29,7 @@ from gui_move import MoveTab
 from gui_textblock import TextBlockWindow
 from typeset import DEFAULT_EXTRA, EXTRA_FONTS, LIBRARY, default_fonts, default_fonts_file, font_spec
 
+FLOW_WAIT = 1200         # ms without another move before the text goes round a moved picture
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.15, 4.0
 GAP = 16                                             # px between original and rebuilt in the side-by-side view
 VIEWS = (('both', 'Side by side'), ('rebuilt', 'Rebuilt'), ('original', 'Original'))
@@ -133,6 +136,7 @@ class RenderWindow(tk.Toplevel):
         self.sel = None                        # selected block id
         self._translating = False              # a unit is being sent to the model
         self.text_window = self.text_geometry = None       # the text of the selected block (gui_textblock.py)
+        self._flow_job, self._flow_pages = None, set()
         self._gen = 0                          # bumps with every layout / draw request: stale results are ignored
         self._busy = False
         self._redraw_job = None
@@ -273,7 +277,7 @@ class RenderWindow(tk.Toplevel):
         r = self.project.render_settings
         self.bv = {k: tk.StringVar(value=str(r.get(k, ''))) for k in
                    ('font_set', *FONT_KEYS, 'tracking', 'size_scale', 'word_space', 'paragraph_indent',
-                    'heading_sizes', 'background', 'ink', 'resolution', 'output_dpi', 'page_position')}
+                    'heading_sizes', 'background', 'ink', 'resolution', 'output_dpi', 'page_position', 'added_pages')}
         self.bv_fit = tk.BooleanVar(value=bool(r.get('page_fit', True)))
         f.columnconfigure(1, weight=1)
         row = 0
@@ -311,6 +315,8 @@ class RenderWindow(tk.Toplevel):
         self._pair(f, row, 'Final resolution', choice('resolution', RESOLUTIONS, 6), 'Output DPI', entry('output_dpi', 6)); row += 1
         self._row(f, row, 'Page position', ttk.Combobox(f, textvariable=self.bv['page_position'], values=PAGE_POSITIONS,
                                                         state='readonly', width=9), 'original: print; centered: PDF'); row += 1
+        self._row(f, row, 'Added pages', ttk.Combobox(f, textvariable=self.bv['added_pages'], values=ADDED_PAGES,
+                                                      state='readonly', width=9), 'for text with no place; book: spreads get a spread'); row += 1
         bb = ttk.Frame(f)
         bb.grid(row=row, column=0, columnspan=3, sticky='w', pady=(10, 4)); row += 1
         self.book_apply = ttk.Button(bb, text='Apply', command=self.apply_book)
@@ -474,7 +480,12 @@ class RenderWindow(tk.Toplevel):
         msg = 'Laid out %d pages in %.1f s' % (s.page_count(), t.get('layout', 0) + t.get('ink', 0))
         if s.stale:
             msg += '; %d adjustment(s) not applied (the OCR text changed): %s' % (len(s.stale), '; '.join(s.stale[:3]))
-        self.status(msg + '; %d check(s) in the book' % n, 'warn' if s.stale else 'info')
+        msg += '; %d check(s) in the book' % n
+        if s.untranslated:
+            msg = '%d text(s) read again since the translation show the original: run the translation. ' % len(s.untranslated) + msg
+        if s.carried:
+            msg += '; %d adjustment(s) followed their block (the page was read again)' % len(s.carried)
+        self.status(msg, 'warn' if s.stale or s.untranslated else 'info')
         self._fill_tree()
         self._fill_book()
         self._fill_edits_row()
@@ -489,6 +500,24 @@ class RenderWindow(tk.Toplevel):
         self._fill_page_tab()
         self._fill_block_tab()
         self._schedule_redraw(10)
+        if self.session.text_waits(self.pi):
+            self._flow_pages.add(self.pi)
+            self._schedule_flow()
+
+    def _schedule_flow(self):
+        """A picture was moved: when the moving has stopped for a moment, the text goes round its new place."""
+        if self._flow_job is not None:
+            self.after_cancel(self._flow_job)
+        self._flow_job = self.after(FLOW_WAIT, self._flow_again)
+
+    def _flow_again(self):
+        self._flow_job = None
+        if self._busy or self.move_tab.moving():
+            self._schedule_flow()
+            return
+        waits, self._flow_pages = self._flow_pages, set()
+        if any(self.session.text_waits(pi) for pi in waits):
+            self.relayout('The text makes way…')
 
     def _fill_tree(self):
         rows = self.session.page_rows()
@@ -588,6 +617,9 @@ class RenderWindow(tk.Toplevel):
                                    else '\nChosen automatically.'))
         else:
             txt = 'No body text on this page (plates, captions only).'
+        more = sum(len(a['lines']) for a in added.shown_with(s.plan, self.pi))
+        if more:
+            txt += '\n%d line(s) have no place here: they stand on an added page with the same number, shown beside this one.' % more
         self.page_info.configure(text=txt)
         self.pv_size.set('' if 'size_factor' not in adj else str(adj['size_factor']))
         self.pv_track.set('' if 'track_delta_em' not in adj else str(adj['track_delta_em']))
@@ -623,6 +655,8 @@ class RenderWindow(tk.Toplevel):
     def _fit_scale(self):
         w, h = self._work_size()
         n = 2 if self.view.get() == 'both' else 1
+        if self.view.get() != 'original':
+            n += len(added.shown_with(self.session.plan, self.pi))
         cw, ch = max(self.canvas.winfo_width(), 100), max(self.canvas.winfo_height(), 100)
         return max(ZOOM_MIN, min((cw - 8 - GAP * (n - 1)) / (w * n), (ch - 8) / h))
 
@@ -646,6 +680,15 @@ class RenderWindow(tk.Toplevel):
         def work():
             rebuilt, orig = s.draw(pi, scale)
             sh = s.shift(pi)
+            more = s.draw_added(pi, scale) if view != 'original' else []
+            if more:                                         # text without a place on the page: the added page beside it
+                wide = Image.new('RGB', (rebuilt.width + sum(GAP + m.width for m in more), max(m.height for m in [rebuilt] + more)),
+                                 ImageColor.getrgb(CANVAS_BG))
+                x = 0
+                for m in [rebuilt] + more:
+                    wide.paste(m, (x, 0))
+                    x += m.width + GAP
+                rebuilt = wide
             if view == 'rebuilt':
                 return rebuilt, [('rebuilt', 0, sh)]
             if view == 'original':
@@ -702,20 +745,16 @@ class RenderWindow(tk.Toplevel):
         adjusted = {b for b in boxes if s.block_adjustment(b)}
         moving = self.move_tab.active()
         sel = None if moving else self.sel
-        landed = s.landed_boxes(self.pi, sel) if sel in boxes else []
+        frames = s.frames(self.pi, sel) if sel in boxes else []
         for kind, off, (sx, sy) in self._panels:
             ox, oy = self._origin[0] + off, self._origin[1]
             if kind == 'rebuilt' and sel in boxes:
-                # the selection on the rebuilt page: where its translation is drawn (solid), its place in the
-                # original only as a faint dashed frame - body text flows, it can land lines away
-                for box in landed:
+                # the selection on the rebuilt page: one frame, the area of its text (body text flows, it can land
+                # lines away from its place in the original, which is marked on the scan)
+                for box in frames:
                     x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(box, (sx, sy, sx, sy))]
                     c.create_rectangle(ox + x1 - 3, oy + y1 - 2, ox + x2 + 3, oy + y2 + 2, outline=SELECT_OUTLINE,
                                        width=2, tags=('overlay',))
-                area = s.area(self.pi, sel)           # a block with a size of its own: all of its area instead
-                x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(area or boxes[sel], (sx, sy, sx, sy))]
-                c.create_rectangle(ox + x1 - 2, oy + y1 - 2, ox + x2 + 2, oy + y2 + 2, outline=SELECT_OUTLINE,
-                                   width=1, dash=(3, 4), tags=('overlay',))
             for bid, box in boxes.items():
                 blk = s.block(self.pi, bid)
                 col, width = None, 1
@@ -871,13 +910,10 @@ class RenderWindow(tk.Toplevel):
         elif info['body']:
             self.block_note.configure(text='Body text flows through the page. A size, spacing, width, height or '
                                            'alignment typed here gives this paragraph a frame of its own.')
+        elif stop := self.session.stopped(self.pi, self.sel):
+            self.block_note.configure(text=stop)
         elif info['framed']:
-            rep = info['report'] or {}
-            tight = rep.get('asked', 0) > rep.get('capacity', 0)
-            self.block_note.configure(text='Room for %d of the %d lines asked for: something below is in the way. Move it down '
-                                           '(Move tab) to give this block more.' % (rep['capacity'], rep['asked']) if tight else
-                                           'In a frame of its own (dashed), the text around it makes way. Clear puts it back into '
-                                           'the flow.')
+            self.block_note.configure(text='In a frame of its own, the text around it makes way. Clear puts it back into the flow.')
         elif not info['unit']:
             self.block_note.configure(text='Not translated (no unit): its pixels are kept or dropped as scan noise.')
         self._block_state(info)

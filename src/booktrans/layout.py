@@ -9,17 +9,10 @@ are kept, and the body-text fit of the page; plus per-unit measurements and warn
 ``report.json``.  ``render.py`` draws any page from it, so one page can be redrawn (or shown in the GUI)
 without drawing the whole book.  All coordinates and sizes are working pixels of the page image.
 
-Body text (paragraphs) flows through **line slots**: every original body line is a slot (its left and
-right edge, its top), in reading order (column by column).  The Polish lines are poured into the slots,
-so the text keeps the original line positions and never runs over a figure, a heading or a gap in the
-column, and it can flow through two columns or beside a picture.
-
-The flow is **kept in step with the pages**: a paragraph never starts before the page it started on in
-the original, and the size and letter-spacing are fitted per page (within narrow limits, around one size
-for the whole book) so that every paragraph that started on a page starts there again and the page is
-filled.  A page that cannot hold its paragraphs pushes the rest to the next page (the report says so);
-the next page is back in step as soon as it can be.  A paragraph's first line is not left alone at the
-foot of a page (orphan), nor its last line alone at the head of the next (widow).
+Body text (paragraphs) is placed by ``flow.py``: every column is gone down once, paragraphs and the headings between them follow
+each other at the printed distance, and the lines go round pictures, captions and notes, which stay.  A paragraph never starts
+before the page it started on in the original; size and letter-spacing are fitted per page (within narrow limits, around one size
+for the whole book) so that the page holds what it held in print.
 
 Headings, captions, bylines and footnotes are set in their original block ("fixed frames").
 """
@@ -29,6 +22,7 @@ import re
 import numpy as np
 
 import areas
+import flow
 import footnotes
 import moves
 from typeset import typeset, text_width, line_words, note_digits, text_of, upper_keep_tags, heading_level, keep_spaces, \
@@ -45,6 +39,7 @@ DEFAULTS = {
     'size_scale': 1.0,           # multiplies the chosen font size
     'word_space': 1.0,           # multiplies the natural word space
     'paragraph_indent_em': None, # None: as in the original
+    'added_pages': 'book',       # text without a place gets a page of its own (added.py): 'book', 'page', 'none'
     'page_fit': True,            # fit size/tracking of the body text per page (False: one size, shrink only)
     'blocks': {},                # human adjustments per block id (render_overrides.resolve)
     'pages': {},                 # human adjustments per page index: body fit, section_end
@@ -54,10 +49,11 @@ DEFAULTS = {
 # cost; letter-spacing is less visible than size, a smaller size less than a larger one.
 PAGE_FIT = sorted([(1.0, 0.0, 0), (1.0, -0.01, 2), (1.0, 0.01, 2), (1.0, -0.02, 5), (1.0, 0.02, 5),
                    (0.985, 0.0, 6), (0.985, -0.01, 8), (1.015, 0.0, 8), (0.97, 0.0, 10), (0.97, -0.02, 14),
-                   (1.03, 0.0, 14), (0.955, 0.0, 16), (0.94, 0.0, 22), (0.92, 0.0, 30), (0.90, -0.02, 40)],
+                   (1.03, 0.0, 14), (0.955, 0.0, 16), (0.94, 0.0, 22), (0.94, -0.02, 28),
+                   (0.92, -0.02, 60), (0.90, -0.02, 90)],        # (the last two: rather than a page of its own for a line or two)
                   key=lambda c: c[2])
-PAGE_SHRINK = [(f, 0.0, k * 10) for k, f in enumerate((1.0, 0.98, 0.96, 0.94, 0.92, 0.9))]
-# Costs of a page's flow (see _Flow.simulate).
+PAGE_SHRINK = [(f, 0.0, k * 10) for k, f in enumerate((1.0, 0.98, 0.96, 0.94))]
+# Costs of a page's flow (see flow.Flow.simulate).
 COST_DELAY = 1000                # a paragraph that started on this page in the original starts later
 COST_BLANK = 25                  # an empty line slot at the foot of a page
 COST_CARRY = 12                  # a line carried to the next page beyond what the original carried
@@ -66,8 +62,6 @@ COST_OVERFLOW = 500              # a line beyond the last page
 ENTRY_JUMP = 1.15                # contents entries: a size this much above the next smaller one is another kind of line
 COST_HEAD_MOVE = 4               # a heading moved by a line because the text above it is longer or shorter
 COST_ABOVE_HEAD = 40             # a line of the section before set above a heading that opens its page or column
-HEAD_MOVE_MAX = 10               # the most lines a heading gives way to the text above it
-FOOT_MAX = 12                    # the most lines added under the last text of a section, down to the usual foot
 COST_CHANGE = (300, 400)         # per unit of size factor / em of letter-spacing that differs from the page before
 
 
@@ -268,6 +262,55 @@ def with_headings(doc, tr, noise):
     return (dict(doc, pages=pages) if found else doc), found
 
 
+def side_by_side(chains, units):
+    """Short paragraphs that stand beside each other on one line (place and date at the left, the name at the right): each keeps
+    its own place, and the line moves as one.  -> {page index: [[block, ...]]}"""
+    short = {}
+    for u in units:
+        pi, b = chains[u][0]
+        if len(chains[u]) == 1 and (b.get('line_count') or 1) <= 2 and not b.get('marked'):
+            short.setdefault(pi, []).append(b)
+    out = {}
+    for pi, blocks in short.items():
+        blocks.sort(key=lambda b: b['bbox'][0])
+        for b in blocks:
+            x1, y1, x2, y2 = b['bbox']
+            for row in out.get(pi, ()):
+                a = row[-1]['bbox']
+                if a[2] < x1 and _overlap(a[1], a[3], y1, y2) > 0.5 * min(a[3] - a[1], y2 - y1):
+                    row.append(b)
+                    break
+            else:
+                out.setdefault(pi, []).append([b])
+    return {pi: [r for r in rs if len(r) > 1] for pi, rs in out.items() if any(len(r) > 1 for r in rs)}
+
+
+PICTURE_NO = re.compile(r'\s*(?:Abb(?:ildung(?:en)?)?|Bild(?:er)?|Fig(?:ur)?|Tafel|Taf)\b\.?\s*\d')
+
+
+def with_captions(doc, noise):
+    """The document with the paragraphs that are captions in that role: a few lines right under a picture that begin like one
+    ("Abb. 12"), or a line or two under a picture on a page without other text.  As running text they would go on on the next
+    page, or text from the page before would stand between them and their picture."""
+    pages, seen = [], {}
+    for p in doc['pages']:
+        for b in p['blocks']:
+            seen[b.get('unit_id')] = seen.get(b.get('unit_id'), 0) + 1
+    for page in doc['pages']:
+        text = [b for b in page['blocks'] if b['kind'] == 'text' and b['role'] == 'paragraph' and b.get('unit_id') and b['block_id'] not in noise]
+        quiet = page.get('type') != 'contents' and all(b.get('line_count', 1) <= 2 for b in text)
+        found = {}
+        for b in text if page.get('type') != 'contents' else ():
+            named = PICTURE_NO.match(b.get('text') or (b['lines'][0]['text'] if b.get('lines') else ''))
+            if seen[b['unit_id']] == 1 and not b.get('marked') and b.get('line_count', 1) <= (4 if named else 2) and (named or quiet):
+                fig = _caption_figure(page, b)
+                if fig and 0 <= b['bbox'][1] - fig['bbox'][3] < 60:
+                    found[b['block_id']] = fig['block_id']
+        pages.append(dict(page, blocks=[dict(b, role='caption', note=True, figure_ids=[found[b['block_id']]]) if b['block_id'] in found else b
+                                        for b in page['blocks']]) if found else page)
+    return dict(doc, pages=pages)
+
+
 def with_notes(doc, noise):
     """The document with the paragraphs that are footnotes (``footnotes.first_note``) in that role: they stand at the foot
     of their page and do not flow with the text.  ``doc`` itself is left as it is.  -> (document, [block ids])"""
@@ -367,546 +410,6 @@ def body_type(sample, fonts, settings, ratios):
     return size0, track_em, indent
 
 
-class _Flow:
-    """The body text of the book: line slots per page and the page-by-page flow."""
-
-    def __init__(self, doc, tr, fonts, settings, chains, body_units, ratios, report, kind, floors=None, framed=None, pushes=None):
-        """``kind``: ``body_type`` of the book.  ``framed``: units set apart by ``_framed_unit``: here their lines
-        only keep the room.  ``pushes``: see ``_resize``."""
-        self.framed, self._rooms = framed or {}, {}
-        self.held = {u for u in self.framed if len(chains[u]) == 1}          # on one page: never go on on the next
-        self.doc, self.tr, self.fonts, self.settings = doc, tr, fonts, settings
-        floors = floors or {}
-        self.chains, self.ratios, self.report = chains, ratios, report
-        self.slots = {}                     # page index -> [slot]
-        rank = {}
-        body_ids = {b['block_id'] for u in body_units for _, b in chains[u]}     # noise blocks are not in chains
-        for pi, page in enumerate(doc['pages']):
-            bl = [b for b in page['blocks'] if b['block_id'] in body_ids]
-            if not bl:
-                continue
-            cols, ci = columns_of(bl, page['layout'].get('columns') or [])
-            bl.sort(key=lambda b: (ci[b['block_id']], b['bbox'][1]))
-            obstacles = [o for o in solid_blocks(page) if o not in bl and o['kind'] in ('figure', 'graphic', 'text')]
-            slots = []
-            # the line pitch from the real lines (the measured pitch of a block is wrong when stray marks were read
-            # as lines): median distance between consecutive real lines of a block, over the page
-            reals, diffs = {}, []
-            for b in bl:
-                L, R = cols[ci[b['block_id']]]
-                reals[b['block_id']] = [ln for ln in b.get('lines') or [] if not _junk_line(ln, R - L)]  # no slot for ')'
-                tops = [ln['bbox'][1] for ln in reals[b['block_id']]]
-                diffs += [d for d in np.diff(tops) if 5 < d < 80]
-            pp = [b['typography'].get('line_pitch_px') for b in bl if b['typography'].get('line_pitch_px')]
-            page_pitch = float(np.median(diffs)) if diffs else (float(np.median(pp)) if pp else 22.0)
-            for k, b in enumerate(bl):
-                rank[b['block_id']] = (pi, k)
-                L, R = cols[ci[b['block_id']]]
-                real = reals[b['block_id']]
-                own = [d for d in np.diff([ln['bbox'][1] for ln in real]) if 5 < d < 80]
-                pitch = float(np.median(own)) if own else page_pitch
-                if abs(pitch - page_pitch) > 0.15 * page_pitch:
-                    pitch = page_pitch
-                if not real and not b.get('lines'):
-                    real = None
-                elif not real:
-                    continue
-                for top in line_tops(b, pitch, real):
-                    x1, x2 = L, R
-                    band = (top + 0.15 * pitch, top + 0.75 * pitch)
-                    gap = max(6.0, 0.5 * pitch)
-                    for o in obstacles:                 # a figure beside the line (text wrapped around it)
-                        ox1, oy1, ox2, oy2 = o['bbox']
-                        if _overlap(band[0], band[1], oy1, oy2) > 0 and _overlap(x1, x2, ox1, ox2) > 0:
-                            if (ox1 + ox2) / 2 < (x1 + x2) / 2:
-                                x1 = max(x1, ox2 + gap)
-                            else:
-                                x2 = min(x2, ox1 - gap)
-                    if any(_overlap(x1, x2, fx1, fx2) > 0 and ftop < top < floor
-                           for fx1, fx2, ftop, floor in floors.get(pi, ())):
-                        continue                        # a caption above grew down to here: the text starts lower
-                    if x2 - x1 >= 0.25 * (R - L):
-                        slots.append({'block': b['block_id'], 'top': top, 'x1': x1, 'x2': x2, 'pitch': pitch,
-                                      'col': ci[b['block_id']]})
-            # overlapping blocks (an OCR region read twice) give two slots for one line: keep one per line
-            slots.sort(key=lambda s_: (s_['col'], s_['top']))
-            kept = []
-            for sl in slots:
-                if kept and kept[-1]['col'] == sl['col'] and sl['top'] - kept[-1]['top'] < 0.5 * sl['pitch']:
-                    if sl['x2'] - sl['x1'] > kept[-1]['x2'] - kept[-1]['x1']:
-                        kept[-1] = sl
-                    continue
-                kept.append(sl)
-            # a line missing inside a block (two text lines read as one tall OCR line): give it its slot back, or the
-            # paragraph gets an empty line in the middle (Winterführer page 4)
-            filled = []
-            for sl in kept:
-                if filled and filled[-1]['block'] == sl['block'] and filled[-1]['col'] == sl['col']:
-                    step = sl['top'] - filled[-1]['top']
-                    missing = int(round(step / sl['pitch'])) - 1
-                    if 1 <= missing <= 2 and abs(step - (missing + 1) * sl['pitch']) <= 0.35 * sl['pitch']:
-                        for m in range(1, missing + 1):
-                            filled.append(dict(filled[-1], top=filled[-1]['top'] + step / (missing + 1)))
-                filled.append(sl)
-            slots = _even_grid(filled, page_pitch)
-            if slots:
-                self.slots[pi] = slots
-        self.order = sorted(self.slots)
-        self._sections(body_ids)
-        self.shifts = {}                    # page index -> {heading: how far a resized block above moved it down}
-        self.caps = {}                      # unit with a height set by hand -> the lines there is room for
-        self._resize(body_ids, pushes or {})
-        self._room_at_section_ends(body_ids)
-        self.units = sorted(body_units, key=lambda u: rank.get(chains[u][0][1]['block_id'], (chains[u][0][0], 1e9)))
-        self.start = {u: chains[u][0][0] for u in body_units}
-        # lines of the paragraph that crosses out of a page in the original (0 when the page ends a paragraph)
-        self.orig_carry = {}
-        for u in body_units:
-            fr = chains[u]
-            for k, (pi, _) in enumerate(fr):
-                later = sum(b['line_count'] for pj, b in fr[k + 1:] if pj > pi)
-                if later:
-                    self.orig_carry[pi] = later
-
-        self.size0, self.track_em, self.indent = kind
-        self.indents = {u: paragraph_indent(chains[u], settings, self.indent, self.size0) for u in body_units}
-        if not settings['page_fit']:
-            self.cands = PAGE_SHRINK
-        elif settings['tracking'] is not None:
-            self.cands = [c for c in PAGE_FIT if c[1] == 0.0]
-        else:
-            self.cands = PAGE_FIT
-        # kept with the fonts: the next layout of the same book (a change in the render window) finds most of it
-        self._cache = fonts.typeset_cache
-        if len(self._cache) > TYPESET_KEEP:
-            self._cache.clear()
-
-    # -- sections: the text between two headings
-    def _head_blocks(self, page, bl, cols, ci):
-        """The headings of a page that part its body text: [(column, top, block)].  Not one: a picture number under a
-        picture taken for a heading, a run-in heading beside its text, a line inside a paragraph, a heading across
-        several columns with text above it."""
-        out = []
-        for h in page['blocks']:
-            if h['kind'] != 'text' or h['role'] != 'heading' or h.get('unit_id') not in self.chains:
-                continue
-            x1, y1, x2, y2 = h['bbox']
-            if re.match(r'\s*\d', h.get('text') or '') and _caption_figure(page, h):
-                continue
-            if any(_overlap(y1, y2, b['bbox'][1], b['bbox'][3]) > 0.3 * (y2 - y1) and
-                   (b['bbox'][1] < y1 and b['bbox'][3] > y2 or _overlap(x1, x2, b['bbox'][0], b['bbox'][2]) <= 0) for b in bl):
-                continue
-            over = [c for c, (L, R) in enumerate(cols) if _overlap(x1, x2, L, R) > 0]
-            if cols and not over or len(over) > 1 and any(b['bbox'][1] < y1 for b in bl):
-                continue
-            out.append((over[0] if over else 0, y1, h))
-        return out
-
-    def _sections(self, body_ids):
-        """Number the sections of the text (``slot['sec']``, ``self.sec[unit]``): text never runs past a heading into the
-        next section, nor starts above its own.  ``self.gates[(page index, section)]``: the headings before the first
-        line of a section on a page, and whether they can move."""
-        seq, bounds = {}, []                                # block -> section; a paragraph that crosses a heading
-        n, self.gates, heads = 0, {}, {}
-        for pi, page in enumerate(self.doc['pages']):
-            bl = [b for b in page['blocks'] if b['block_id'] in body_ids]
-            cols, ci = columns_of(bl, page['layout'].get('columns') or []) if bl else ([], {})
-            hs = self._head_blocks(page, bl, cols, ci)
-            marks = [(ci[b['block_id']], b['bbox'][1], 1, b) for b in bl] + [(c, y, 0, h) for c, y, h in hs]
-            for _, _, body, b in sorted(marks, key=lambda m: m[:3]):
-                if body:
-                    seq[b['block_id']] = n
-                else:
-                    n += 1
-                    heads[n] = (pi, b)
-        for u, fr in self.chains.items():
-            ss = [seq[b['block_id']] for _, b in fr if b['block_id'] in seq]
-            if ss and max(ss) > min(ss):
-                bounds.append((min(ss), max(ss)))
-        real = [0] * (n + 1)                                # a heading inside a paragraph's run is no barrier
-        for k in range(1, n + 1):
-            real[k] = real[k - 1] + (not any(a < k <= b for a, b in bounds))
-        self.sec = {u: real[seq[fr[0][1]['block_id']]] for u, fr in self.chains.items() if fr[0][1]['block_id'] in seq}
-        for pi, slots in self.slots.items():
-            for k, s_ in enumerate(slots):
-                s_['sec'] = real[seq[s_['block']]]
-            for k, s_ in enumerate(slots):
-                if k and slots[k - 1]['sec'] == s_['sec']:
-                    continue
-                before = slots[k - 1]['sec'] if k else -1     # one or more headings, one under the other
-                hs = [h for j, (q, h) in heads.items() if q == pi and before < real[j] <= s_['sec'] and real[j] > real[j - 1]]
-                if not hs:
-                    continue
-                same = k > 0 and slots[k - 1]['col'] == s_['col']
-                top = slots[k - 1]['top'] + slots[k - 1]['pitch'] if same else min(h['bbox'][1] for h in hs)
-                ids = {h['block_id'] for h in hs}
-                between = [o for o in self.doc['pages'][pi]['blocks'] if o['block_id'] not in ids
-                           and o['block_id'] not in body_ids and _overlap(o['bbox'][0], o['bbox'][2], s_['x1'], s_['x2']) > 0
-                           and _overlap(o['bbox'][1], o['bbox'][3], top - 2, s_['top']) > 0]
-                self.gates[(pi, s_['sec'])] = {'ids': sorted(ids), 'top': top, 'same_col': same,
-                                               'free': not between and all(h['unit_id'] in self.tr for h in hs)}
-
-    def _resize(self, body_ids, pushes):
-        """Blocks whose height was set by hand (``max_height``) get room for more lines: what stands below them on the page
-        moves down into the free part of the sheet.  ``pushes`` {page index: [(x1, x2, y, foot)]}: the same for a block out of
-        the flow that now reaches from ``y`` down to ``foot``."""
-        for pi in self.order:
-            jobs = [(y, None, x1, x2, foot) for x1, x2, y, foot in pushes.get(pi, ())]
-            for b in self.doc['pages'][pi]['blocks']:
-                high = self.settings['blocks'].get(b['block_id'], {}).get('max_height') if b['block_id'] in body_ids else None
-                own = [s_ for s_ in self.slots[pi] if s_['block'] == b['block_id']] if high else []
-                if own:
-                    more = lines_of_height(b, high) - len(own)
-                    if more > 0:
-                        jobs.append((own[-1]['top'], own[-1], own[-1]['x1'], own[-1]['x2'], more))
-                    elif more < 0 and len(self.chains[b['unit_id']]) > 1:      # the rest of its lines go elsewhere
-                        drop = {id(s_) for s_ in own[more:]}
-                        self.slots[pi] = [s_ for s_ in self.slots[pi] if id(s_) not in drop]
-            for y, last, x1, x2, more in sorted(jobs, key=lambda j: -j[0]):     # from the foot up: places above stay true
-                if last is None:
-                    self._give_way(pi, body_ids, x1, x2, y, more - y)
-                    self.slots[pi] = [s_ for s_ in self.slots[pi] if not (y < s_['top'] < more - 1 and _overlap(x1, x2, s_['x1'], s_['x2']) > 0)] \
-                        or self.slots[pi]
-                    continue
-                k = int(self._give_way(pi, body_ids, x1, x2, y + 1, more * last['pitch'], last['pitch']) / last['pitch'] + 0.05)
-                uid = next(b['unit_id'] for b in self.doc['pages'][pi]['blocks'] if b['block_id'] == last['block'])
-                self.caps[uid] = sum(s_['block'] == last['block'] for s_ in self.slots[pi]) + k
-                at = self.slots[pi].index(last) + 1
-                self.slots[pi][at:at] = [dict(last, top=last['top'] + (j + 1) * last['pitch'], extra=True) for j in range(k)]
-
-    def _give_way(self, pi, body_ids, x1, x2, y, dy, step=None):
-        """Move the text and headings below ``y`` between ``x1`` and ``x2`` down by ``dy``, or by what there is room for (in
-        whole ``step``) above the next thing that stays (a picture, a footnote, the edge of the sheet).  -> how far."""
-        page, shifts = self.doc['pages'][pi], self.shifts.setdefault(pi, {})
-        heads, stay = [], [0.97 * page['height'] if page.get('height') else 1e9]
-        for o in solid_blocks(page):
-            box = standing(o, self.settings)
-            if o['block_id'] in body_ids or _overlap(x1, x2, box[0], box[2]) <= 0:
-                continue
-            top = o['bbox'][1] + shifts.get(o['block_id'], 0.0)
-            if top <= y and box[1] <= y:
-                continue
-            if o['kind'] == 'text' and o['role'] == 'heading' and o.get('unit_id') in self.chains and o['unit_id'] in self.tr:
-                heads.append((top, top + o['bbox'][3] - o['bbox'][1], o['block_id']))
-            else:
-                stay.append(box[1] - 0.3 * (self.slots[pi][0]['pitch']))
-        limit = min(stay)
-        slots = [s_ for s_ in self.slots[pi] if y < s_['top'] < limit and _overlap(x1, x2, s_['x1'], s_['x2']) > 0]
-        heads = [h for h in heads if h[0] < limit]
-        foot = max([y] + [s_['top'] + s_['pitch'] for s_ in slots] + [h[1] for h in heads])
-        if not slots and not heads:
-            foot += self.slots[pi][0]['pitch']
-        room = limit - foot + 0.2 * self.slots[pi][0]['pitch']
-        if dy > room:
-            dy = max(0.0, int(room / step) * step if step else room)
-        for s_ in slots:
-            s_['top'] += dy
-        for _, _, bid in heads:
-            shifts[bid] = shifts.get(bid, 0.0) + dy
-        return dy
-
-    def _room_at_section_ends(self, body_ids):
-        """Where a heading opens the next page of text, the section before it must end on its own page: when that page
-        ends short, the free lines down to the usual foot of the book's pages are offered to it (``extra`` slots, not
-        counted as blank)."""
-        ends = [self.slots[pi][-1]['top'] for pi in self.order]
-        if len(ends) < 3:
-            return
-        foot = float(np.percentile(ends, 80))
-        for pi, nxt in zip(self.order, self.order[1:]):
-            slots, page = self.slots[pi], self.doc['pages'][pi]
-            last = slots[-1]
-            if (nxt, self.slots[nxt][0]['sec']) not in self.gates or last['sec'] == self.slots[nxt][0]['sec']:
-                continue
-            below = [o['bbox'][1] for o in page['blocks'] if o['block_id'] not in body_ids and o['bbox'][3] > last['top'] + last['pitch']
-                     and _overlap(o['bbox'][0], o['bbox'][2], last['x1'], last['x2']) > 0]
-            limit = min([foot + 1] + [y - 1.5 * last['pitch'] for y in below])
-            for k in range(1, FOOT_MAX + 1):
-                top = last['top'] + k * last['pitch']
-                if top > limit:
-                    break
-                slots.append(dict(last, top=top, extra=True))
-
-    def _pull_up(self, pi, work, i, h):
-        """The text above a heading ended ``h - i`` lines early: the heading and what follows move up by as much.
-        -> (new slots, {heading: dy}) or None when something stands in the way."""
-        gate = self.gates.get((pi, work[h]['sec']))
-        if not gate or not gate['free'] or not gate['same_col']:
-            return None
-        run = work[i:h + 1]
-        first, p = work[h], work[h]['pitch']
-        if any(s_['col'] != first['col'] or abs(s_['x1'] - first['x1']) > 2 or abs(s_['x2'] - first['x2']) > 2 for s_ in run) \
-                or any(abs(b['top'] - a['top'] - p) > 0.2 * p for a, b in zip(run[:-1], run[1:-1])):
-            return None
-        k = h - i
-        new = [dict(first, top=first['top'] - (k - j) * p) for j in range(k)]
-        return work[:i] + new + work[h:], {b: -k * p for b in gate['ids']}
-
-    def _push_down(self, pi, work, h, k):
-        """The text above a heading needs ``k`` lines more: the heading and what follows give way.  -> (new slots,
-        {heading: dy}) or None.  At least two lines of text stay under the heading."""
-        gate = self.gates.get((pi, work[h]['sec']))
-        if not gate or not gate['free'] or k > HEAD_MOVE_MAX:
-            return None
-        first, p = work[h], work[h]['pitch']
-        d = k if gate['same_col'] else k + 1                # above a heading at the top: an empty line before it
-        run = [s_ for s_ in work[h:] if s_['sec'] == first['sec']]
-        if len(run) - d < 2:
-            return None
-        run = run[:d + 1]
-        if any(s_['col'] != first['col'] or abs(s_['x1'] - first['x1']) > 2 or abs(s_['x2'] - first['x2']) > 2 for s_ in run) \
-                or any(abs(b['top'] - a['top'] - p) > 0.2 * p for a, b in zip(run, run[1:])):
-            return None
-        top = work[h - 1]['top'] + p if gate['same_col'] else gate['top']
-        sec = work[h - 1]['sec'] if h else first['sec'] - 1
-        new = [dict(first, top=top + j * p, sec=sec) for j in range(k)]
-        return work[:h] + new + work[h + d:], {b: run[d]['top'] - first['top'] for b in gate['ids']}
-
-    @property
-    def fit_up(self):
-        return FIT_UP if self.settings['tracking'] is None else 1.15
-
-    def _typeset(self, text, size, track, widths, indent):
-        end = len(widths)                               # equal slots at the end count once (the last width goes on):
-        while end > 1 and widths[end - 2] == widths[end - 1]:      # one cache entry wherever the text starts
-            end -= 1
-        widths = widths[:end]
-        key = (text, round(size, 3), round(track, 3), widths, round(indent, 2), self.settings['word_space'])
-        if key not in self._cache:
-            font = self.fonts.get('regular', size * M)
-            wf = lambda ln: (widths[ln] if ln < len(widths) else widths[-1]) * M
-            self._cache[key] = typeset(text, font, None, indent * M, True, space_factor=self.settings['word_space'],
-                                       track=track * M, widths=wf, fonts_for=lambda st: self.fonts.get(st, size * M),
-                                       uniform=len(widths) == 1, same_from=len(widths) - 1)
-        return self._cache[key]
-
-    def _room(self, uid, pi, slot, size, track):
-        """(height, lines the free room holds, line pitch, (lines asked for by hand, lines needed) or None) of a paragraph in a frame of its own that starts at ``slot``."""
-        key = (uid, pi, slot['block'], round(slot['top'], 1), round(size, 3), round(track, 3))
-        if key not in self._rooms:
-            self._rooms[key] = self.framed[uid](uid, (size, track / size, self.indent), at=(pi, slot['block'], slot['top']))
-        return self._rooms[key]
-
-    def simulate(self, pi, cand, carry, pending, prev=None):
-        """Fill the slots of page ``pi`` with ``carry`` (the rest of a paragraph from the page before) and the
-        paragraphs that may start here; returns (cost, placed, new carry, started units, stats)."""
-        f, dtrack, vis = cand
-        size = self.size0 * f
-        track = max(0.0, self.track_em + dtrack) * size
-        slots = self.slots[pi]; n = len(slots)
-        moves, extra_cost, gap = {}, 0.0, 0                 # headings moved on this page; lines left empty above one
-        k_next = self.order.index(pi) + 1
-        after = self.slots[self.order[k_next]] if k_next < len(self.order) else slots[-1:]
-        items = ([carry] if carry else []) + [{'unit': u, 'text': self.tr[u]['pl'].strip(), 'fresh': True}
-                                             for u in pending if self.start[u] <= pi]
-        i, placed, new_carry, started, breaks, relaxed, orphan = 0, [], None, [], 0, False, None
-        pitch = slots[0]['pitch'] if slots else 0.0
-        for it in items:
-            ind = self.indents[it['unit']] if it['fresh'] else 0.0
-            sec = self.sec[it['unit']]
-            h = next((k for k in range(i, n) if slots[k]['sec'] >= sec), None)
-            if h is not None and h > i:                     # the section before ended early
-                moved = self._pull_up(pi, slots, i, h)
-                if moved:
-                    slots, dy = moved
-                    extra_cost += COST_HEAD_MOVE * (h - i)
-                    for b, v in dy.items():
-                        moves[b] = moves.get(b, 0.0) + v
-                else:
-                    gap += h - i
-                    i = h
-            widths = tuple(round(s['x2'] - s['x1'], 2) for s in slots[i:] + after)
-            text, free = it['text'], 0
-            if it['unit'] in self.framed and it['fresh'] and i < n:
-                tall, free, grid, asked = self._room(it['unit'], pi, slots[i], size, track)
-                count, got = 0, 0.0
-                if asked:                                         # no room below for all it asks: at least what it needs
-                    count = max(min(asked[0], self.caps.get(it['unit'], asked[0])), min(asked))
-                while not asked and (count == 0 or got < tall - 0.2 * grid):      # slots may stand unevenly
-                    a, b = (slots[i + count], slots[i + count + 1]) if i + count + 1 < n else (None, None)
-                    got += min(b['top'] - a['top'], 1.3 * grid) if a and a['col'] == b['col'] else grid
-                    count += 1
-                text = '\n'.join('x' * count)
-            lines, rel = self._typeset(text, size, track, widths, ind)
-            relaxed |= rel
-            need = [line_need(l, size, pitch) for l in lines]
-            end = next((k for k in range(i, n) if slots[k]['sec'] > sec), None)
-            if end is not None and sum(need) > end - i:     # it would run past the next heading
-                k = sum(need) - (end - i)
-                same_col = self.gates.get((pi, slots[end]['sec']), {}).get('same_col')
-                moved = self._push_down(pi, slots, end, k)
-                if moved:
-                    slots, dy = moved
-                    n = len(slots)
-                    extra_cost += (COST_HEAD_MOVE if same_col else COST_ABOVE_HEAD) * k
-                    for b, v in dy.items():
-                        moves[b] = moves.get(b, 0.0) + v
-                else:
-                    extra_cost += COST_OVERFLOW * k
-            room = n - i
-            while sum(need) > room and is_blank(lines[-1]):     # empty lines typed at the end stay behind at a page's foot
-                lines, need = lines[:-1], need[:-1]
-            if it['unit'] in self.held and room > 0 and sum(need) > room:      # the rest goes below the last line
-                extra_cost += COST_OVERFLOW * max(0, sum(need) - max(room, free))
-                lines, need = lines[:room], need[:room]
-            if sum(need) <= room:
-                placed.append((it, lines, i)); i += sum(need)
-                if it['fresh']:
-                    started.append(it['unit'])
-                continue
-            cut, used = 0, 0
-            while cut < len(lines) and used + need[cut] <= room:
-                used += need[cut]; cut += 1
-            text_above = sum(not is_blank(l) for l in lines[:cut])
-            if not text_above:
-                cut = 0
-            elif it['fresh'] and text_above == 1 and len(lines) - cut > 0:
-                cut = 0; breaks += 1; orphan = it['unit']  # orphan: the first line alone at the foot
-            elif len(lines) - cut == 1 and cut >= 2:
-                cut -= 1; breaks += 1                      # widow: the last line alone at the next head
-            if cut > 0:
-                placed.append((it, lines[:cut], i)); i += sum(need[:cut])
-                if it['fresh']:
-                    started.append(it['unit'])
-                while is_blank(lines[cut]):                    # nor does the next page begin with one
-                    cut += 1
-                new_carry = {'unit': it['unit'], 'text': text_of(lines[cut:]), 'fresh': False,
-                             'lines': len(lines) - cut}
-            break
-        delayed = sum(1 for it in items if it['fresh'] and it['unit'] not in started and it['unit'] != orphan)
-        blank = (max(0, sum(not s_.get('extra') for s_ in slots) - i) if new_carry is None else 0) + gap
-        carried = new_carry['lines'] if new_carry else 0
-        last_page = k_next >= len(self.order)
-        # a page marked as the end of a section: nothing may be carried to the next text page (the Winterführer's table
-        # of contents, page V, pushed its last entries onto page 1 of the text)
-        if not last_page and self.closes_section(pi):
-            last_page = True
-        change = (COST_CHANGE[0] * abs(f - prev[0]) + COST_CHANGE[1] * abs(dtrack - prev[1])) if prev else 0.0
-        cost = (vis + change + extra_cost + COST_DELAY * delayed + COST_BLANK * blank + COST_BREAK * breaks
-                + COST_CARRY * max(0, carried - self.orig_carry.get(pi, 0))
-                + (COST_OVERFLOW * carried if last_page else 0))
-        stats = {'size': size, 'track': track, 'size_factor': f, 'track_delta_em': dtrack, 'used': i, 'slots': n,
-                 'blank': blank, 'delayed': delayed, 'breaks': breaks, 'relaxed': relaxed, 'cost': cost, 'grid': slots, 'moves': moves}
-        return cost, placed, new_carry, started, stats
-
-    def page_adjustment(self, pi):
-        return self.settings['pages'].get(pi) or self.settings['pages'].get(str(pi)) or {}
-
-    def closes_section(self, pi):
-        """True when the body text must end on page ``pi``: a human marked it so (``section_end`` in the page's
-        render overrides; the next text page starts a new chapter).  Not automatic: a page that ends a paragraph
-        before a plate looks the same to the layout as the end of a chapter before a blank page."""
-        k = self.order.index(pi)
-        return k + 1 < len(self.order) and bool(self.page_adjustment(pi).get('section_end'))
-
-    def choose(self, pi, carry, pending, lookahead, prev=None):
-        """The best fit for page ``pi``: (total cost, simulate result).  With ``lookahead`` a fit is judged by its
-        own cost plus the best cost of the next page after it, so a page does not take a line the next page
-        needs (or leave it one too many)."""
-        k = self.order.index(pi)
-        nxt = self.order[k + 1] if lookahead and k + 1 < len(self.order) else None
-        best = None
-        cands = self.cands
-        adj = self.page_adjustment(pi)
-        if 'size_factor' in adj or 'track_delta_em' in adj:  # a human fixed this page's fit
-            cands = [(float(adj.get('size_factor', 1.0)), float(adj.get('track_delta_em', 0.0)), 0)]
-        for ci, cand in enumerate(cands):
-            res = self.simulate(pi, cand, carry, pending, prev)
-            total = res[0]
-            if nxt is not None:
-                total += self.choose(nxt, res[2], [u for u in pending if u not in res[3]], False, cand[:2])[0]
-            if best is None or total < best[0]:
-                best = (total, res)
-            # every later candidate costs at least its visual cost: stop when none can do better
-            if ci + 1 < len(cands) and best[0] <= cands[ci + 1][2]:
-                break
-        return best
-
-    def overflow(self, pi, carry, pending, plan_pages, unit_info):
-        """Lines that do not fit: drawn below the last frame of page ``pi`` (flagged ``overflow``); -> line count."""
-        r = self.ratios['regular']
-        slot = self.slots[pi][-1]
-        size = plan_pages[pi]['body']['size_px']; track = plan_pages[pi]['body']['tracking_em'] * size
-        items = ([carry] if carry else []) + [{'unit': u, 'text': self.tr[u]['pl'].strip(), 'fresh': True} for u in pending]
-        k = 0
-        for it in items:
-            lines, _ = self._typeset(it['text'], size, track, (round(slot['x2'] - slot['x1'], 2),),
-                                     self.indents[it['unit']] if it['fresh'] else 0.0)
-            for line in lines:
-                k += line_need(line, size, slot['pitch'])
-                if is_blank(line):
-                    continue
-                plan_pages[pi]['lines'].append(_plan_line(line, it['unit'], slot['block'], 'paragraph', 'regular', size,
-                                                          track, _middle(line, slot['x1'], slot['x1'], slot['x2']), slot['top'] + k * slot['pitch'] + r['asc'] * size,
-                                                          overflow=True))
-            info = unit_info.setdefault(it['unit'], {'unit': it['unit'], 'kind': 'body', 'lines': 0, 'size_px': round(size, 2),
-                                                     'tracking_px': round(track, 2), 'tracking_em': round(track / size, 3),
-                                                     'lines_original': sum(b['line_count'] for _, b in self.chains[it['unit']]),
-                                                     'hyphenated_lines': 0, 'relaxed_spacing': False,
-                                                     'starts_on_page': self.doc['pages'][pi]['page'],
-                                                     'original_page': self.doc['pages'][self.start[it['unit']]]['page']})
-            info['lines'] += len(lines)
-        return k
-
-    def run(self, plan_pages, unit_info):
-        r = self.ratios['regular']
-        carry, pending, prev = None, list(self.units), None
-        for pi, shifts in self.shifts.items():              # headings below a block that was made higher
-            for ln in plan_pages[pi]['lines']:
-                if shifts.get(ln['block']):
-                    ln['baseline'] = round(ln['baseline'] + shifts[ln['block']], 2)
-        for pi in self.order:
-            best = self.choose(pi, carry, pending, lookahead=True, prev=prev)[1]
-            cost, placed, carry, started, st = best
-            prev = (st['size_factor'], st['track_delta_em'])
-            slots = st['grid']
-            for ln in plan_pages[pi]['lines']:              # headings that gave way to the text above them
-                if ln['block'] in st['moves']:
-                    ln['baseline'] = round(ln['baseline'] + st['moves'][ln['block']], 2)
-            for it, lines, i0 in placed:
-                u = it['unit']
-                j = i0
-                for k, line in enumerate(lines):
-                    j += line_need(line, st['size'], slots[min(j, len(slots) - 1)]['pitch'])
-                    if is_blank(line):
-                        continue
-                    s = slots[min(j - 1, len(slots) - 1)]          # a heading line sits on the last of its slots
-                    plan_pages[pi]['lines'].append(_plan_line(line, u, s['block'], 'paragraph', 'regular', st['size'],
-                                                              st['track'], _middle(line, s['x1'], s['x1'], s['x2']),
-                                                              s['top'] + r['asc'] * st['size']))
-                info = unit_info.setdefault(u, {'unit': u, 'kind': 'body', 'lines': 0, 'size_px': round(st['size'], 2),
-                                                'tracking_px': round(st['track'], 2),
-                                                'tracking_em': round(st['track'] / st['size'], 3),
-                                                'lines_original': sum(b['line_count'] for _, b in self.chains[u]),
-                                                'hyphenated_lines': 0, 'relaxed_spacing': False,
-                                                'starts_on_page': self.doc['pages'][pi]['page'],
-                                                'original_page': self.doc['pages'][self.start[u]]['page']})
-                info['lines'] += len(lines)
-                info['hyphenated_lines'] += sum(l['hyphen'] for l in lines)
-            pending = [u for u in pending if u not in started]
-            plan_pages[pi]['body'] = {'slots': st['slots'], 'used': st['used'], 'blank': st['blank'],
-                                      'size_px': round(st['size'], 2), 'tracking_em': round(st['track'] / st['size'], 3),
-                                      'size_factor': st['size_factor'], 'track_delta_em': st['track_delta_em'],
-                                      'delayed': st['delayed'], 'breaks': st['breaks']}
-            page_no = self.doc['pages'][pi]['page']
-            if st['delayed']:
-                self.report['warnings'].append('page %d: %d paragraph(s) that started here in the original start on a later page'
-                                               % (page_no, st['delayed']))
-            if st['blank'] > 1:
-                self.report['warnings'].append('page %d: %d empty body line(s) at the foot' % (page_no, st['blank']))
-            if self.closes_section(pi):
-                rest = [u for u in pending if self.start[u] <= pi]
-                if carry or rest:
-                    k = self.overflow(pi, carry, rest, plan_pages, unit_info)
-                    self.report['warnings'].append('page %d: %d line(s) do not fit before the end of the section: drawn '
-                                                   'below the text of this page' % (self.doc['pages'][pi]['page'], k))
-                    carry, pending = None, [u for u in pending if u not in rest]
-        # whatever is left: below the last frame of the last body page
-        if (carry or pending) and self.order:
-            k = self.overflow(self.order[-1], carry, pending, plan_pages, unit_info)
-            self.report['warnings'].append('body text needs %d more lines than the pages hold: overflow below the last frame' % k)
-
-
 HEADING_SIZE = 1.4                # a line alone with letters this × the text's size is a heading
 HEADING_LEADING = 1.25            # a heading line (<h1>…<h8>) needs this × its size of height
 
@@ -991,9 +494,11 @@ def _leader(page, block, page_plan, uid, size, lower=0.0):
 # ---------------------------------------------------------------- fixed frames
 def solid_blocks(page):
     """The blocks of a page, a picture with holes (text marked on it) as the parts of it that have something drawn: those a
-    text must not run into.  The parts keep the picture's id."""
+    text must not run into.  The parts keep the picture's id.  A picture removed by hand is nothing."""
     out = []
     for o in page['blocks']:
+        if o['kind'] == 'removed':
+            continue
         if o['kind'] == 'figure' and o.get('holes'):
             out += [dict(o, bbox=p, crop_bbox=p) for p in o['solid']]
         else:
@@ -1098,13 +603,13 @@ def caption_geometry(page, b, noise=(), pitch=None, tight=True):
     return anchor, lo, hi, extra, grow, max(0.0, float(free)), {'below': below, 'keep': float(keep)}
 
 
-def caption_bases(doc, chains, tr, fonts, ratios, settings):
-    """One size and letter-spacing for captions of the same kind: per caption unit the median fitted size / spacing
+def caption_bases(doc, chains, tr, fonts, ratios, settings, role='caption', on=None):
+    """(Also for the notes: ``role`` 'footnote_or_footer', ``on`` the pages with running text.)  One size and letter-spacing for captions of the same kind: per caption unit the median fitted size / spacing
     of the book's captions (those whose glyph height is within 0.7–1.6 × the median; others alone).  -> {unit: (size, track_em)}."""
     cands = []
     for uid, fr in chains.items():
         b = fr[0][1]
-        if b['role'] != 'caption' or uid not in tr or looks_like_body(b):
+        if b['role'] != role or uid not in tr or looks_like_body(b) or on is not None and fr[0][0] not in on:
             continue
         style, upper = block_style(b)
         r = ratios.get(style, ratios['regular'])
@@ -1470,6 +975,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                     elif anchor == 'right' and ox2 <= fx1:
                         avail = min(avail, fx2 - ox2 - 6)
             Ws = [W0 * k for k in (1.0, 1.06, 1.12, 1.2, 1.3) if W0 * k <= avail + 0.5] or [W0]
+            if first['role'] == 'footnote_or_footer' and avail > Ws[-1]:      # a short note: the rest of the column is free
+                Ws += [W0 * k for k in (1.6, 2.0) if Ws[-1] < W0 * k < avail] + [avail]
             if sized:
                 cx = (fx1 + fx2) / 2
                 Ws = sorted({*Ws, max(W0, 2 * min(cx - col['left'], col['right'] - cx) if anchor == 'center' or '<c>' in text else avail)})
@@ -1618,6 +1125,7 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         pitch_s, room = entry_pitch, len(lines)
     r = ratios.get(style, ratios['regular'])
     asc = (r['cap'] if upper else r['asc']) * size
+    short = len(lines) > room and first['role'] != 'contents_entry'
     if emit:
         li = 0
         for fi, (pi, b) in enumerate(frames):
@@ -1670,28 +1178,26 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         if high and high > 1.0 and pushes is not None:
             foot = tops0[0] + (lines_of_height(first, high) - 1) * pitch + asc + r['desc'] * size
             if foot > first['bbox'][3]:
-                pushes.setdefault(frames[0][0], []).append((x1, x2, first['bbox'][3], foot))
+                pushes[frames[0][0], first['block_id']] = foot
         elif sized and pushes is not None:
             foot = max(ln['baseline'] for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid) + r['desc'] * size + ends
             if foot > first['bbox'][3] + 1:
-                pushes.setdefault(frames[0][0], []).append((x1, x2, first['bbox'][3], foot))
-        elif grows and floors is not None and len(lines) + ex > len(tops):
+                pushes[frames[0][0], first['block_id']] = foot
+        elif grows and pushes is not None and len(lines) + ex > len(tops):
             mine = [ln for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid]
             foot = tops[-1] + (len(lines) + ex - len(tops)) * pitch + asc + r['desc'] * size
             if mine:                                  # the text below starts under the added lines
-                floors.setdefault(frames[0][0], []).append((x1, x2, tops[0], foot))
+                pushes[frames[0][0], first['block_id']] = foot
         if caption and len(frames) == 1:
             mine = [ln for ln in plan_pages[frames[0][0]]['lines'] if ln['unit'] == uid]
             _keep_clear_of_figure(page, first, mine, asc, r['desc'] * size, size, noise)
             if floors is not None and mine and below is not None and below['role'] == 'paragraph':
                 floor = max(ln['baseline'] for ln in mine) + r['desc'] * size + space['keep']
                 if floor > below['bbox'][1]:          # reaches into the paragraph's first line(s)
-                    floors.setdefault(frames[0][0], []).append(
-                        (min(ln['x'] for ln in mine), max(ln['x'] + ln['width'] for ln in mine),
-                         min(ln['baseline'] for ln in mine) - asc, floor))
+                    floors[frames[0][0], first['block_id']] = floor
     return {'unit': uid, 'kind': first['role'], 'lines': len(lines), 'capacity': capacity,
             'size_px': round(size, 2), 'tracking_px': round(track, 2), 'tracking_em': round(track / size, 3),
-            'lines_original': capacity, 'shrink': shrink, 'page_index': frames[0][0],
+            'lines_original': capacity, 'shrink': shrink, 'page_index': frames[0][0], **({'room': room} if short else {}),
             **({'area': [round(v, 1) for v in (first['bbox'][2] - Wc if anchor == 'right' else (first['bbox'][0] + first['bbox'][2] - Wc) / 2
                                                if anchor == 'center' else first['bbox'][0], tops0[0], first['bbox'][2] if anchor == 'right' else
                                                (first['bbox'][0] + first['bbox'][2] + Wc) / 2 if anchor == 'center' else first['bbox'][0] + Wc,
@@ -1780,7 +1286,7 @@ def _framed_unit(doc, uid, frames, text, fonts, ratios, settings, kind, body_ids
                 sp['jump'] = [o for o in sp['beside'] if _overlap(sp['L'], sp['R'], o[0], o[2]) > 0 and
                               not any(_overlap(t + 0.15 * sp['grid'], t + 0.75 * sp['grid'], o[1], o[3]) > 0 for t in tops)]
         spots = spots or [spot(*frames[0], line_tops(frames[0][1])[0])]
-    high = high if len(frames) == 1 else None         # (one that crosses pages: the flow gives its block more lines, ``_resize``)
+    high = high if len(frames) == 1 else None         # (one that crosses pages: the flow gives its block more lines)
     asked = lines_of_height(frames[0][1], high) if high else None
     height = (min(asked, spots[0]['count'] or asked) - 1) * spots[0]['grid'] + ink if high else None
 
@@ -1896,10 +1402,10 @@ def check_plan(doc, plan):
         H = page.get('height') or 1e9
         obstacles = [(b['block_id'], b['bbox']) for b in solid_blocks(page) if b['kind'] in ('figure', 'graphic')]
         obstacles += [(bid, blocks[bid]['bbox']) for bid in pp.get('keep', []) if bid in blocks]
-        if pp.get('moved'):
+        if pp.get('moved') or pp.get('auto'):
             obstacles = [(bid, moves.shifted(box, moves.offset(pp, bid))) for bid, box in obstacles]
             for bid, box in obstacles:
-                if bid in pp['moved'] and (box[0] < -1 or box[1] < -1 or box[2] > W + 1 or box[3] > H + 1):
+                if bid in pp.get('moved', {}) and (box[0] < -1 or box[1] < -1 or box[2] > W + 1 or box[3] > H + 1):
                     out.append({'page': no, 'kind': 'collision', 'unit': None, 'block': bid, 'with': 'page',
                                 'detail': '%s moved outside the page' % bid})
         lines = pp['lines']
@@ -1985,6 +1491,7 @@ def make_plan(doc, trans, fonts, settings=None):
     report['noise_blocks'] = len(noise)
 
     doc, report['notes_found'] = with_notes(doc, noise)
+    doc = with_captions(doc, noise)
     doc, headings = with_headings(doc, tr, noise)
     chains = {}                                   # unit -> [(page index, block)] in document order
     for pi, page in enumerate(doc['pages']):
@@ -2051,6 +1558,9 @@ def make_plan(doc, trans, fonts, settings=None):
         return b['bbox'][2] - b['bbox'][0] >= 0.3 * cw or b.get('line_count', 1) <= 1 and \
             _overlap(b['bbox'][0], b['bbox'][2], cols[0]['left'], cols[-1]['right']) > 0
     body_units = [u for u, fr in chains.items() if not own_place(fr) and all(body_like(pi, b) for pi, b in fr)]
+    rows = side_by_side(chains, [u for u in body_units if u in tr])
+    beside = {b['unit_id'] for page_rows in rows.values() for row in page_rows for b in row}
+    body_units = [u for u in body_units if u not in beside]
     report['reclassified'] = sorted(b['block_id'] for u in body_units for _, b in chains[u] if b['role'] != 'paragraph')
     fixed_units = [u for u in chains if u not in body_units]
     for u in list(body_units):
@@ -2065,7 +1575,8 @@ def make_plan(doc, trans, fonts, settings=None):
 
     # captions first: one that has to grow into the paragraph under it leaves a floor the body flow starts below
     floors, pushes = {}, {}
-    bases = caption_bases(doc, chains, tr, fonts, ratios, st)
+    bases = {**caption_bases(doc, chains, tr, fonts, ratios, st), **caption_bases(doc, chains, tr, fonts, ratios, st, 'footnote_or_footer',
+                                                                                      {pi for pi, on in enumerate(flowing) if on})}
     entry_type = entry_bases(doc, chains, tr, fonts, ratios)
     # captions of one page share one size: a dry run gives each its fitted size, the page uses the smallest
     page_cap = {}
@@ -2073,7 +1584,7 @@ def make_plan(doc, trans, fonts, settings=None):
         if uid in bases and uid in tr:
             res = _fixed_unit(doc, uid, chains[uid], tr[uid]['pl'].strip(), fonts, ratios, st, report, plan['pages'],
                               base=bases[uid], noise=noise, emit=False)
-            key = (res['page_index'], bases[uid][0])
+            key = (res['page_index'], chains[uid][0][1]['role'], bases[uid][0])
             page_cap[key] = min(page_cap.get(key, 1e9), res['size_px'])
     centred = {}                                  # block -> the widest its line may be, on its own centre
     for pi, page in enumerate(doc['pages']):
@@ -2105,7 +1616,7 @@ def make_plan(doc, trans, fonts, settings=None):
         if uid not in tr:
             keep(chains[uid], '%s: no translation; original pixels kept' % uid)
             continue
-        cap = page_cap.get((chains[uid][0][0], bases[uid][0])) if uid in bases else None
+        cap = page_cap.get((chains[uid][0][0], chains[uid][0][1]['role'], bases[uid][0])) if uid in bases else None
         report['units'].append(_fixed_unit(doc, uid, chains[uid], tr[uid]['pl'].strip(), fonts, ratios, st, report,
                                            plan['pages'], base=bases.get(uid) or entry_type.get(uid), size_cap=cap, noise=noise,
                                            floors=floors, centred=centred.get(chains[uid][0][1]['block_id']), title=own_place(chains[uid]),
@@ -2117,10 +1628,10 @@ def make_plan(doc, trans, fonts, settings=None):
     if body_units:
         def framed_unit(u, kind, pages=None, at=None):
             return _framed_unit(doc, u, chains[u], tr[u]['pl'].strip(), fonts, ratios, st, kind, body_ids, noise, pages, at)
-        flow = _Flow(doc, tr, fonts, st, chains, body_units, ratios, report, kind, floors,
-                     framed={u: framed_unit for u in framed}, pushes=pushes)
-        flow.run(plan['pages'], unit_info)
-        report['units'].extend(unit_info[u] for u in flow.units if u in unit_info and u not in framed)
+        running_text = flow.Flow(doc, tr, fonts, st, chains, body_units, ratios, report, kind, plan['pages'], feet=pushes, floors=floors,
+                                 framed={u: framed_unit for u in framed}, rows=rows)
+        running_text.run(unit_info)
+        report['units'].extend(unit_info[u] for u in running_text.units if u in unit_info and u not in framed)
     for u in framed:                              # in the size the running text of its page got
         at = next((pp['body'] for pp in plan['pages'] if pp['body'] and any(ln['unit'] == u for ln in pp['lines'])), None)
         report['units'].append(framed_unit(u, (at['size_px'], at['tracking_em'], kind[2]) if at else kind, plan['pages']))
@@ -2129,6 +1640,7 @@ def make_plan(doc, trans, fonts, settings=None):
         if page.get('type') != 'contents':
             footnotes.make_space(page, pp, by_hand)
     plan['flow_units'] = list(body_units)
+    plan['added'] = running_text.added if body_units else []
     moves.place(doc, plan, st['blocks'], {int(k): v for k, v in st['pages'].items()})     # blocks moved by hand
     checks, summary = check_plan(doc, plan)
     report['checks'], report['check_summary'] = checks, summary

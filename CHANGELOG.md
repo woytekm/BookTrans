@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.116 — Text blocks placed anew, added pages
+
+- The running text is placed by one new step instead of several that got in each other's way. Paragraphs and headings follow each other at the distance they were printed with; the lines go round pictures, captions and notes. No more empty lines in the middle of a paragraph, and smaller type has closer lines. A signature or date that stands apart at the foot of a page stays there, and texts printed side by side on one line (*place, date* and *name*) stay on one line.
+- The last line or two of a paragraph no longer go to the next page alone. The page is made a little closer or longer, where the sheet is free, or set slightly smaller; what still has to go on is at least three lines.
+- **Added pages:** text that has no place on its page and may not go on on the next one, because a chapter or a picture page follows, gets a page of its own in the same paper, margins and type, with the **same page number**. A book of spreads gets a whole spread with the text on its left page, a book of single pages one page. *Render › Book › Added pages*: `book` (this), `page` (always one page), `none` (as before, below the text). The render window shows an added page beside the one its text comes from; the PDF has it in its place.
+- Footnotes stay with their paragraph: a page is not set so that the mark of a note goes to the next page and the note stays, and a note goes to the added page with its mark. All footnotes of a book have one size; the line above them moves with them.
+- A line or two under a picture on a page without other text, and lines that begin *Abb. 12*, are set as captions even when they were read as paragraphs: they stay under their picture.
+- *Block* tab: one frame around the selected block instead of two. When a size or height cannot be had, the note says what is in the way and how far below it stands.
+- *Move* tab: when a picture or caption was moved, the text goes round its new place a moment later, as it will in the finished book.
+- When a page is read again, sizes, moves and page settings follow their block if its text and place are nearly the same, instead of being dropped (for settings saved from now on). A dated copy of the file is kept.
+- When spreads are read again and the texts are numbered anew, every translation goes to the text it was made for. Texts without a translation of their own show the original, and the status line says how many.
+- Nothing has to be read or translated again: *Render* is enough.
+
 ## 0.115 — Space above footnotes
 
 - Between the last text of a page and the footnotes under it there is now at least half a line more than between two lines of the text, in every book. Notes that stood closer move down as far as the sheet is free, up to the page number; on a page that is completely full the space stays smaller, and no text is pushed to the next page. Notes you moved by hand stay where you put them.

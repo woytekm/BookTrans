@@ -24,14 +24,18 @@ Block adjustments (any text block; a paragraph of body text with one of the firs
 
 Page adjustments (the body text of a page): ``size_factor`` (0.8 ... 1.2) and ``track_delta_em`` (-0.05 ... 0.05)
 replace the automatic per-page fit (see ``layout.PAGE_FIT``).  ``section_end`` true: the body text ends on this page
-(the next text page starts a new chapter); what does not fit is drawn below the text instead of running on - for a
+(the next text page starts a new chapter); what does not fit goes on an added page instead of running on - for a
 table of contents before a blank page, say.  Not detected automatically.  ``body_dx``, ``body_dy``: the running text moved by hand.
 
 ``base`` ties an adjustment to the OCR text it was made for.  Block ids come from the pipeline's regions and stay the
 same on a re-run as long as the page is detected the same way; when the text under an id changes, the adjustment is
 *stale* and not applied (``resolve`` lists it).  Pages are keyed by their TIFF and position in it (``source_tiff#n``),
 or by the page number for a single TIFF without that information.
+
+``was`` (written by ``remember``): the text, page and place of the block, the text of the page.  When a page is read again and the text
+or the id of a block changes a little, ``carry`` finds the block by them and moves the adjustment to it.
 """
+import difflib
 import hashlib
 import json
 import os
@@ -43,6 +47,8 @@ BLOCK_KEYS = {'size_scale': (0.5, 1.5), 'tracking_em': (0.0, 0.5), 'word_space':
 ANCHORS = ('left', 'right', 'center')
 FIRST_LINES = ('indent', 'flush')
 PAGE_KEYS = {'size_factor': (0.8, 1.2), 'track_delta_em': (-0.05, 0.05), 'body_dx': (-5000, 5000), 'body_dy': (-5000, 5000)}
+ALIKE = 0.6                      # an adjustment follows its block when old and new text share this much ...
+NEAR = 0.5                       # ... and their places overlap by this part of the smaller one
 MOVED_FAR = 25                   # px: a picture found this far from where it was when it was adjusted is another one
 
 
@@ -109,7 +115,7 @@ def check_block(adj):
         elif k == 'keep_original':
             if not isinstance(v, bool):
                 raise ValueError('keep_original must be true or false')
-        elif k not in ('base', 'at'):
+        elif k not in ('base', 'at', 'was'):
             raise ValueError('unknown block adjustment "%s"' % k)
     return adj
 
@@ -123,14 +129,14 @@ def check_page(adj):
         elif k == 'section_end':
             if not isinstance(v, bool):
                 raise ValueError('section_end must be true or false')
-        elif k != 'base':
+        elif k not in ('base', 'was'):
             raise ValueError('unknown page adjustment "%s"' % k)
     return adj
 
 
 def _valid(adj, base):
     """The values of a stored adjustment, {} when it is stale: made for another text under the same id."""
-    return {k: v for k, v in adj.items() if k != 'base'} if adj.get('base') in (None, base) else {}
+    return {k: v for k, v in adj.items() if k not in ('base', 'was')} if adj.get('base') in (None, base) else {}
 
 
 def _elsewhere(adj, block):
@@ -175,6 +181,85 @@ def set_page(data, page, **adj):
     return data
 
 
+# ------------------------------------------------------------------ pages read again
+def _text(block):
+    return '\n'.join(l.get('text', '') for l in block.get('lines') or []) or block.get('text', '')
+
+
+def _page_text(page):
+    return '\n'.join(_text(b) for b in page['blocks'] if b.get('kind') == 'text' and not b.get('from_figure'))
+
+
+def _alike(a, b):
+    a, b = ' '.join(a.split()), ' '.join(b.split())
+    return 1.0 if a == b else difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() if a and b else 0.0
+
+
+def _overlap(a, b):
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    small = min((o[2] - o[0]) * (o[3] - o[1]) for o in (a, b))
+    return w * h / small if w > 0 and h > 0 and small > 0 else 0.0
+
+
+def remember(doc, data):
+    """Note with every adjustment in force what it was made for (``was``), so that ``carry`` can find it.  -> True when something
+    was added."""
+    added = False
+    for p in doc['pages']:
+        for b in p['blocks']:
+            adj = data['blocks'].get(b['block_id'])
+            if adj and adj.get('base') in (None, block_hash(b)) and not _elsewhere(adj, b):
+                was = {'page': page_key(p), 'box': [int(round(v)) for v in b['bbox']], 'kind': b.get('kind', 'text'), 'text': _text(b)}
+                if adj.get('was') != was:
+                    adj['was'], adj['base'], added = was, block_hash(b), True
+        adj = data['pages'].get(page_key(p))
+        if adj and adj.get('base') in (None, page_hash(p)) and 'was' not in adj:
+            adj['was'], adj['base'], added = {'text': _page_text(p)}, page_hash(p), True
+    return added
+
+
+def carry(doc, data):
+    """Adjustments whose block was read again: to the block with nearly the same text at nearly the same place of the same page
+    (a picture: the same place).  Not where two blocks would do, nor onto a block with an adjustment of its own.
+    Changes ``data``; -> the ids and page keys that were carried."""
+    pages, moved = {page_key(p): p for p in doc['pages']}, []
+    blocks = {b['block_id']: b for p in doc['pages'] for b in p['blocks']}
+
+    def in_force(bid):
+        adj, b = data['blocks'].get(bid), blocks.get(bid)
+        return bool(adj and b) and adj.get('base') in (None, block_hash(b)) and not _elsewhere(adj, b)
+    loose = {i: data['blocks'].pop(i) for i in list(data['blocks']) if not in_force(i)}
+    for bid, adj in list(loose.items()):
+        was = adj.get('was') or {}
+        found = []
+        for b in (pages.get(was.get('page')) or {'blocks': []})['blocks']:
+            if b.get('kind', 'text') != was.get('kind') or in_force(b['block_id']) or _overlap(b['bbox'], was['box']) < NEAR:
+                continue
+            like = _alike(was['text'], _text(b)) if b.get('kind', 'text') == 'text' else _overlap(b['bbox'], was['box'])
+            if like >= ALIKE:
+                found.append((like, b))
+        found.sort(key=lambda f: -f[0])
+        if not found or len(found) > 1 and found[1][0] > found[0][0] - 0.1:
+            continue
+        b = found[0][1]
+        del loose[bid]
+        adj.update(base=block_hash(b), **({'at': [int(round(v)) for v in b['bbox']]} if 'at' in adj else {}))
+        data['blocks'][b['block_id']] = adj
+        moved.append(bid)
+    for bid, adj in loose.items():                  # no place found: kept, not applied
+        while bid in data['blocks']:
+            bid += '~'
+        data['blocks'][bid] = adj
+    for key, adj in data['pages'].items():
+        p = pages.get(key)
+        if p and adj.get('base') not in (None, page_hash(p)) and adj.get('was') and _alike(adj['was']['text'], _page_text(p)) >= ALIKE:
+            adj.update(base=page_hash(p), was={'text': _page_text(p)})
+            moved.append(key)
+    if moved:
+        remember(doc, data)
+    return moved
+
+
 def resolve(doc, data):
     """-> (blocks: {block_id: adj}, pages: {page index: adj}, stale: [description]) for ``layout.make_plan``."""
     blocks, pages, stale = {}, {}, []
@@ -187,12 +272,12 @@ def resolve(doc, data):
         if _elsewhere(adj, b):
             stale.append('block %s: another picture stands there now' % bid)
             continue
-        blocks[bid] = {k: v for k, v in adj.items() if k not in ('base', 'at')}
+        blocks[bid] = {k: v for k, v in adj.items() if k not in ('base', 'at', 'was')}
     keys = {page_key(p): (i, p) for i, p in enumerate(doc['pages'])}
     for key, adj in (data or {}).get('pages', {}).items():
         hit = keys.get(key)
         if hit is None or adj.get('base') not in (None, page_hash(hit[1])):
             stale.append('page %s: %s' % (key, 'not in the document' if hit is None else 'its OCR text changed'))
             continue
-        pages[hit[0]] = {k: v for k, v in adj.items() if k != 'base'}
+        pages[hit[0]] = {k: v for k, v in adj.items() if k not in ('base', 'was')}
     return blocks, pages, stale

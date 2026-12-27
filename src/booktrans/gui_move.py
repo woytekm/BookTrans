@@ -103,6 +103,10 @@ class MoveTab(ttk.Frame):
         self.flush()
         self.sel, self.items, self.undo_stack, self._drag = [], [], [], None
 
+    def moving(self):
+        """In the middle of a drag, or of steps with the keys that are not saved yet."""
+        return self._drag is not None or any(self._nudge)
+
     def page_left(self):
         self.flush()
         self.sel, self._drag = [], None

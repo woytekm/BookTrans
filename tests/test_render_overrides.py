@@ -88,3 +88,33 @@ def test_a_stale_adjustment_is_replaced_not_revived():
     assert RO.block_adjustment(data, old) and RO.block_adjustment(data, new) == {}
     RO.set_block(data, new, size_scale=0.9)
     assert RO.block_adjustment(data, new) == {'size_scale': 0.9}
+
+
+def _read(*blocks):
+    """A page as read: (id, text, box)."""
+    return {'pages': [{'page': 8, 'source_tiff': 'a.tif', 'page_in_spread': 1, 'blocks': [
+        {'block_id': i, 'kind': 'text' if t is not None else 'figure', 'bbox': list(box), 'lines': [{'text': t}] if t is not None else []} for i, t, box in blocks]}]}
+
+
+def test_an_adjustment_follows_its_block_when_the_page_is_read_again():
+    import render_overrides as RO
+    first = _read(('r1', 'Schlittenfahrten im Riesengebirge', (0, 0, 100, 20)), ('r2', 'Rundtouren auf Schiern', (0, 40, 100, 60)), ('i1', None, (0, 100, 100, 200)))
+    data = RO.empty()
+    b1, b2, i1 = first['pages'][0]['blocks']
+    RO.set_block(data, b1, max_width=1.5); RO.set_block(data, b2, dy=12); RO.set_block(data, i1, dx=5)
+    RO.set_page(data, first['pages'][0], size_factor=0.95)
+    assert RO.remember(first, data) and not RO.remember(first, data)
+    assert RO.carry(first, data) == [] and RO.resolve(first, data)[2] == []
+    again = _read(('r1', 'G.', (0, -30, 10, -20)), ('r2', 'Schlittenfahrten im Riesengebirge.', (0, 1, 101, 21)), ('r3', 'Rundtouren auf Schien', (0, 41, 100, 61)), ('i2', None, (1, 101, 100, 200)))
+    assert sorted(RO.carry(again, data)) == ['a.tif#1', 'i1', 'r1', 'r2']
+    blocks, pages, stale = RO.resolve(again, data)
+    assert blocks == {'r2': {'max_width': 1.5}, 'r3': {'dy': 12}, 'i2': {'dx': 5}} and pages == {0: {'size_factor': 0.95}} and not stale
+    assert RO.carry(again, data) == []
+
+
+def test_an_adjustment_is_not_carried_to_another_text_or_place():
+    import render_overrides as RO
+    first, data = _read(('r1', 'Schlittenfahrten im Riesengebirge', (0, 0, 100, 20))), RO.empty()
+    RO.set_block(data, first['pages'][0]['blocks'][0], dy=12); RO.remember(first, data)
+    for now in (_read(('r1', 'Ganz etwas anderes steht hier', (0, 0, 100, 20))), _read(('r5', 'Schlittenfahrten im Riesengebirge', (0, 400, 100, 420)))):
+        assert RO.carry(now, data) == [] and RO.resolve(now, data)[0] == {}

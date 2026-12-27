@@ -13,12 +13,15 @@ import threading
 import time
 from pathlib import Path
 
+import added
+from carry import keep_copy
 import figure_edits as FE
 import layout as L
 import render as R
 import moves as MV
 import render_overrides as RO
 import text_edits as TE
+import unitmatch
 from project import FONT_KEYS, ProjectError, _font_path, check_render, heading_sizes
 from typeset import Fonts, font_set
 
@@ -32,7 +35,7 @@ def settings_for_layout(r):
     ind = str(r.get('paragraph_indent', '')).strip()
     return {'tracking': None if tr in ('', 'auto') else float(tr), 'size_scale': float(r.get('size_scale', 1.0)),
             'word_space': float(r.get('word_space', 1.0)), 'paragraph_indent_em': float(ind) if ind else None,
-            'page_fit': bool(r.get('page_fit', True))}
+            'page_fit': bool(r.get('page_fit', True)), 'added_pages': r.get('added_pages') or 'book'}
 
 
 class RenderSession:
@@ -45,6 +48,8 @@ class RenderSession:
         self.edited = []                           # units with a human correction
         self.overrides = RO.empty()
         self.stale = []
+        self.renumbered, self.untranslated = {}, []
+        self.carried = []                          # adjustments moved to their block after a page was read again
         self.doc_pipeline = None                   # document.json as the pipeline wrote it
         self.figure_edits = FE.empty()             # illustrations removed / turned into text (review/figure_edits.json)
         self.figure_stale = []
@@ -76,6 +81,7 @@ class RenderSession:
         self.trans_machine = json.loads(p.translations_file.read_text(encoding='utf-8'))
         if not isinstance(self.trans_machine.get('units'), dict):
             raise ProjectError('%s has no "units"' % p.translations_file)
+        self._align()
         try:
             self.text_edits = TE.load(p.text_edits_file)
         except ValueError as e:
@@ -85,8 +91,24 @@ class RenderSession:
             self.overrides = RO.load(p.overrides_file)
         except ValueError as e:
             raise ProjectError(str(e))
+        self._follow_blocks()
         self.plan = None
         return self
+
+    def _follow_blocks(self):
+        """Adjustments of pages read again go to the block they were made for (``RO.carry``); a dated copy of the file is kept."""
+        path, before = self.project.overrides_file, json.dumps(self.overrides)
+        self.carried = RO.carry(self.doc, self.overrides)
+        if self.carried:
+            keep_copy(path)
+        RO.remember(self.doc, self.overrides)
+        if json.dumps(self.overrides) != before:
+            RO.save(path, self.overrides)
+
+    def _save_overrides(self, trial):
+        RO.remember(self.doc, trial)
+        RO.save(self.project.overrides_file, trial)
+        self.overrides = trial
 
     # ------------------------------------------------------------ fonts, ink, layout
     @property
@@ -147,6 +169,12 @@ class RenderSession:
             return R.draw_page(self.doc, self.plan, pi, self.fonts(), r.get('background', 'paper'), tuple(self.plan['ink']),
                                'work', scale or 1.0, position=r.get('page_position') or 'original')
 
+    def draw_added(self, pi, scale=None):
+        """The pages added for text of page ``pi`` that has no place on it (``added.py``), as pictures."""
+        with self.lock:
+            return [added.draw(self.doc, self.plan, s, self.fonts(), self.plan['ink'], scale or 1.0,
+                               self.settings.get('page_position') or 'original') for s in added.shown_with(self.plan, pi)]
+
     def shift(self, pi):
         """Where the rebuilt page puts page ``pi``'s content: (dx, dy) working px (0, 0 unless the page position is
         'centered')."""
@@ -174,7 +202,7 @@ class RenderSession:
             for c in self.checks_for(pi):
                 counts[c['kind']] = counts.get(c['kind'], 0) + 1
             rows.append({'index': pi, 'page': page['page'], 'side': page.get('side', ''),
-                         'lines': '%d/%d' % (body['used'], body['slots']) if body else '',
+                         'lines': ('%d/%d' % (body['used'], body['slots']) if body else '') + ('+' if added.shown_with(self.plan, pi) else ''),
                          'size': body['size_factor'] if body else None, 'track': body['track_delta_em'] if body else None,
                          'adjusted': self.page_adjustment(pi) != {}, 'checks': counts})
         return rows
@@ -238,15 +266,59 @@ class RenderSession:
         b = self.block(pi, bid)
         boxes = self.landed_boxes(pi, bid)
         if not boxes:
-            return 'Not drawn on this page (the text before it pushed it on; dashed frame: its place in the original)'
+            return 'Not drawn on this page (the text before it pushed it on; frame: its place in the original)'
         pitch = (b.get('typography') or {}).get('line_pitch_px') or 20.0
         first = min(ln['baseline'] for ln in self.plan['pages'][pi]['lines'] if ln['unit'] == b['unit_id'])
         orig = (b.get('lines') or [{'bbox': b['bbox']}])[0]['bbox'][3]
         k = int(round((first - orig) / pitch))
         if k == 0:
-            return 'Drawn at its place in the original (solid frame)'
-        return 'Drawn %d line(s) %s than in the original (solid frame; dashed: its place in the original)' % (
+            return 'Drawn at its place in the original'
+        return 'Drawn %d line(s) %s than in the original' % (
             abs(k), 'lower' if k > 0 else 'higher')
+
+    def frames(self, pi, bid):
+        """The frame(s) of a block on the rebuilt page: the area its text may use when a size was set by hand, else the lines of its
+        text; for a text that is not on this page its place in the original."""
+        area = self.area(pi, bid)
+        b = self.block(pi, bid)
+        return [area] if area else self.landed_boxes(pi, bid) or ([MV.shifted(b['bbox'], self.moved(pi, bid))] if b else [])
+
+    def below(self, pi, bid):
+        """(what, px) of the nearest thing under the frame of a block: 'the illustration s1-ill-1', 'the text s1-reg-4', 'the foot of
+        the sheet'."""
+        page = self.doc['pages'][pi]
+        x1, y1, x2, y2 = self.frames(pi, bid)[-1]
+        found = []
+        for o in page['blocks']:
+            if o['block_id'] == bid or o['kind'] == 'removed' or o['block_id'] in self.plan['pages'][pi].get('dropped', ()):
+                continue
+            boxes = self.landed_boxes(pi, o['block_id']) if o.get('unit_id') and o['block_id'] not in self.plan['pages'][pi]['keep'] else \
+                [MV.shifted(o['bbox'], self.moved(pi, o['block_id']))]
+            what = {'figure': 'the illustration'}.get(o['kind'], 'the page number' if o.get('role') == 'page_mark' else 'the text' if
+                                                      o['kind'] == 'text' else 'the printed piece')
+            found += [('%s %s' % (what, o['block_id']), box[1] - y2) for box in boxes
+                      if min(x2, box[2]) - max(x1, box[0]) > 1 and box[1] > y1 + 0.5 * (y2 - y1)]
+        found.append(('the foot of the sheet', (page.get('height') or 1e9) - y2))
+        what, gap = min(found, key=lambda f: f[1])
+        return what, max(0, int(round(gap)))
+
+    def stopped(self, pi, bid):
+        """What keeps a block from getting the size or the lines asked for, in one sentence, or ''."""
+        info = self.block_info(pi, bid)
+        rep = (info or {}).get('report') or {}
+        if not rep or info['body'] or rep.get('page_index', pi) != pi:
+            return ''
+        out, room = [], rep.get('room', rep.get('capacity', 0))
+        if rep.get('asked', 0) > rep.get('capacity', 0):
+            out.append('Room for %d of the %d lines asked for' % (rep['capacity'], rep['asked']))
+        elif rep.get('lines', 0) > room and ('room' in rep or info['framed']):
+            out.append('The text needs %d lines, there is room for %d' % (rep['lines'], room))
+        if rep.get('shrink', 1.0) < 0.995 and info['adjustment']:
+            asked = info['adjustment'].get('size_scale', 1.0)
+            out.append('Size %.2f instead of %.2f, so that the text fits' % (asked * rep['shrink'], asked))
+        if not out:
+            return ''
+        return '%s: %s is %d px below. Move that down (Move tab), or make this block wider.' % ((' '.join(o + '.' for o in out)[:-1],) + self.below(pi, bid))
 
     def block(self, pi, bid):
         return next((b for b in self.doc['pages'][pi]['blocks'] if b['block_id'] == bid), None)
@@ -280,6 +352,11 @@ class RenderSession:
                 'lines_here': sum(1 for ln in pp.get('lines', []) if ln.get('block') == bid)}
 
     # ------------------------------------------------------------ human text corrections
+    def _align(self):
+        """Spreads read again since the translation: every text to the block it belongs to (``unitmatch``).  ``self.untranslated``:
+        the units that have no translation of their own; their blocks show the original."""
+        self.trans_machine, self.renumbered, self.untranslated = unitmatch.align(self.doc, self.trans_machine, self.doc_pipeline.get('_dir'))
+
     def _apply_text_edits(self):
         TE.follow(self.text_edits, self.trans_machine, self.doc)
         self.trans, self.edited, self.orphans = TE.apply(self.trans_machine, self.text_edits, self.doc)
@@ -321,6 +398,7 @@ class RenderSession:
             raise ProjectError('translate.py failed (exit %d):\n%s' % (r.returncode, tail))
         with self.lock:
             self.trans_machine = json.loads(self.project.translations_file.read_text(encoding='utf-8'))
+            self._align()
             self._apply_text_edits()
             self.plan = None
         if not self.has_machine(uid):
@@ -354,8 +432,7 @@ class RenderSession:
         for a bad value; nothing is changed then."""
         trial = json.loads(json.dumps(self.overrides))
         RO.set_block(trial, self.block(pi, bid), **adj)
-        RO.save(self.project.overrides_file, trial)
-        self.overrides = trial
+        self._save_overrides(trial)
 
     def clear_block(self, pi, bid):
         """Back to the automatic setting (a move stays: the Move tab has its own way back)."""
@@ -401,8 +478,7 @@ class RenderSession:
                 RO.set_page(trial, self.doc['pages'][pi], body_dx=dx, body_dy=dy)
             else:
                 RO.set_block(trial, self.block(pi, i), dx=dx, dy=dy)
-        RO.save(self.project.overrides_file, trial)
-        self.overrides = trial
+        self._save_overrides(trial)
 
     def place(self):
         """Put the blocks of the finished layout where they are saved to be, and check it again.  -> the pages that changed."""
@@ -414,11 +490,20 @@ class RenderSession:
                 rep['checks'], rep['check_summary'] = L.check_plan(self.doc, self.plan)
             return changed
 
+    def text_waits(self, pi):
+        """Has something the running text of the page goes round been moved since the layout was made?  (The text itself and its notes
+        in place are moved by ``place`` alone; for the lines to make way the book has to be laid out again.)"""
+        if self.plan is None or not self.plan['pages'][pi].get('body'):
+            return False
+        laid, flow = self.plan['settings'].get('blocks', {}), set(self.plan.get('flow_units', ()))
+        at = lambda a: (a.get('dx') or 0, a.get('dy') or 0)
+        return any(at(laid.get(b['block_id'], {})) != at(self.block_adjustment(b['block_id'])) for b in self.doc['pages'][pi]['blocks']
+                   if b.get('unit_id') not in flow)
+
     def set_page(self, pi, **adj):
         trial = json.loads(json.dumps(self.overrides))
         RO.set_page(trial, self.doc['pages'][pi], **adj)
-        RO.save(self.project.overrides_file, trial)
-        self.overrides = trial
+        self._save_overrides(trial)
 
     def clear_page(self, pi):
         """Back to the automatic fit (``section_end`` stays: it has its own switch)."""
