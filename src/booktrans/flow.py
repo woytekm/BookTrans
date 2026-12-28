@@ -837,14 +837,16 @@ class Flow:
         after = added.last_of_spread(pages, pi) if wish == 'book' else pi
         size, asc, cross = st['size'], self.ratios['regular']['asc'], self._cross(pi)
         sheets, n, carry, marks = [], 0, None, []
+        empty = added.empty_right(pages, self.plan_pages, pi) if wish == 'book' else None
 
         def sheet():
             """Start the next sheet -> (its lines, model page, top, foot)."""
             if not any(not s['lines'] for s in sheets):
-                for side in added.sides(pages[pi], wish):
+                first_one = empty is not None and not sheets                    # the empty right page beside this one
+                for side in ['R'] if first_one else added.sides(pages[pi], wish):
                     m = added.model(self.pages, pages, pi, side)
                     sheets.append({'after': after, 'source': pi, 'page': pages[pi]['page'], 'side': side, 'like': m.pi, 'lines': [],
-                                   'number': added.number(pages, pi, m.pi, side)})
+                                   'number': added.number(pages, pi, m.pi, side), **({'instead': empty} if first_one else {})})
             s = next(s for s in sheets if not s['lines'])
             m = self.pages[s['like']]
             c = next(k for k, t in enumerate(m.top) if t is not None)

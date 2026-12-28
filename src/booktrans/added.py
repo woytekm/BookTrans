@@ -7,7 +7,8 @@
 ``after``: index of the page of the document the sheet follows.  ``source``: the page its text comes from; the sheet carries that page's number
 (``page``; ``number``: the printed number, {'page': index, 'block': id, 'at': [x, y]}) with a plus sign after it.  ``like``: the page whose size, paper and margins
 it has.  A book of spreads gets a whole spread, its text on the left page and the right one empty (setting ``added_pages``
-'book'); a book of single pages, or the setting 'page', one page.  The pages of the document keep their places in every list, so
+'book'); a book of single pages, or the setting 'page', one page.  When the right page of the spread is empty in the original, the text
+of the left one goes there first: that sheet has ``instead``, the index of the empty page, and is drawn and saved in its place.  The pages of the document keep their places in every list, so
 settings and corrections do not move when a sheet is added or goes away."""
 from pathlib import Path
 
@@ -32,6 +33,19 @@ def last_of_spread(pages, pi):
     return pi
 
 
+def empty_right(pages, plan_pages, pi):
+    """Index of the right page beside the left page ``pi`` when nothing is printed on it, or None."""
+    q = last_of_spread(pages, pi)
+    if q != pi + 1 or pages[pi].get('side') != 'L' or pages[q].get('side') != 'R':
+        return None
+    return None if plan_pages[q]['lines'] or {b['block_id'] for b in pages[q]['blocks']} - set(plan_pages[q].get('dropped', ())) else q
+
+
+def instead(plan, pi):
+    """The sheet that takes the place of the empty page ``pi``, or None."""
+    return next((s for s in (plan or {}).get('added', ()) if s.get('instead') == pi), None)
+
+
 def model(flow_pages, pages, pi, side):
     """The page of running text whose margins a sheet of this side gets: the nearest well filled one."""
     of_side = [p for p in flow_pages.values() if (pages[p.pi].get('side') or '') == side]
@@ -47,11 +61,12 @@ def number(pages, pi, like, side):
     if not mine:
         return None
     x1, y1, x2, _ = mine['bbox']
-    if (pages[pi].get('side') or '') != side:
+    other = (pages[pi].get('side') or '') != side
+    if other or side in ('L', 'R') and like != pi:         # its place against the text is that on the model page
         there = mark(like)
         if there:
             x1, y1 = there['bbox'][0] if side == 'L' else there['bbox'][2] - (x2 - x1), there['bbox'][1]
-        else:
+        elif other:
             x1 = (pages[like].get('width') or x2) - x2
     return {'page': pi, 'block': mine['block_id'], 'at': [round(x1, 1), round(y1, 1)]}
 
@@ -63,13 +78,15 @@ def shown_with(plan, pi):
 
 def bound_after(plan, pi):
     """The sheets that follow page ``pi`` in the finished book."""
-    return [s for s in (plan or {}).get('added', ()) if s['after'] == pi]
+    return [s for s in (plan or {}).get('added', ()) if s['after'] == pi and 'instead' not in s]
 
 
 def names(plan):
-    """[(sheet, its file name)] in the order of the book."""
+    """[(sheet, its file name)] in the order of the book, without those in the place of an empty page (they have that page's name)."""
     out, count = [], {}
     for s in (plan or {}).get('added', ()):
+        if 'instead' in s:
+            continue
         n = count[s['after']] = count.get(s['after'], 0) + 1
         out.append((s, 'page_%03d_%s_added%d.png' % (s['page'], s['side'], n)))
     return out

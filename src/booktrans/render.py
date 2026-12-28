@@ -316,6 +316,9 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
     base = Path(doc.get('_dir', '.'))
     page, pp = doc['pages'][pi], plan['pages'][pi]
     canvas, orig, S = _page_images(doc, page, background, resolution, scale)
+    sheet = added.instead(plan, pi)
+    if sheet:                                        # an empty page that took the text the page before has no place for
+        return added.draw(doc, plan, sheet, fonts, ink, S, position), orig
     if shown_as_scanned(page):                       # the whole scan, whatever its size: nothing cut, cleaned or moved
         return orig.copy(), orig
     blocks = {b['block_id']: b for b in page['blocks']}
@@ -542,6 +545,9 @@ def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolutio
     many = len(idx) > 4
     pdf_w = PdfWriter(out_dir / pdf) if pdf else None
     sheets = added.names(plan)
+    for s in plan['added']:                            # an empty page with text of a page that is drawn
+        if 'instead' in s and s['source'] in idx and s['instead'] not in idx:
+            idx.insert(idx.index(s['source']) + 1, s['instead'])
     for pi in idx:
         page = doc['pages'][pi]
         canvas, orig = draw_page(doc, plan, pi, fonts, background, ink, resolution, output_dpi=output_dpi,
