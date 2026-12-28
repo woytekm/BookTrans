@@ -5,7 +5,7 @@
     {'after': 23, 'source': 22, 'page': 23, 'side': 'L', 'like': 20, 'lines': [...], 'number': {...}}
 
 ``after``: index of the page of the document the sheet follows.  ``source``: the page its text comes from; the sheet carries that page's number
-(``page``; ``number``: the printed number, {'page': index, 'block': id, 'at': [x, y]}).  ``like``: the page whose size, paper and margins
+(``page``; ``number``: the printed number, {'page': index, 'block': id, 'at': [x, y]}) with a plus sign after it.  ``like``: the page whose size, paper and margins
 it has.  A book of spreads gets a whole spread, its text on the left page and the right one empty (setting ``added_pages``
 'book'); a book of single pages, or the setting 'page', one page.  The pages of the document keep their places in every list, so
 settings and corrections do not move when a sheet is added or goes away."""
@@ -82,6 +82,26 @@ def line_extent(lines):
     return tuple(f(b[k] for b in boxes) for k, f in enumerate((min, min, max, max))) if boxes else None
 
 
+def _plus(canvas, img, at, fonts):
+    """A plus sign after the page number ``img`` drawn at ``at``: three quarters of the height of its digits, in their colour."""
+    import numpy as np
+    from PIL import ImageDraw
+    rgb = np.asarray(img).astype(float)
+    dark = 1.0 - rgb.mean(axis=2) / max(1.0, np.percentile(rgb.mean(axis=2), 90))
+    ink = dark > 0.5 * dark.max() if dark.max() > 0.15 else np.zeros(dark.shape, bool)
+    rows, cols = np.flatnonzero(ink.any(axis=1)), np.flatnonzero(ink.any(axis=0))
+    if not len(rows):
+        return
+    top, foot, left, right = at[1] + rows[0], at[1] + rows[-1] + 1, at[0] + cols[0], at[0] + cols[-1] + 1
+    wide = 0.75 * (foot - top)
+    x1, _, x2, _ = fonts.get('regular', 100).getbbox('+')
+    font = fonts.get('regular', 100 * wide / (x2 - x1))
+    x1, y1, x2, y2 = font.getbbox('+')
+    x = right + 0.25 * wide if right + 1.5 * wide < canvas.width else left - 0.25 * wide - (x2 - x1)      # before it where the sheet ends
+    colour = tuple(int(v) for v in np.median(rgb[ink], axis=0))
+    ImageDraw.Draw(canvas).text((x - x1, (top + foot - y1 - y2) / 2), '+', font=font, fill=colour)
+
+
 def draw(doc, plan, sheet, fonts, ink, S, position='original'):
     """The sheet as a picture, ``S`` output pixels a working pixel."""
     import numpy as np
@@ -106,7 +126,9 @@ def draw(doc, plan, sheet, fonts, ink, S, position='original'):
             box = b.get('crop_bbox') or b['bbox']
             img = img.resize((max(1, int(round((box[2] - box[0]) * S))), max(1, int(round((box[3] - box[1]) * S)))), Image.LANCZOS)
             at = (num['at'][0] + box[0] - b['bbox'][0] + dx, num['at'][1] + box[1] - b['bbox'][1] + dy)
-            R._ink_only(canvas, img, tuple(int(round(v * S)) for v in at))
+            at = tuple(int(round(v * S)) for v in at)
+            R._ink_only(canvas, img, at)
+            _plus(canvas, img, at, fonts)
     pen = ImageDraw.Draw(canvas)
     for line in sheet['lines']:
         line = dict(line, x=line['x'] + dx, baseline=line['baseline'] + dy)

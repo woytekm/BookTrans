@@ -1,6 +1,6 @@
 """The flow of the running text (flow.py), what stands between it, and added pages (added.py)."""
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 
 import added
 import footnotes
@@ -184,6 +184,19 @@ def test_added_pages_are_drawn_saved_and_removed_again(tmp_path):
     names, _ = R.render(doc, trans(dict(tr, u1=_pl(1500))), out, _fonts(), ink=(0, 0, 0), resolution='work')
     assert len(names) == 2 and not list(out.glob('*_added*'))
     assert added.names({'added': []}) == []
+
+
+@pytest.mark.parametrize('x, after', [(40, True), (570, False)])
+def test_an_added_page_has_a_plus_beside_its_number(x, after):
+    number = Image.new('RGB', (30, 20), 'white')
+    number.paste((90, 60, 30), (5, 4, 25, 16))
+    canvas = Image.new('RGB', (600, 100), 'white')
+    added._plus(canvas, number, (x, 50), _fonts())
+    x1, y1, x2, y2 = ImageOps.invert(canvas.convert('L')).getbbox()
+    assert (x1 > x + 25) if after else (x2 < x + 5)
+    assert 54 <= y1 < y2 <= 66 and 4 <= x2 - x1 <= 10 and abs((y1 + y2) / 2 - 60) <= 1
+    added._plus(canvas, Image.new('RGB', (30, 20), 'white'), (300, 50), _fonts())            # no number: no sign
+    assert ImageOps.invert(canvas.convert('L')).getbbox() == (x1, y1, x2, y2)
 
 
 # ------------------------------------------------------------------ what a page may change (setting ``fitting``)
