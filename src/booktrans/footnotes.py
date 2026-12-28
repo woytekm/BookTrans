@@ -13,8 +13,14 @@ GAP = 1.25             # the first note stands this many body pitches below the 
 CLOSER = 0.95          # the leading of the notes, at most this part of the body's
 MIN_ABOVE = 4          # lines of text above, or the leading is not known
 SPACE = 0.5            # the least space between the text and the notes under it, in body lines, on top of the normal leading
+DIGITS = '\u00b9\u00b2\u00b3\u2070-\u2079'                    # raised digits, for a regular expression: for Python they are letters
 RAISED = str.maketrans('\u00b9\u00b2\u00b3\u2070\u2074\u2075\u2076\u2077\u2078\u2079', '1230456789')
 CLEAR = 0.3            # what notes that move down leave free above the page number or whatever stands under them
+
+
+def raised(n):
+    """A number in raised digits: 16 -> \u00b9\u2076."""
+    return ''.join('\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079'[int(c)] for c in str(n))
 
 
 def mark_of(text):
@@ -26,9 +32,12 @@ def mark_of(text):
 
 
 def marks_in(text):
-    """The marks of notes in running text: raised digits after a word, 1) or stars -> list."""
-    return [(a or b or c).translate(RAISED) for a, b, c in re.findall(
-        r'(?<=[^\W\d_][.,;:!?)\u201d"\u2019]|.[^\W\d_]|[.,;:!?)\u201d"\u2019]\s)(?:([\u00b9\u00b2\u00b3\u2070-\u2079]+)|(\d{1,2})\)|(\*{1,3}))', _plain(text))]
+    """The marks of notes in running text: raised digits after a word, 1) or stars -> list.  Not a number that ends a
+    bracket: ``(Abb. 29)``."""
+    text = _plain(text)
+    return [(m.group(1) or m.group(2) or m.group(3)).translate(RAISED) for m in re.finditer(
+        r'(?<=[^\W\d_][.,;:!?)\u201d"\u2019]|.[^\W\d_]|[.,;:!?)\u201d"\u2019]\s)(?:([\u00b9\u00b2\u00b3\u2070-\u2079]+)|(\d{1,2})\)|(\*{1,3}))', text)
+            if not (m.group(2) and text.rfind('(', 0, m.start()) > text.rfind(')', 0, m.start()))]
 
 
 def _plain(text):

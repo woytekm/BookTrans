@@ -114,9 +114,10 @@ dass daß hier dort sehr viel man''' .split())
 LINK = ['', 's', 'es', 'n', 'en', 'e', 'er', 'ns', 'ens']
 SEG_STOP = STOP - {'er', 'es', 'du', 'ab', 'je', 'ob', 'ihr', 'sie', 'wir', 'uns', 'ihn', 'man', 'da', 'so', 'um', 'wo'}
 ABBREV_GLUE = re.compile(r'(?<![A-Za-zÄÖÜäöüß])([A-Z])\.(?=[a-zäöüß]{2,})')
-TOKEN = re.compile(r"[^\W_]+(?:-[^\W_]+)*", re.U)
+# (raised digits, the number of a footnote, are no part of the word they stand at)
+TOKEN = re.compile(r"[^\W_\u00b9\u00b2\u00b3\u2070-\u2079]+(?:-[^\W_\u00b9\u00b2\u00b3\u2070-\u2079]+)*", re.U)
 # the OCR writes > (or &>) for the ligature ck: part of the word it stands in
-TOKEN_FRAKTUR = re.compile(r"(?:[^\W_]|(?<=[^\W_])&?>|&?>(?=[^\W_]))+(?:-(?:[^\W_]|(?<=[^\W_])&?>|&?>(?=[^\W_]))+)*", re.U)
+TOKEN_FRAKTUR = re.compile(r"(?:[^\W_\u00b9\u00b2\u00b3\u2070-\u2079]|(?<=[^\W_\u00b9\u00b2\u00b3\u2070-\u2079])&?>|&?>(?=[^\W_\u00b9\u00b2\u00b3\u2070-\u2079]))+(?:-(?:[^\W_\u00b9\u00b2\u00b3\u2070-\u2079]|(?<=[^\W_\u00b9\u00b2\u00b3\u2070-\u2079])&?>|&?>(?=[^\W_\u00b9\u00b2\u00b3\u2070-\u2079]))+)*", re.U)
 ROMAN = re.compile(r'^[IVXLCDM]+$')
 # what stands right before a name: an initial (not "z. B."), a shortened first name or title, a title or a kind of place
 BEFORE_NAME = re.compile(r'''(?:(?<![\w.])(?<!z\.)(?<!z\.\s)[A-ZÄÖÜ]\.|\b(?:Dr|Prof|Frhr|Wilh|Joh|Jos|Friedr|Heinr|Chr|Ph|Th|Aug|Ferd|Herm|Ludw)\.

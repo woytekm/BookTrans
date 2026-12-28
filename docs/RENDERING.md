@@ -303,6 +303,7 @@ as a warning. Fixed frames with adjustments have `adjusted: [keys]` in `report.j
 | `drift` | a body paragraph starts on a later page than in the original |
 | `blank` | empty lines at the foot of a page |
 | `caption` | a picture without a caption, a caption without its number, or a picture number found nowhere in the book (`picture_numbers.findings`, 0.127); also a warning |
+| `note` | a footnote whose number was not found in the text, a number without its note, or a number whose place is not certain (`note_match.checks`, 0.130); gone when the number is put in by hand |
 | `loose` / `tight` | a justified line with word space beyond 1.6x / below 0.8x natural |
 
 Each entry: `page`, `kind`, `unit`, `block`, `with` (the block or `page` it hits), `detail`. `check_summary`

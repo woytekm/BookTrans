@@ -31,10 +31,14 @@ are separate units.
 """
 import argparse
 import json
+import os
 import re
+from concurrent.futures import ProcessPoolExecutor
 
 import areas
 import log
+import note_marks
+import note_match
 import readable as RD
 from captions import FIGURE_NUMBER
 from reading_order import same_line_order
@@ -339,6 +343,22 @@ def build_units(pages):
     return out
 
 
+def unfinished(note, rest, same_page):
+    """A footnote goes on in ``rest``, a piece without a number under it or at the foot of the next page."""
+    return continues(note, rest, same_page) or clean_text(rest).lstrip()[:1].islower() or last_line_full(note)
+
+
+def raised_signs(files):
+    """Per page of the stage 3 ``files`` its raised signs (``note_marks``); several scans at a time."""
+    todo = [f for f in files if (Path(f).parent.parent / 's1').is_dir()]
+    if not todo:
+        return {}
+    if len(todo) < 3:
+        return dict(zip(map(str, todo), map(note_marks.read_scan, todo)))
+    with ProcessPoolExecutor(max_workers=max(1, min(6, (os.cpu_count() or 2) - 1))) as pool:
+        return dict(zip(map(str, todo), pool.map(note_marks.read_scan, todo)))
+
+
 def scan_name(path):
     """The scan a Stage 3 file belongs to: ``.../stages/<scan>/s3/page_structure_stage3.json`` -> ``<scan>``."""
     path = Path(path)
@@ -356,6 +376,7 @@ def main():
     index = [int(x) for x in a.index.split(',')] if a.index else list(range(1, len(a.inputs) + 1))
     if len(index) != len(a.inputs):
         ap.error('--index: %d numbers for %d files' % (len(index), len(a.inputs)))
+    signs, raised = [], raised_signs(a.inputs)
     for k, f in zip(index, a.inputs):
         for pg in json.loads(f.read_text(encoding='utf-8'))['pages']:
             # page numbers and object ids restart in every input file: make them unique
@@ -365,6 +386,10 @@ def main():
             pg['input_index'] = k
             pg['scan'] = scan_name(f)
             pages.append(pg)
+            signs.append([dict(g, region='s%d-%s' % (k, g['region'])) for g in raised.get(str(f), {}).get(pg['page'], [])])
+    lex = RD.lexicon() if any(signs) else None
+    known = (lambda w: lex.known(re.sub(r'^.*[^\w-]', '', w))) if lex else None
+    notes = note_match.apply(pages, signs, unfinished, known)
     log.info('stage4','linking paragraphs across %d pages' % len(pages))
     link_pages(pages)
     for pg in pages:
@@ -375,7 +400,7 @@ def main():
     log.info('stage4','%d translation units, %d with dehyphenation joins' % (len(units),sum(u['dehyphenated'] for u in units)))
     a.output.mkdir(parents=True, exist_ok=True)
     doc = {'schema_version': '0.4.0', 'stage': 'stage4_units',
-           'inputs': [str(f) for f in a.inputs], 'units': units, 'pages': pages}
+           'inputs': [str(f) for f in a.inputs], 'units': units, 'pages': pages, **({'notes': note_match.summary(notes, pages)} if notes['notes'] else {})}
     (a.output / 'units.json').write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
     for u in units:
         if len(u['source_object_ids']) > 1 or u['joins']:
