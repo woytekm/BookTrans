@@ -100,6 +100,7 @@ again raises it; closing the project closes them.
     prompts/                          this book's own translation prompt and rules, only when changed (Translation prompt…)
     review/render_overrides.json      human adjustments of the rebuilt pages, per block and per page (render window)
     review/figure_edits.json          illustrations removed or turned into text by hand (render window, figure_edits.py)
+    review/block_joins.json           text blocks joined by hand into one paragraph (render window, block_joins.py)
     view.json                         how the render window was left: page, view, zoom, tab, sizes (view_state.py; may be deleted)
     render/                           render.py -o <project>/render (Render book: page PNGs, comparisons, layout, report, book.pdf)
 ```
@@ -338,7 +339,7 @@ checklist of the input folder's scans with their state, done / incomplete / new 
 *Keep finished spreads*). The warning line names the spreads and what a redo can invalidate: where a paragraph's
 German text comes out different it is translated again, its corrections are carried over (section 6), and Block-tab text edits
 (keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
-`stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there; or, since 0.127, a scan with a picture without a caption that was read before `version.LOOKS_AGAIN`: `outdated_why`) the window opens with a question
+`stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there; or, since 0.127, a scan with a picture without a caption that was read before `version.LOOKS_AGAIN`, or, since 0.136, one with a "photograph" that is paper in shade, read before `version.SEES_SHADE`: `outdated_why`) the window opens with a question
 (`gui_run.OutdatedDialog`): *Redo them* selects *Redo changed pages*, *Cancel* changes
 nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.booktrans_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
 
@@ -384,6 +385,15 @@ below* extend the selection, *Whole page* takes everything. A drag on the rebuil
 a moment after the last key), the buttons *Left*, *Right*, *Up*, *Down* by the typed pixels (since 0.105; a cross with *Reset* in the middle and *Undo* below since 0.106). *Undo* (or Cmd/Ctrl + Z on the page) takes back move after move, *Reset*
 puts the selection back to its original place. Nothing else gives way, so the book is not laid out again; the checks are counted anew. The dots and page number of a contents
 entry go with it; running text moves paragraph by paragraph (0.107; the end of one that began on the page before is an item of its own). Making room at the foot of a contents page: click the entry that ran on, *+ All above*, drag up.
+
+**One paragraph in pieces** (0.136; `block_joins.py`, `review/block_joins.json`). In the Block tab *Join to previous* / *Join to next* join
+the selected text block with the text block before or after it: the nearest one of its column, else the last or first one of the
+page before or after (running text skips footnotes). On one page the pieces become one block, over a page break two blocks of one
+unit. `document.json` is written again with the join, the OCR correction runs again (a few seconds), and the main window and the
+correction windows show the one paragraph. Human texts of the pieces are put together; word decisions go along (`carry.py`); the two
+translations stand one after the other, marked `old`, until the text is translated again; a Polish correction of a piece makes the
+joined text a correction. The adjustments of the pieces are put aside. *Split again* takes back the last join of the block and gives
+all this back. Either everything is written or nothing. Not while a run is going or a correction window has unsaved text.
 
 **Illustrations taken from text** (`figure_edits.py`, `review/figure_edits.json`). Stage 1 sometimes takes text for a
 drawing; OCR is not run on drawings by itself (real drawings carry labels and letters), so a human decides: click the

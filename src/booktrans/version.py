@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = '0.135'
+__version__ = '0.136'
 
 # The last pull request that changed what stages 1-3 make of a scan (lines, regions, OCR text).  Raise it with such a
 # change: the run window then says that the finished scans of a book were read by an older version.
@@ -21,6 +21,10 @@ READING = 81
 # The first version that looks again under a picture without a caption (``second_look.py``).  Only the scans with such a picture
 # (``picture_numbers.suspects``) are worth reading again for it, so ``READING`` stays.
 LOOKS_AGAIN = (0, 127)
+
+# The first version that does not take a corner of the sheet in shade for a photograph.  Only the scans with such a "picture"
+# (``illustrations.shaded_pictures``) are worth reading again for it.
+SEES_SHADE = (0, 136)
 
 REPO_URL = 'https://github.com/woytekm/booktrans'
 HERE = Path(__file__).resolve().parent

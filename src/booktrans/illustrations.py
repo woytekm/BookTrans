@@ -19,6 +19,10 @@ left to the text pipeline instead of being swallowed by a figure box.
 Only geometry and ink statistics are used.  Thresholds are expressed in pixels
 for the ~135 DPI sample scans (body glyph height ~8 px, line pitch ~24 px).
 """
+import os
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
 import cv2
 import numpy as np
 
@@ -415,6 +419,63 @@ def pale_edges(gray, box, limits, others=()):
     return new
 
 
+DARK = 170               # grey below this is picture or ink ...
+SHADE_TILE = 24          # px, the paper is followed in tiles of this size
+SHADE_STEP = 6           # grey levels between two neighbouring tiles of the same sheet
+SHADE_FLAT = 9           # ... and within a tile, its ink left out
+SHADE_DARK = 0.88        # ... where the paper itself is that dark: ink and picture are darker than this part of it
+SHADE_LEFT = 0.5         # a dark area that keeps less than this against the paper around it is paper in shade
+
+
+def dark_limit(gray, paper):
+    """The grey below which a pixel is dark, for every pixel: ``DARK``, and less where the sheet lies in shade (the corner of a
+    page that curves away from the light).  The paper is followed from the bright part of the page, tile by tile, as long as it
+    is even and gets darker gradually; a photograph has an edge or a texture, so the way ends there."""
+    h, w = gray.shape
+    if paper * SHADE_DARK <= DARK * .75:                 # hardly any light on the page: nothing to go by
+        return np.full((h, w), DARK, np.float32)
+    ny, nx = max(1, h // SHADE_TILE), max(1, w // SHADE_TILE)
+    ys, xs = np.linspace(0, h, ny + 1).astype(int), np.linspace(0, w, nx + 1).astype(int)
+    level, flat = np.zeros((ny, nx), np.float32), np.zeros((ny, nx), bool)
+    widths = np.diff(xs)
+    for i in range(ny):
+        for wide in set(widths):                         # the tiles of one width in one go
+            js = np.flatnonzero(widths == wide)
+            tiles = np.stack([gray[ys[i]:ys[i + 1], xs[j]:xs[j + 1]].ravel() for j in js])
+            low, mid, high = np.percentile(tiles, (60, 75, 90), axis=1)
+            level[i, js], flat[i, js] = mid, high - low <= SHADE_FLAT
+    sheet = flat & (level >= paper * .93)
+    todo = [tuple(t) for t in np.argwhere(sheet)]
+    while todo:
+        i, j = todo.pop()
+        for a, b in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)):
+            if 0 <= a < ny and 0 <= b < nx and flat[a, b] and not sheet[a, b] and abs(level[a, b] - level[i, j]) <= SHADE_STEP:
+                sheet[a, b] = True
+                todo.append((a, b))
+    limit = np.where(sheet, np.minimum(DARK, level * SHADE_DARK), DARK).astype(np.float32)
+    return np.repeat(np.repeat(limit, np.diff(ys), axis=0), np.diff(xs), axis=1)
+
+
+def _paper_in_shade(gray, shade, box):
+    """True when the dark area ``box`` is mostly paper in shade (``shade``: ``dark_limit``)."""
+    part = (slice(box[1], box[3]), slice(box[0], box[2]))
+    return np.count_nonzero(gray[part] <= shade[part]) < SHADE_LEFT * np.count_nonzero(gray[part] <= DARK)
+
+
+def shaded_pictures(doc, book_dir):
+    """The scans (file name without its ending) of a finished book with a "photograph" that is paper in shade (read before 0.136)."""
+    def shaded(page):
+        figs = [b for b in page['blocks'] if b.get('kind') == 'figure' and b.get('detector') == 'tonal']
+        scan = Path(str(page.get('source_tiff') or '')).stem
+        gray = cv2.imread(str(Path(book_dir) / page['image']), cv2.IMREAD_GRAYSCALE) if figs and scan else None
+        if gray is None:
+            return None
+        shade = dark_limit(gray, float(np.percentile(gray, 90)))
+        return scan if any(_paper_in_shade(gray, shade, [max(0, int(v)) for v in b['bbox']]) for b in figs) else None
+    with ThreadPoolExecutor(max_workers=max(1, min(6, (os.cpu_count() or 2) - 1))) as pool:
+        return set(pool.map(shaded, doc['pages'])) - {None}
+
+
 def detect_tonal_images(rgb, side='L', margins=None):
     """Photographs / halftones: large, dense contours of dark and mid tones, grown over their light parts
     (``grow_halftone``).
@@ -424,21 +485,29 @@ def detect_tonal_images(rgb, side='L', margins=None):
     """
     h, w = rgb.shape[:2]
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    bw = cv2.threshold(gray, 170, 255, cv2.THRESH_BINARY_INV)[1]
     ml, mt, mr, mb = margins or edge_margins(side)
     paper = float(np.percentile(gray, 90))
-    bw[:mt, :] = 0; bw[h - mb:, :] = 0; bw[:, :ml] = 0; bw[:, w - mr:] = 0
-    contours, _ = cv2.findContours(bw, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    out = []
-    for c in contours:
-        x, y, ww, hh = cv2.boundingRect(c)
-        if ww < 120 or hh < 120 or ww * hh < w * h * .01:
-            continue
-        density = float(np.mean(gray[y:y + hh, x:x + ww] < 170))
-        if density < .35:
-            continue
-        box = grow_halftone(gray, [int(x), int(y), int(x + ww), int(y + hh)], paper, (ml, mt, mr, mb))
-        out.append({'bbox': [int(v) for v in box], 'ink_density': round(density, 3)})
+
+    def found(limit, inside=(0, 0, w, h)):
+        """[(box, density)] of the large areas no lighter than ``limit`` (one grey, or one for every pixel) in the box ``inside``."""
+        dark, darker = gray <= limit, gray < limit
+        bw = np.zeros((h, w), np.uint8)
+        x1, y1, x2, y2 = max(ml, inside[0]), max(mt, inside[1]), min(w - mr, inside[2]), min(h - mb, inside[3])
+        bw[y1:y2, x1:x2] = dark[y1:y2, x1:x2] * 255
+        for c in cv2.findContours(bw, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+            x, y, ww, hh = (int(v) for v in cv2.boundingRect(c))
+            density = float(np.mean(darker[y:y + hh, x:x + ww]))
+            if ww >= 120 and hh >= 120 and ww * hh >= w * h * .01 and density >= .35:
+                yield [x, y, x + ww, y + hh], density
+    shade, kept = None, []
+    for box, density in found(DARK):
+        shade = dark_limit(gray, paper) if shade is None else shade
+        if _paper_in_shade(gray, shade, box):
+            kept += found(shade, box)                   # mostly paper in shade: only what is darker than that paper
+        else:
+            kept.append((box, density))
+    out = [{'bbox': [int(v) for v in grow_halftone(gray, box, paper, (ml, mt, mr, mb))], 'ink_density': round(density, 3)}
+           for box, density in kept]
     for r in out:
         r['bbox'] = pale_edges(gray, r['bbox'], (ml, mt, mr, mb), [o['bbox'] for o in out if o is not r])
     return out

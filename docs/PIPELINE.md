@@ -39,7 +39,8 @@ This document distinguishes the intended pipeline from the currently implemented
    a line or step over the whole height of a spread's page, up to 30 % of the width: cover flap, loose sheet; dark strips inside the page are pictures and count, only the table above and below the book is left out, since 0.121; `--edge-margin N` sets the outer margin by
    hand instead, `auto` is the default) - near the front and back of a thick book that band is wider than 65 px and was read as
    text and figures. Short candidates whose ink lies in a hairline (85 % in 2 rows: a crease, a scanner line;
-   `stage1.thin_line`) are not text. Photographs are grown over their light parts (`illustrations.grow_halftone`:
+   `stage1.thin_line`) are not text. A dark area that is mostly paper in shade - the corner of a page that curves away
+  from the light, followed from the bright part of the sheet tile by tile - is no photograph (`illustrations.dark_limit`, 0.136). Photographs are grown over their light parts (`illustrations.grow_halftone`:
    strips with under 40 % of their pixels as light as the paper beside that side, the paper grey being the 75th
    percentile of a wide band there; a pale stripe up to 4 px inside the picture is crossed; up to 200 px per side); before, a light pavement or sky under / over a photo
    became a separate "line drawing" that swallowed the caption. A sky nearly as light as the paper is taken in by
