@@ -7,7 +7,7 @@ drawing, so the output has the full resolution of the scan.
 ```bash
 python render.py document.json translations.json -o out [--pages 3,5-7] \
   [--font F --bold-font F --italic-font F] [--background paper|scan] [--resolution auto|work] \
-  [--ink R,G,B] [--paragraph-indent EM] [--tracking auto|EM] [--size-scale F] [--word-space F] [--no-page-fit] \
+  [--ink R,G,B] [--paragraph-indent EM] [--tracking auto|EM] [--size-scale F] [--word-space F] [--fitting both|spacing|size|overflow] \
   [--overrides review/render_overrides.json] [--figure-edits review/figure_edits.json] [--pdf [book.pdf]] [--pdf-dpi N]
 ```
 
@@ -231,8 +231,15 @@ that goes on after it, a heading across several columns with text above it.
 
 `section_end` (*Text ends on this page*, set by hand) is for a chapter end that the next page does not show.
 
-`--no-page-fit` (setting `page_fit: False`) keeps one size for the book and only shrinks a page that cannot
-hold its text (1.0 ... 0.9). With a fixed `--tracking` only the size varies.
+**What a page may change** (`--fitting`, setting `fitting`, area *Fitting*; `layout.page_fits`; since 0.132): `both` (default, `PAGE_FIT`), `spacing` (`PAGE_CLOSER`:
+size 1.0, down to -0.04 em), `size` (`PAGE_SHRINK`: 1.0 ... 0.94, only smaller; `--no-page-fit` and the old `page_fit: False` mean this) or `overflow` (neither). With a
+fixed `--tracking` only the size varies.
+
+With `overflow` (and added pages) `Flow.flowing` is set, and headings go on on the next page like the text: a page that cannot hold a heading with `KEEP_WITH`
+lines hands it and all that follows it on (`_queue`: a carry with a `queue`), and the lines of the heading are taken off their page (`_take`). Not a heading with an ornament or a kept
+piece of the scan, nor a text with a frame of its own (`_can_move`): then the rest goes on an added page, as in the other modes. No room is kept for headings further down. A left page always goes on on the right page of its
+spread, also when that begins with a heading, because an added spread is bound after the right page. No `drift` checks in this mode: text is meant to move on.
+Measured on Denkmäler (213 pages): `both` sets 24 pages smaller; `overflow` none, with 3 added spreads.
 
 Measured on a synthetic 60-page book (paragraphs 0.90-1.08 x the original length): no paragraph off its
 page, 7 empty slots in 2300, most pages at the base size; 3.5 s for the layout. On the first real book (14 pages,
@@ -250,7 +257,7 @@ book settings and page / block adjustments, each saved at once and the book laid
 
 **Book settings** are the CLI options; in a GUI project they live in `project.json` → `render` (schema 1.2, `project.DEFAULT_RENDER`:
 `background`, `resolution`, `font_set`, `font`/`bold_font`/`italic_font` (relative to the project), `tracking` (`auto` or em), `size_scale`,
-`word_space`, `paragraph_indent`, `page_fit`, `ink`), validated by `project.check_render`; `Project.render_command(pages, resolution)`
+`word_space`, `paragraph_indent`, `fitting`, `ink`), validated by `project.check_render`; `Project.render_command(pages, resolution)`
 builds the `render.py` call → `<project>/render/` (outside `pipeline/`).
 
 **Adjustments** (`render_overrides.py`, `--overrides FILE`; in a project `review/render_overrides.json`) are for what the automatic
@@ -300,7 +307,7 @@ as a warning. Fixed frames with adjustments have `adjusted: [keys]` in `report.j
 |---|---|
 | `collision` | a line over a figure, a graphic, kept (untranslated) text, the lines of another block (x-height band only, so ascenders and descenders of neighbours may interleave), or off the page; also a warning |
 | `overflow` | lines outside their frame (a fixed frame that could not hold its text), or below the text with `added_pages: none` |
-| `drift` | a body paragraph starts on a later page than in the original |
+| `drift` | a body paragraph starts on a later page than in the original (not with `fitting: overflow`) |
 | `blank` | empty lines at the foot of a page |
 | `caption` | a picture without a caption, a caption without its number, or a picture number found nowhere in the book (`picture_numbers.findings`, 0.127); also a warning |
 | `note` | a footnote whose number was not found in the text, a number without its note, or a number whose place is not certain (`note_match.checks`, 0.130); gone when the number is put in by hand |

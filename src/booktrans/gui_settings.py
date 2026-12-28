@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import glossary_store
-from added import ADDED_PAGES
+from added import ADDED_PAGES, FITTING
 from gui_prompt import PromptEditor
 from gui_widgets import MOD, MUTED, STATUS_COLORS, reveal_in_file_manager
 from project import (BACKGROUNDS, FONT_KEYS, FONT_SETS, LAYOUTS, OCR_LANGS, OCRFIX_MODES, PAGE_POSITIONS, PROVIDERS, RESOLUTIONS,
@@ -35,7 +35,7 @@ AREAS = (('project', 'Project', READ_AGAIN),
                                       'different are translated again.'),
          ('translation', 'Translation', TRANSLATE),
          ('prompt', 'Prompt', 'Takes effect with the next translation. A run of the whole book sends all texts again.'),
-         ('fonts', 'Fonts', RENDER), ('text', 'Text', RENDER), ('page', 'Page and PDF', RENDER),
+         ('fonts', 'Fonts', RENDER), ('text', 'Text', RENDER), ('fit', 'Fitting', RENDER), ('page', 'Page and PDF', RENDER),
          ('program', 'Program', 'Shared by all books.'))
 NAMES = {k: name for k, name, _ in AREAS}
 
@@ -51,6 +51,9 @@ OCRFIX_TEXT = {'strict': 'Strict: change only what is safe, mark the rest', 'agg
                'off': 'Off: the text as it was read; your corrections are not used either'}
 SOURCE_TEXT = {'corrected': 'The corrected text', 'raw': 'The text as it was read, without the OCR correction and your edits'}
 POSITION_TEXT = {'original': 'As scanned, for print (margins as in the book)', 'centered': 'Centered, for reading a PDF on the screen'}
+FITTING_TEXT = {'both': 'Closer letters or smaller type, whichever shows less', 'spacing': 'Closer letters only: one size in the whole book',
+                'size': 'Smaller type only: one letter-spacing in the whole book',
+                'overflow': 'Neither: every page looks the same, the text goes on on the next page or an added one'}
 ADDED_TEXT = {'book': 'As the book is bound: a whole spread in a book of spreads', 'page': 'A single page',
               'none': 'None: the text stays too long for its page, with a check mark'}
 BACKGROUND_TEXT = {'paper': 'Clean paper', 'scan': 'The scan with the text wiped off'}
@@ -269,13 +272,17 @@ class SettingsWindow(tk.Toplevel):
         self._entry(p, 5, a, g, 'word_space', 'Word space ×', '0.5 to 3')
         self._entry(p, 6, a, g, 'paragraph_indent', 'Paragraph indent', 'em; blank: as in the original')
         self._entry(p, 7, a, g, 'ink', 'Text colour', 'auto: the ink of the scan; or R,G,B, e.g. 40,30,20')
-        self._check(p, 8, a, g, 'page_fit', 'Fit size and letter-spacing page by page')
+
+    def _build_fit(self, p):
+        a, g = 'fit', 'render'
+        self._choice(p, 2, a, g, 'fitting', 'Text too long\nfor its page', FITTING, FITTING_TEXT)
+        self._note(p, 3, 'Text that still does not fit goes on on the next page of the chapter. At the end of the chapter, or before a page where it '
+                         'cannot go on, it gets an added page.')
+        self._choice(p, 4, a, g, 'added_pages', 'Added pages', ADDED_PAGES, ADDED_TEXT)
 
     def _build_page(self, p):
         a, g = 'page', 'render'
         self._choice(p, 2, a, g, 'page_position', 'Page position', PAGE_POSITIONS, POSITION_TEXT)
-        self._choice(p, 3, a, g, 'added_pages', 'Added pages', ADDED_PAGES, ADDED_TEXT)
-        ttk.Label(p, text='for text that has no place on its own page', foreground=MUTED).grid(row=4, column=1, columnspan=2, sticky='w', pady=(0, 6))
         self._choice(p, 5, a, g, 'background', 'Background', BACKGROUNDS, BACKGROUND_TEXT)
         self._entry(p, 6, a, g, 'output_dpi', 'Output DPI', '100 to 1200, for the final pages and the PDF', 8)
         self._choice(p, 7, a, g, 'resolution', 'Final pages', RESOLUTIONS, RESOLUTION_TEXT)

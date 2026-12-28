@@ -1791,6 +1791,15 @@ def test_an_area_of_the_settings_shown_again_draws_itself(app):
     pump(app, lambda: drawn >= set(inside), timeout=5)                        # the ones in a box in the panel, too
 
 
+def test_how_a_full_page_is_fitted_is_chosen_in_its_own_area(app):
+    d = _settings(app, 'fit')
+    assert d.vars['render', 'fitting'].get() == 'both'
+    d.vars['render', 'fitting'].set('overflow')
+    assert d.dirty_areas() == ['fit']
+    d.apply()
+    assert app.project.render_settings['fitting'] == 'overflow' and not d.dirty_areas()
+
+
 def test_settings_that_are_not_saved_are_marked_and_asked_about(app, monkeypatch):
     import tkinter.messagebox as mb
     p = app.project

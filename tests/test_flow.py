@@ -34,7 +34,7 @@ def _same(words, text):
 # ------------------------------------------------------------------ a page that is a little too full
 def test_the_last_lines_use_the_free_sheet_below_instead_of_the_next_page(tmp_path):
     doc = _doc(tmp_path, [[_para('a', 'u1', 10, 40, 560, 100)], [_para('b', 'u2', 10, 40, 560, 100)]])
-    plan = _plan(doc, {'page_fit': False}, u1=_pl(700), u2=_pl(500))
+    plan = _plan(doc, {'fitting': 'size'}, u1=_pl(700), u2=_pl(500))
     assert not [ln for ln in plan['pages'][1]['lines'] if ln['unit'] == 'u1'] and not plan['added']
     assert max(_tops(plan, 0, 'u1')) > 100 + 9.5 * PITCH
 
@@ -49,7 +49,7 @@ def test_what_goes_on_on_the_next_page_is_not_a_line_or_two(tmp_path):
     a, num = _para('a', 'u1', 28, 40, 560, 100), _piece(tmp_path, 'n', (290, 730, 310, 742))
     doc = _doc(tmp_path, [[a, num], [_para('b', 'u2', 10, 40, 560, 100)]])
     for chars in range(2350, 3000, 80):
-        n = len(_tops(_plan(doc, {'page_fit': False}, u1=_pl(chars), u2=_pl(400)), 1, 'u1'))
+        n = len(_tops(_plan(doc, {'fitting': 'size'}, u1=_pl(chars), u2=_pl(400)), 1, 'u1'))
         assert n == 0 or n >= 3, (chars, n)
 
 
@@ -184,3 +184,53 @@ def test_added_pages_are_drawn_saved_and_removed_again(tmp_path):
     names, _ = R.render(doc, trans(dict(tr, u1=_pl(1500))), out, _fonts(), ink=(0, 0, 0), resolution='work')
     assert len(names) == 2 and not list(out.glob('*_added*'))
     assert added.names({'added': []}) == []
+
+
+# ------------------------------------------------------------------ what a page may change (setting ``fitting``)
+def _full_pages(tmp_path, first=2560):
+    num = lambda k: _piece(tmp_path, 'n%d' % k, (290, 710, 310, 722))
+    doc = _doc(tmp_path, [[_para('a', 'u1', 28, 40, 560, 100), num(0)], [_para('b', 'u2', 28, 40, 560, 100), num(1)]])
+    return doc, {'u1': _pl(first), 'u2': _pl(2000)}
+
+
+@pytest.mark.parametrize('how, size, spacing', [('spacing', False, True), ('size', True, False), ('overflow', False, False)])
+def test_a_full_page_changes_only_what_it_may(tmp_path, how, size, spacing):
+    doc, tr = _full_pages(tmp_path)
+    plan = _plan(doc, {'fitting': how}, **tr)
+    body = plan['pages'][0]['body']
+    assert (body['size_factor'] < 1, body['track_delta_em'] < 0) == (size, spacing)
+    for u in tr:
+        assert _same(_words_of(plan, u) + _sheet_words(plan, u), tr[u])
+
+
+def _three(tmp_path, sides='LR'):
+    """Text, a sub-heading low on the first page and more text; the second page begins with a heading of its own."""
+    a, h, b = _para('a', 'u1', 18, 40, 560, 100), _head('h', 'uh', 'KREIS', 100 + 19 * PITCH), _para('b', 'u2', 6, 40, 560, 100 + 21 * PITCH)
+    doc = _doc(tmp_path, [[a, h, b, _piece(tmp_path, 'n', (40, 730, 60, 742))],
+                          [_head('g', 'ug', 'STADT', 100), _para('c', 'u3', 12, 40, 560, 140), _piece(tmp_path, 'm', (40, 730, 60, 742))]])
+    for k, (p, s) in enumerate(zip(doc['pages'], sides)):
+        p.update(side=s, spread=k if sides == 'PP' else k // 2)
+    return doc, {'u1': _pl(2900), 'uh': 'POWIAT', 'u2': _pl(500), 'ug': 'MIASTO', 'u3': _pl(900)}
+
+
+def test_overflowing_text_takes_a_heading_along_and_keeps_the_reading_order(tmp_path):
+    doc, tr = _three(tmp_path)
+    plan = _plan(doc, {'fitting': 'overflow'}, **tr)
+    assert {ln['unit'] for ln in plan['pages'][0]['lines']} == {'u1'}
+    order, lines = [], sorted(plan['pages'][1]['lines'], key=lambda ln: ln['baseline']) + [ln for s in plan['added'] for ln in s['lines']]
+    for ln in lines:
+        if not order or order[-1] != ln['unit']:
+            order.append(ln['unit'])
+    assert [u for u in order if u != 'u1'] == ['uh', 'u2', 'ug', 'u3']
+    assert len({ln['size'] for p in plan['pages'] for ln in p['lines'] if ln['role'] == 'paragraph'}) == 1
+    for u in tr:
+        assert _same(_words_of(plan, u) + _sheet_words(plan, u), tr[u])
+    assert not [c for c in plan['report']['checks'] if c['kind'] in ('drift', 'collision', 'overflow')]
+
+
+def test_a_heading_goes_on_an_added_page_when_the_next_one_begins_a_chapter(tmp_path):
+    doc, tr = _three(tmp_path, 'PP')
+    plan = _plan(doc, {'fitting': 'overflow'}, **tr)
+    assert {ln['unit'] for ln in plan['pages'][1]['lines']} == {'ug', 'u3'} and {'uh', 'u2'} <= {ln['unit'] for s in plan['added'] for ln in s['lines']}
+    for u in tr:
+        assert _same(_words_of(plan, u) + _sheet_words(plan, u), tr[u])

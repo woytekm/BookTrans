@@ -315,14 +315,14 @@ def test_render_command_maps_the_settings(tmp_path, scans):
     c = p.render_command()
     assert c[1].endswith('render.py') and c[2] == str(p.book_dir() / 'document.json') and c[3] == str(p.translations_file)
     assert c[c.index('-o') + 1] == str(p.render_dir) and c[c.index('--tracking') + 1] == 'auto'
-    assert '--font' not in c and '--overrides' not in c and '--no-page-fit' not in c and '--pages' not in c
+    assert '--font' not in c and '--overrides' not in c and c[c.index('--fitting') + 1] == 'both' and '--pages' not in c
     (p.root / 'fonts').mkdir()
     (p.root / 'fonts' / 'X.ttf').write_bytes(b'')
-    p.render_settings.update(font='fonts/X.ttf', tracking='0.05', page_fit=False, paragraph_indent='1', background='scan')
+    p.render_settings.update(font='fonts/X.ttf', tracking='0.05', fitting='overflow', paragraph_indent='1', background='scan')
     p.overrides_file.write_text('{"blocks": {}, "pages": {}}', encoding='utf-8')
     c = p.render_command(pages='3, 5-6', resolution='work')
     assert c[c.index('--font') + 1] == str(p.root / 'fonts' / 'X.ttf') and c[c.index('--tracking') + 1] == '0.05'
-    assert '--no-page-fit' in c and c[c.index('--paragraph-indent') + 1] == '1' and c[c.index('--background') + 1] == 'scan'
+    assert c[c.index('--fitting') + 1] == 'overflow' and c[c.index('--paragraph-indent') + 1] == '1' and c[c.index('--background') + 1] == 'scan'
     assert c[c.index('--overrides') + 1] == str(p.overrides_file) and c[c.index('--pages') + 1] == '3,5-6'
     assert c[c.index('--resolution') + 1] == 'work'
 
@@ -443,3 +443,16 @@ def test_a_prompt_of_the_projects_own(tmp_path, scans):
     assert not p.prompt_file('prompt').exists() and p.translated_otherwise() == 1
     with pytest.raises(ValueError):
         p.save_prompt('rules', '  ')
+
+
+def test_the_old_page_fit_setting_becomes_a_way_of_fitting(tmp_path, scans):
+    p = PR.Project.create(tmp_path / 'p', 'mybook', scans)
+    for old, new in ((False, 'size'), (True, 'both')):
+        data = json.loads(p.file.read_text(encoding='utf-8'))
+        data['render'].pop('fitting', None)
+        data['render']['page_fit'] = old
+        p.file.write_text(json.dumps(data), encoding='utf-8')
+        q = PR.Project.load(p.root)
+        assert q.render_settings['fitting'] == new and 'page_fit' not in q.render_settings
+    with pytest.raises(PR.ProjectError, match='fitting'):
+        PR.check_render(dict(q.render_settings, fitting='squeeze'))

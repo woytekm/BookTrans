@@ -174,7 +174,7 @@ def test_short_translation_does_not_pull_the_next_page_back(tmp_path):
     p2 = _para('p2', 'u2', 20, 40, 560, 100)
     doc = _doc(tmp_path, [[p1], [p2]])
     trans = {'units': {'u1': {'pl': _pl(600)}, 'u2': {'pl': _pl(1200)}}}  # u1 needs far fewer lines
-    plan = L.make_plan(doc, trans, _fonts(), {'page_fit': False})
+    plan = L.make_plan(doc, trans, _fonts(), {'fitting': 'size'})
     assert {l['unit'] for l in plan['pages'][0]['lines']} == {'u1'}
     assert plan['pages'][1]['lines'][0]['unit'] == 'u2'
     rep = {u['unit']: u for u in plan['report']['units']}
@@ -219,7 +219,7 @@ def test_no_orphan_at_the_foot_no_widow_at_the_head(tmp_path):
     p2a = _para('p2a', 'u2', 9, 40, 560, 100)
     doc = _doc(tmp_path, [[p1a, p1b], [p2a]])
     f = _fonts()
-    flow_plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(560)}, 'u2': {'pl': _pl(700)}}}, f, {'page_fit': False})
+    flow_plan = L.make_plan(doc, {'units': {'u1': {'pl': _pl(560)}, 'u2': {'pl': _pl(700)}}}, f, {'fitting': 'size'})
     on1 = [l for l in flow_plan['pages'][0]['lines'] if l['unit'] == 'u2']
     on2 = [l for l in flow_plan['pages'][1]['lines'] if l['unit'] == 'u2']
     assert len(on1) != 1                                # never one first line alone at the foot
@@ -842,7 +842,7 @@ def _section_page(tmp_path, chars1, chars2, between=()):
     head = _head('h', 'uh', 'KREIS BEUTHEN', 100 + 9 * PITCH)
     doc = _doc(tmp_path, [[p1, head, *between, p2]])
     trans = {'units': {'u1': {'pl': _pl(chars1)}, 'uh': {'pl': 'POWIAT BYTOM'}, 'u2': {'pl': _pl(chars2)}}}
-    return L.make_plan(doc, trans, _fonts(), {'page_fit': False})
+    return L.make_plan(doc, trans, _fonts(), {'fitting': 'size'})
 
 
 def test_a_heading_gives_way_to_a_longer_or_shorter_text_above_it(tmp_path):
@@ -870,7 +870,7 @@ def test_a_chapter_ends_on_its_own_page(tmp_path):
     head = _head('h', 'uh', 'VORWORT', 60)
     doc = _doc(tmp_path, [[full[0]], [end], [head, full[1]]])
     trans = {'units': {'u1': {'pl': _pl(1500)}, 'u2': {'pl': _pl(1000)}, 'uh': {'pl': 'PRZEDMOWA'}, 'u3': {'pl': _pl(1500)}}}
-    plan = L.make_plan(doc, trans, _fonts(), {'page_fit': False})
+    plan = L.make_plan(doc, trans, _fonts(), {'fitting': 'size'})
     assert {l['unit'] for l in plan['pages'][2]['lines']} == {'uh', 'u3'}
     tops = [l['baseline'] for l in plan['pages'][1]['lines'] if l['unit'] == 'u2']
     assert len(tops) > 8 and not any(l.get('overflow') for l in plan['pages'][1]['lines'])
@@ -882,7 +882,7 @@ def test_text_over_a_full_page_goes_above_the_next_heading_not_below_it(tmp_path
     p2 = _para('p2', 'u2', 22, 40, 560, 140)
     doc = _doc(tmp_path, [[p1], [_head('h', 'uh', 'VORWORT', 100), p2]])
     trans = {'units': {'u1': {'pl': _pl(2100)}, 'uh': {'pl': 'PRZEDMOWA'}, 'u2': {'pl': _pl(900)}}}
-    plan = L.make_plan(doc, trans, _fonts(), {'page_fit': False, 'added_pages': 'none'})
+    plan = L.make_plan(doc, trans, _fonts(), {'fitting': 'size', 'added_pages': 'none'})
     assert 'u1' in {l['unit'] for l in plan['pages'][1]['lines']}
     _sides(plan, 1, 'uh', 'u1', 'u2')
 

@@ -48,7 +48,7 @@ DEFAULTS = {
     'word_space': 1.0,           # multiplies the natural word space
     'paragraph_indent_em': None, # None: as in the original
     'added_pages': 'book',       # text without a place gets a page of its own (added.py): 'book', 'page', 'none'
-    'page_fit': True,            # fit size/tracking of the body text per page (False: one size, shrink only)
+    'fitting': 'both',           # what a page may change to hold its text (added.FITTING, page_fits)
     'blocks': {},                # human adjustments per block id (render_overrides.resolve)
     'pages': {},                 # human adjustments per page index: body fit, section_end
 }
@@ -61,6 +61,14 @@ PAGE_FIT = sorted([(1.0, 0.0, 0), (1.0, -0.01, 2), (1.0, 0.01, 2), (1.0, -0.02, 
                    (0.92, -0.02, 60), (0.90, -0.02, 90)],        # (the last two: rather than a page of its own for a line or two)
                   key=lambda c: c[2])
 PAGE_SHRINK = [(f, 0.0, k * 10) for k, f in enumerate((1.0, 0.98, 0.96, 0.94))]
+PAGE_CLOSER = [c for c in PAGE_FIT if c[0] == 1.0] + [(1.0, -0.03, 14), (1.0, -0.04, 28)]      # never another size: letters may come closer still
+
+
+def page_fits(settings):
+    """The fits a page is tried in, for the setting ``fitting``.  ``overflow``: none, the book has one size and one letter-spacing, and
+    what does not fit goes on on the next page or gets an added one.  With a letter-spacing set by hand only the size can change."""
+    fits = {'both': PAGE_FIT, 'spacing': PAGE_CLOSER, 'size': PAGE_SHRINK, 'overflow': PAGE_FIT[:1]}[settings['fitting']]
+    return fits if settings['tracking'] is None else [c for c in fits if c[1] == 0.0]
 # Costs of a page's flow (see flow.Flow.simulate).
 COST_DELAY = 1000                # a paragraph that started on this page in the original starts later
 COST_BLANK = 25                  # an empty line slot at the foot of a page
@@ -1573,7 +1581,7 @@ def check_plan(doc, plan):
             out.append({'page': no, 'kind': 'blank', 'unit': None, 'block': None, 'with': None,
                         'detail': '%d empty body line(s) at the foot' % pp['body']['blank']})
     for u in plan['report']['units']:
-        if u.get('kind') == 'body' and u.get('starts_on_page') != u.get('original_page'):
+        if u.get('kind') == 'body' and u.get('starts_on_page') != u.get('original_page') and plan['settings'].get('fitting') != 'overflow':
             out.append({'page': u['starts_on_page'], 'kind': 'drift', 'unit': u['unit'], 'block': None, 'with': None,
                         'detail': '%s starts on page %s, in the original on page %s' % (u['unit'], u['starts_on_page'],
                                                                                        u['original_page'])})

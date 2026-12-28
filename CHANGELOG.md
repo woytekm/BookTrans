@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.132 — How a full page is fitted
+
+- **New area *Fitting* in the settings**, with a choice for text that is too long for its page: *closer letters or smaller type* (as before, and still the default), *closer letters only*, *smaller type only*, or *neither*.
+- **Neither** gives the whole book one size and one letter-spacing. Text that does not fit goes on on the next page, with the sub-headings on its way, and at the end of the chapter it gets an added page. The text always stays in reading order: from a left page it goes on on the right one, even when a heading stands at its top.
+- *Closer letters only* may bring the letters closer than before, as the size never changes.
+- The setting *Added pages* has moved from *Page and PDF* to *Fitting*. *Fit size and letter-spacing page by page* is gone; a book that had it switched off now has *smaller type only*, which does the same.
+- Captions, footnotes and headings are fitted as before.
+- Render the book again after changing it; nothing has to be read or translated again.
+
 ## 0.131 — Footnotes at one edge, page numbers without a patch
 
 - **Footnotes start at one left edge**, that of the text above them. The first line of a printed note is indented, so a note of one line stood further in than a longer one, and one that reached the right edge of the column was even set to the right.
