@@ -19,6 +19,7 @@ import evenscale
 import figure_edits as FE
 import layout as L
 import render as R
+import block_joins
 import moves as MV
 import render_overrides as RO
 import text_edits as TE
@@ -379,12 +380,29 @@ class RenderSession:
             state = 'turned into text by hand; not translated yet (pixels kept): translate this page'
         role = 'heading' if unit is not None and unit.get('kind') == 'heading' else b.get('role')      # layout.with_headings
         return {'block': bid, 'role': role, 'unit': uid, 'state': state, 'body': body, 'framed': framed, 'report': unit,
-                'figure': 'text' if b.get('from_figure') else None,
+                'figure': 'text' if b.get('from_figure') else None, 'joined': bool(b.get('joined_by')),
                 'adjustment': self.block_adjustment(bid),
                 'text': (self.trans['units'].get(uid) or {}).get('pl', '') if uid else '',
                 'edited': bool((self.trans['units'].get(uid) or {}).get('edited')) if uid else False,
                 'machine': self.has_machine(uid) if uid else False,
                 'lines_here': sum(1 for ln in pp.get('lines', []) if ln.get('block') == bid)}
+
+    # ------------------------------------------------------------ blocks joined by hand
+    def join(self, bid, step):
+        """Join block ``bid`` with the text block after (1) or before (-1) it, in the whole project (``block_joins.py``), then read and lay
+        out the book again.  ``block_joins.JoinError``: they cannot be joined, nothing was changed."""
+        return self._blocks_changed(lambda: block_joins.join(self.project, bid, step))
+
+    def split(self, bid):
+        """Take back the last join of block ``bid``; likewise."""
+        return self._blocks_changed(lambda: block_joins.split(self.project, bid))
+
+    def _blocks_changed(self, change):
+        with self.lock:                        # nothing may be saved from the old state in between
+            result = change()
+            self._load()
+            self._relayout()
+            return result
 
     # ------------------------------------------------------------ human text corrections
     def _align(self):

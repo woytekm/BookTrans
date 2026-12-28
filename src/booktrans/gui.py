@@ -637,6 +637,14 @@ class MainWindow(tk.Tk):
             w.load(keep_editor=True)
         return True
 
+    def why_not_change_blocks(self):
+        """Why text blocks cannot be joined or split now (a run is going, unsaved corrections), or None."""
+        for w in (getattr(self, 'run_window', None), getattr(getattr(self, 'render_window', None), 'run_window', None)):
+            if w is not None and w.winfo_exists() and w.run is not None and w.run.running:
+                return 'Wait until the running %s has finished.' % w.WHAT
+        dirty = [str(w.page_no) for w in self.windows.values() if w.dirty]
+        return 'Unsaved corrections on page %s: save them first (OCR correction window).' % ', '.join(dirty) if dirty else None
+
     def _can_close_windows(self):
         """False when the user cancels because a window has unsaved changes."""
         for w in (getattr(self, 'settings_window', None), getattr(self, 'scans_window', None)):

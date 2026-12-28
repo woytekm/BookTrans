@@ -128,6 +128,7 @@ write into it.
 | `src/booktrans/fontcheck.py` | which font matches the scan: specimens and a score per candidate (`RENDERING.md`) |
 | `src/booktrans/render_session.py`, `gui_render.py` | the render window: toolkit-free session (layout, drawing, adjustments) and the Tk window |
 | `src/booktrans/figure_edits.py` | toolkit-free: illustrations removed or turned into text by hand (`review/figure_edits.json`), one-off OCR of an area |
+| `src/booktrans/block_joins.py` | toolkit-free: text blocks joined by hand (`review/block_joins.json`), written into `document.json`; the document without them is `document.unjoined.json` |
 | `src/booktrans/footnotes.py` | footnotes told by mark, space and leading (stage 2 and layout); the half line above them; the marks of notes in the text; `DIGITS`, the raised digits (letters for Python) |
 | `src/booktrans/note_marks.py`, `note_digits.npz` | finds the raised signs of a text line in the page image and reads the digits (small numpy network); result per scan in `stages/<scan>/notes.json` |
 | `src/booktrans/note_match.py` | footnotes over the whole book (stage 4): series of numbers, note and mark, numbers into the text, a region per note, notes over a page break, open cases |

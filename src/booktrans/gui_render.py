@@ -156,6 +156,8 @@ class RenderWindow(tk.Toplevel):
         self._origin = (0, 0)
         self.sel = None                        # selected block id
         self._translating = False              # a unit is being sent to the model
+        self._joining = False                  # two blocks are being joined or split
+        self._say = self._select_after = None  # after that: a sentence for the status line, the block to select
         self.text_window = None                # the text of the selected block (gui_textblock.py)
         self.text_geometry = view_state.on_screen(last.get('text_window'), self.winfo_screenwidth(), self.winfo_screenheight())
         self._flow_job, self._flow_pages = None, set()
@@ -411,6 +413,15 @@ class RenderWindow(tk.Toplevel):
         ttk.Label(f, text='Text', font=('TkDefaultFont', 11, 'bold')).grid(row=13, column=0, columnspan=3, sticky='w', pady=(8, 0))
         self.text_btn = ttk.Button(f, text='Format text block\u2026', width=20, command=self.open_text)
         self.text_btn.grid(row=14, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        ttk.Label(f, text='One paragraph in pieces', font=('TkDefaultFont', 11, 'bold')).grid(row=15, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        jb = ttk.Frame(f)
+        jb.grid(row=16, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self.join_prev = ttk.Button(jb, text='Join to previous', width=14, command=lambda: self.join_block(-1))
+        self.join_prev.pack(side='left')
+        self.join_next = ttk.Button(jb, text='Join to next', width=14, command=lambda: self.join_block(1))
+        self.join_next.pack(side='left', padx=6)
+        self.split_btn = ttk.Button(f, text='Split again', width=14, command=self.split_block)
+        self.split_btn.grid(row=17, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self._block_state()
 
     # ------------------------------------------------------------------ status, loading, layout
@@ -497,11 +508,19 @@ class RenderWindow(tk.Toplevel):
             msg = '%d text(s) read again since the translation show the original: run the translation. ' % len(s.untranslated) + msg
         if s.carried:
             msg += '; %d adjustment(s) followed their block (the page was read again)' % len(s.carried)
+        if self._say:
+            msg, self._say = self._say + ' ' + msg, None
         self.status(msg, 'warn' if s.stale or s.untranslated else 'info')
         self._fill_tree()
         self._fill_book()
         self._fill_edits_row()
+        want, self._select_after = self._select_after, None
+        at = next((i for i, p in enumerate(s.doc['pages']) if any(b['block_id'] == want for b in p['blocks'])), None) if want else None
+        if at is not None and at != self.pi:
+            self.pi, self.nth = at, 0                        # joined to a block of another page: that is where it begins
         self.show_page(self.pi, self.nth)
+        if at is not None:
+            self.select_block(want)
 
     def moved(self):
         """Blocks of the page have another place (Move tab): its checks and its picture, without a new layout."""
@@ -903,6 +922,10 @@ class RenderWindow(tk.Toplevel):
         self.block_clear.configure(state='normal' if ok and set(info['adjustment']) - {'dx', 'dy'} else 'disabled')
         self.text_btn.configure(state='normal' if ok else 'disabled')
         fig = info.get('figure') if info else None
+        text = info is not None and not fig and not self._joining
+        for b in (self.join_prev, self.join_next):
+            b.configure(state='normal' if text else 'disabled')
+        self.split_btn.configure(state='normal' if text and info.get('joined') else 'disabled')
         self.fig_remove.configure(state='normal' if fig else 'disabled',
                                   text='Restore' if fig in ('removed', 'text') else 'Remove')
         self.fig_text.configure(state='normal' if fig else 'disabled',
@@ -1068,6 +1091,53 @@ class RenderWindow(tk.Toplevel):
             messagebox.showerror('Block adjustment', str(e), parent=self)
             return
         self._saved('Block %s' % self.sel)
+
+    # ------------------------------------------------------------------ one paragraph in pieces
+    def join_block(self, step):
+        """The selected block and the text block after (1) or before (-1) it become one paragraph, in the whole project."""
+        self._change_blocks(lambda bid: self.session.join(bid, step), 'Joining the blocks',
+                            lambda r: 'Joined with "%s". The two translations stand one after the other until this text is translated again '
+                                      '(Format text block\u2026 or Translate). Split again takes it back.' % r['with'])
+
+    def split_block(self):
+        """Take back the last join of the selected block."""
+        self._change_blocks(self.session.split, 'Splitting the block', lambda _r: 'The two blocks are apart again.')
+
+    def _change_blocks(self, work, doing, said):
+        if not self.sel or self._joining or self._translating or self._busy or not self._leave_text():
+            return
+        why = self.app.why_not_change_blocks()
+        if why:
+            messagebox.showinfo('Join blocks', why, parent=self)
+            return
+        bid = self.sel
+        self._joining = True
+        self._fill_block_tab()
+        self.move_tab.reset()
+        self._gen += 1
+        self._busy = self._loading = True
+        self.status('%s: the text is corrected and laid out again\u2026' % doing)
+
+        def done(r, err):
+            self._joining = False
+            if not self.winfo_exists():
+                return
+            self._busy = self._loading = False
+            if err is not None and self.session.plan is None:
+                self._error(err)                             # the new state cannot be read
+                return
+            if err is not None:
+                self._fill_block_tab()
+                msg = str(err) if isinstance(err, (ProjectError, ValueError, OSError)) else '%s: %s' % (type(err).__name__, err)
+                self.status('Nothing was changed: %s' % msg, 'warn')
+                return
+            self._say = said(r)
+            self._select_after = r['block']
+            self.app.reload()                                # the page views and the OCR correction windows
+            self._after_layout()
+            if self._new_settings:
+                self.settings_changed()
+        run_async(self, lambda: work(bid), done)
 
     # ------------------------------------------------------------------ illustrations
     def _figure_done(self, what):

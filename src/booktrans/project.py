@@ -401,6 +401,11 @@ class Project:
         return self.review_dir / 'figure_edits.json'
 
     @property
+    def joins_file(self):
+        """Text blocks joined by hand (``block_joins.py``)."""
+        return self.review_dir / 'block_joins.json'
+
+    @property
     def translation_dir(self):
         return self.root / 'translation'
 
@@ -495,7 +500,7 @@ class Project:
                 return p.lstat().st_size
             return sum(q.lstat().st_size for q in p.rglob('*') if q.is_file() or q.is_symlink()) if p.is_dir() else 0
         cache = self.translations_file.with_name('translations.cache.json')
-        review = [self.edits_file, self.decisions_file, self.overrides_file, self.text_edits_file, self.figure_edits_file,
+        review = [self.edits_file, self.decisions_file, self.overrides_file, self.text_edits_file, self.figure_edits_file, self.joins_file,
                   self.text_edits_file.with_name('text_edits.json.bak')]
         cand = [
             ('pipeline', 'Pipeline output (OCR, layout, document.json, corrected copy, figures, stages)',
@@ -604,6 +609,8 @@ class Project:
                '--ocr-scale', str(p['ocr_scale']), '--edge-margin', str(p.get('edge_margin', 'auto'))]
         if self.scans:
             cmd += ['--scan-settings', str(self.file)]
+        if self.joins_file.exists():
+            cmd += ['--joins', str(self.joins_file)]
         if p['ocrfix'] == 'off':
             cmd.append('--no-ocrfix')
         else:

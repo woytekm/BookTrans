@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 
+import illustrations
 import picture_numbers
 import scan_settings
 import typeface
@@ -113,25 +114,39 @@ def outdated(book_dir, stems):
 _BARE = {}                # document.json -> (its time and size, the scans picture_numbers.suspects found in it)
 
 
-def _without_caption(book_dir):
-    """The scans of the finished book with a picture whose caption may have been missed (the empty set without a book)."""
+def _found_in(book_dir, known, find):
+    """``find(document)`` for the finished book, kept in ``known`` until the document changes (the empty set without a book)."""
     path = Path(book_dir) / 'document.json'
     try:
         st = path.stat()
         key = (st.st_mtime_ns, st.st_size)
-        if _BARE.get(str(path), (None,))[0] != key:
-            _BARE[str(path)] = key, picture_numbers.suspects(json.loads(path.read_text(encoding='utf-8')))
-        return _BARE[str(path)][1]
+        if known.get(str(path), (None,))[0] != key:
+            known[str(path)] = key, find(json.loads(path.read_text(encoding='utf-8')))
+        return known[str(path)][1]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return set()
 
 
+def _without_caption(book_dir):
+    """The scans of the finished book with a picture whose caption may have been missed."""
+    return _found_in(book_dir, _BARE, picture_numbers.suspects)
+
+
+_SHADED = {}              # document.json -> (its time and size, the scans illustrations.shaded_pictures found in it)
+
+
+def _in_shade(book_dir):
+    """The scans of the finished book where a dark corner of the sheet was taken for a photograph."""
+    return _found_in(book_dir, _SHADED, lambda doc: illustrations.shaded_pictures(doc, book_dir))
+
+
 def outdated_why(book_dir, stems):
     """{scan: why it is ``outdated``}: ``version`` (read by an older reading), ``data`` (read by the present one, but before the
-    better data for Fraktur were installed) or ``caption`` (it has a picture without a caption, and was read before the program
-    looked again under such pictures)."""
+    better data for Fraktur were installed), ``shade`` (a dark corner of the sheet was taken for a picture) or ``caption`` (it has a
+    picture without a caption, and was read before the program looked again under such pictures)."""
     better = typeface.have_words() and typeface.load(book_dir).get('lang') == typeface.LANGS[typeface.FRAKTUR]
     out, bare = {}, _without_caption(book_dir)
+    shaded = None
     for stem in stems:
         if spread_state(book_dir, stem) != 'done':
             continue
@@ -140,8 +155,14 @@ def outdated_why(book_dir, stems):
             made = int(note['reading'])
             if made >= version.READING and better and not note.get('fraktur_words'):
                 out[stem] = 'data'
-            elif stem in bare and version.version_tuple(str(note.get('version') or '0.0')) < version.LOOKS_AGAIN:
-                out[stem] = 'caption'
+            else:
+                by = version.version_tuple(str(note.get('version') or '0.0'))
+                if by < version.SEES_SHADE and shaded is None:
+                    shaded = _in_shade(book_dir)                 # looks at pictures: only when a scan was read that long ago
+                if by < version.SEES_SHADE and stem in shaded:
+                    out[stem] = 'shade'
+                elif stem in bare and by < version.LOOKS_AGAIN:
+                    out[stem] = 'caption'
         except (OSError, ValueError, KeyError, TypeError):
             made = 0
         if made < version.READING:

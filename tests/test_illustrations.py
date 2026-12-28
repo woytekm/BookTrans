@@ -154,3 +154,51 @@ def test_a_labelled_drawing_beside_text_is_still_found():
         glyph_line(img, 440, 470, y, rng)
     found = ill.detect_line_art(img, 'R')
     assert len(found) == 1 and found[0]['bbox'][0] <= 152 and found[0]['bbox'][3] >= 498
+
+
+# ------------------------------------------------------------------ a corner of the sheet in shade
+def shaded_page(photo=False):
+    """A page of text whose paper gets dark towards the lower right corner, darker than the limit for a photograph."""
+    img, rng = text_page(y0=300, n_lines=45)
+    yy, xx = np.mgrid[0:img.shape[0], 0:img.shape[1]]
+    d = np.clip(1 - np.hypot((900 - xx) / 420.0, (1300 - yy) / 620.0), 0, 1)
+    out = img * (1 - 0.5 * d)
+    if photo:
+        noise = cv2.GaussianBlur(rng.integers(0, 255, (300, 260)).astype(np.float32), (0, 0), 9)
+        out[900:1200, 560:820] = 40 + 110 * (noise - noise.min()) / np.ptp(noise)
+    out = out.astype(np.uint8)
+    return cv2.cvtColor(out, cv2.COLOR_GRAY2RGB)
+
+
+def test_a_dark_corner_of_the_sheet_is_no_photograph(monkeypatch):
+    page = shaded_page()
+    assert ill.detect_tonal_images(page, 'R', (20, 20, 20, 20)) == []
+    monkeypatch.setattr(ill, '_paper_in_shade', lambda *_: False)        # it is dark enough for the fixed limit alone
+    assert len(ill.detect_tonal_images(page, 'R', (20, 20, 20, 20))) == 1
+
+
+def test_a_photograph_in_the_dark_corner_is_still_found():
+    got = ill.detect_tonal_images(shaded_page(photo=True), 'R', (20, 20, 20, 20))
+    x1, y1, x2, y2 = got[0]['bbox']
+    assert len(got) == 1 and x1 <= 565 and y1 <= 905 and x2 >= 815 and y2 >= 1195
+
+
+def test_scans_read_with_such_a_picture_are_offered_again(tmp_path):
+    import json
+    import spreads
+    import version
+    pages = []
+    for scan, photo, box in (('0001', False, [640, 900, 880, 1280]), ('0002', True, [560, 900, 820, 1200])):
+        cv2.imwrite(str(tmp_path / (scan + '.png')), shaded_page(photo)[:, :, 0])
+        pages.append({'page': len(pages) + 1, 'image': scan + '.png', 'source_tiff': scan + '.tif', 'width': 900, 'height': 1300, 'blocks': [
+            {'block_id': scan, 'kind': 'figure', 'role': 'illustration', 'detector': 'tonal', 'bbox': box, 'captions': ['c']}]})
+        s3 = tmp_path / 'stages' / scan / 's3'
+        s3.mkdir(parents=True)
+        (s3 / 'page_structure_stage3.json').write_text('{}')
+        (s3.parent / 'reading.json').write_text(json.dumps({'reading': version.READING, 'version': '0.135', 'fraktur_words': True}))
+    doc = {'pages': pages, 'units': []}
+    assert ill.shaded_pictures(doc, tmp_path) == {'0001'}
+    (tmp_path / 'document.json').write_text(json.dumps(doc))
+    assert spreads.outdated_why(tmp_path, ['0001', '0002']) == {'0001': 'shade'}
+    spreads.stamp_reading(tmp_path / 'stages' / '0001')
+    assert spreads.outdated_why(tmp_path, ['0001', '0002']) == {}

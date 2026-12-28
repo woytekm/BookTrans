@@ -38,6 +38,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import block_joins                     # noqa: E402
 import docmodel                        # noqa: E402
 from docmodel import build_document   # noqa: E402
 import evenscale                       # noqa: E402
@@ -82,11 +83,12 @@ def type_of_book(lang, tiffs, out, keep):
         raise SystemExit(str(e))
 
 
-def write_document(doc, face, out):
-    """``document.json`` with the typeface of the original; ``stages/typeface.json`` keeps it for ``--resume``."""
+def write_document(doc, face, out, joins=None):
+    """``document.json`` with the typeface of the original (``stages/typeface.json`` keeps it for ``--resume``) and with the text
+    blocks joined by hand (``joins``: the file of ``block_joins.py``)."""
     doc['typeface'], doc['ocr_lang'] = face['typeface'], face['lang']
     typeface.store(face, out)
-    (out / 'document.json').write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
+    block_joins.write_document(doc, out / 'document.json', joins)
 
 
 def step(n, title):
@@ -99,7 +101,7 @@ def readable(tiffs, scans):
 
 
 def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spread', resume=False, edge_margin='auto',
-            redo=False, scans=None):
+            redo=False, scans=None, joins=None):
     """One TIFF -> ``<out_root>/<tiff stem>/``.  With ``resume`` and stages 1-3 present they are kept and only stage 4
     and ``document.json`` are redone (as for a book); otherwise the folder is deleted and everything runs.  ``scans``:
     settings of single scans (``scan_settings.py``); a finished scan whose settings changed is redone."""
@@ -137,7 +139,7 @@ def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spr
     run([HERE / 'stage4.py', s3 / 'page_structure_stage3.json', '-o', s4])
     log.info('wrap', '=== building document.json and cropping figures ===')
     doc = build_document(json.loads((s4 / 'units.json').read_text(encoding='utf-8')), s1, out, tiff)
-    write_document(doc, face, out)
+    write_document(doc, face, out, joins)
     log.info('wrap', 'wrote %s' % (out / 'document.json'))
     docmodel.remove_old_page_images(doc, out)
     collect_debug_images(out, [(st, '')])
@@ -155,7 +157,7 @@ def collect_debug_images(out, stages):
 
 
 def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto', layout='spread', resume=False,
-                 edge_margin='auto', redo=(), scans=None):
+                 edge_margin='auto', redo=(), scans=None, joins=None):
     """Several spreads -> one document (stage 4 runs over all of them, in the order given).  ``redo``: stems of
     spreads whose stages are thrown away and run again although they are finished (implies ``resume`` for the rest).
     ``scans``: settings of single scans (``scan_settings.py``): finished ones whose settings changed are redone too, and
@@ -214,7 +216,7 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
         pg['stage1_dir'] = str(out / 'stages' / t.stem / 's1')
     log.info('wrap', '=== building document.json and cropping figures ===')
     doc = build_document(units_doc, None, out, name, book=True)
-    write_document(doc, face, out)
+    write_document(doc, face, out, joins)
     log.info('wrap', 'wrote %s (%d pages, %d units)' % (out / 'document.json', len(doc['pages']), len(doc['units'])))
     docmodel.remove_old_page_images(doc, out)
     collect_debug_images(out, [(out / 'stages' / t.stem, t.stem + '_') for _, t in book])
@@ -264,6 +266,7 @@ def main():
     ap.add_argument('--aggressive-ocr-fix', action='store_true', help='OCR correction: change everything that has a candidate, flag only very uncertain words')
     ap.add_argument('--edits', type=Path, help='OCR correction: unit_edits.json of the GUI (human texts, applied after the automatic correction)')
     ap.add_argument('--decisions', type=Path, help='OCR correction: ocr_decisions.json of the GUI (flags accepted or replaced by a human)')
+    ap.add_argument('--joins', type=Path, help='block_joins.json of the GUI: text blocks joined by hand into one paragraph')
     ap.add_argument('--ocr-suggest', action='store_true', help='OCR correction: also ask Hunspell for suggestions (slow, 3-8 s per hopeless word)')
     ap.add_argument('--translations', type=Path, help='translations JSON ({"units": {unit_id: {"pl": text}}}); if given, the pages are also rebuilt into <out>/<name>/render/')
     ap.add_argument('--background', choices=['paper', 'scan'], default='paper', help='for --translations: clean paper canvas or the scan with text wiped')
@@ -308,7 +311,7 @@ def main():
     if len(tiffs) > 1 and not a.separate:
         name = a.name or (folder.resolve().name if folder else '%s-%s' % (tiffs[0].stem, tiffs[-1].stem))
         out, doc = process_book(tiffs, a.output, name, a.lang, a.ocr_scale, a.scale, a.layout, a.resume, a.edge_margin,
-                                redo, scans)
+                                redo, scans, a.joins)
         jobs.append((name, out, doc))
     else:
         kept = [f for f in tiffs if not (scans.get(f.stem) or {}).get('leave_out')]
@@ -316,7 +319,7 @@ def main():
             raise SystemExit('every scan is left out (scan settings)')
         for f in kept:
             out, doc = process(f, a.output, a.lang, a.ocr_scale, a.scale, a.layout, a.resume, a.edge_margin,
-                               f.stem in redo, scans)
+                               f.stem in redo, scans, a.joins)
             jobs.append((f.name, out, doc))
     for label, out, doc in jobs:
         for p in doc['pages']:

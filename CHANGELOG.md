@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.136 — Joining text blocks, no picture in a dark corner
+
+- **Join to previous** and **Join to next** (render window, *Block* tab) make one paragraph of a text that was cut into pieces, also over a page break. The join holds for the whole project: OCR text, OCR correction, translation and render. Corrected words stay corrected.
+- The two translations stand one after the other until the paragraph is translated again; it counts as *to do* in *Translate*. A Polish text you corrected by hand is kept. Sizes and widths set for the pieces are put aside.
+- **Split again** takes back the last join, with everything that belonged to the pieces.
+- Joins are kept when the pipeline runs again (`review/block_joins.json`). When a page is read again and the pieces are not there any more, the join is left out.
+- **A dark corner of the sheet is no picture any more.** Where the paper itself lies in shade, the program used to take it for a photograph, cut off the ends of the lines there and split the paragraph beside it.
+- *Run pipeline* names the scans where this happened and offers to read them again. Only these: *Redo changed pages*. Pictures removed by hand there need nothing more.
+
 ## 0.135 — Added pages in the page list
 
 - In the render window every **added page has a row of its own** in the page list, in the order of the finished book: *210*, *210+*, *210+*, *212*. It has the fit of the page its text comes from, and its own number of lines. Before, all of them were shown side by side under *210*.

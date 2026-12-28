@@ -828,3 +828,38 @@ def test_the_render_window_has_no_book_tab_and_opens_the_settings(win):
     assert 'centered' in n.run_window.settings_lbl.cget('text')
     pump(app, lambda: not n._busy)
     n.run_window.close()
+
+
+def test_join_and_split_buttons(win, monkeypatch):
+    import block_joins as B
+    app, w = win
+    import test_block_joins
+    monkeypatch.setattr(B, '_correct', test_block_joins._correct)        # stage 5 without its dictionaries
+    fig = next(b['block_id'] for p in w.session.doc['pages'] for b in p['blocks'] if b['kind'] == 'figure')
+    assert str(w.join_next.cget('state')) == 'disabled'                  # nothing is selected
+    texts = {b['block_id']: (pi, b['unit_id']) for pi, p in enumerate(w.session.doc['pages']) for b in p['blocks']
+             if b['role'] == 'paragraph' and b.get('unit_id')}
+    pairs = [(a, B.neighbour(w.session.doc, a, 1)) for a in list(texts)[:-1]]
+    first, second = next((a, b) for a, b in pairs if b in texts and texts[b][0] == texts[a][0] and texts[b][1] != texts[a][1])
+    w.show_page(texts[first][0])
+    page = w.session.doc['pages'][w.pi]
+    n = len(page['blocks'])
+    w.select_block(first)
+    assert str(w.join_next.cget('state')) == 'normal' and str(w.split_btn.cget('state')) == 'disabled'
+    w.select_block(second)
+    w.join_prev.invoke()
+    assert str(w.join_next.cget('state')) == 'disabled'                  # one at a time
+    pump(app, lambda: not w._joining and not w._busy)
+    assert w.sel == first and 'Joined with' in w.status_lbl.cget('text') and len(w.session.doc['pages'][w.pi]['blocks']) == n - 1
+    assert str(w.split_btn.cget('state')) == 'normal'
+    pump(app, lambda: app.index is not None and second not in app.index.block)      # the main window shows it too
+    w.split_btn.invoke()
+    pump(app, lambda: not w._joining and not w._busy)
+    assert len(w.session.doc['pages'][w.pi]['blocks']) == n and str(w.split_btn.cget('state')) == 'disabled'
+    monkeypatch.setattr(app, 'why_not_change_blocks', lambda: 'Unsaved corrections')
+    with mock.patch('gui_render.messagebox.showinfo') as told:
+        w.join_next.invoke()
+    assert told.called and not w._joining
+    w.pi = next(i for i, p in enumerate(w.session.doc['pages']) if any(b['block_id'] == fig for b in p['blocks']))
+    w.select_block(fig)
+    assert str(w.join_next.cget('state')) == str(w.join_prev.cget('state')) == 'disabled'
