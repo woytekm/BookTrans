@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.130 — Footnotes and their numbers
+
+- The **raised numbers of footnotes** are read from the page images by a small reader of their own. The OCR turned them into odd signs (`Idzikowski"` for *Idzikowski¹⁶*), and the translation then had a wrong number or none.
+- **Notes and their numbers in the text are matched over the whole book**, whether it counts on through a chapter or starts again on every page. A digit that is hard to read is settled by the notes before and after it. A book without numbered notes stays as it is.
+- **Every note is a text of its own**: also one that ran on inside the note above it, or was taken for ordinary text. A note that goes on at the foot of the next page is translated as one text.
+- **The translation must keep the numbers.** An answer with a missing or a wrong number is asked for again.
+- **What stays unclear is shown**: the page list of the render window has *note* for a note without its number in the text, or a number without its note. Put the number in by hand (¹ ² ³ …) and the entry goes away.
+- "(il. 29)" in the text is no longer taken for the number of a footnote.
+- *Run pipeline* with *Keep finished spreads* is enough: no scan is read again. The OCR correction looks up all words once more, which takes a few minutes, for a long book perhaps a quarter of an hour. Then translate (only the texts that changed) and render. Your corrections stay; one that only put a number right is done now by itself.
+
 ## 0.129 — The dark edge of the scan
 
 - The **dark background of the scanner beside the paper** could be read as a scrap of text ("227" at the foot of an empty page). As it could not be translated, the page showed it as a dark strip, a piece of the original. Such a strip near an edge of the page is not drawn any more, and the centred layout does not place the page by it. Render the book again; nothing has to be read again.

@@ -35,7 +35,7 @@ CONF_CLEAR = 75.0
 LONG_MIXED = 7
 CONF_LONG_MIXED = 45.0
 
-TOKEN = re.compile(r"[^\W\d_]+")
+TOKEN = re.compile(r"[^\W\d_\u00b9\u00b2\u00b3\u2070-\u2079]+")
 _lex = None
 _lex_tried = False
 

@@ -128,6 +128,17 @@ This document distinguishes the intended pipeline from the currently implemented
     a paragraph much smaller than the book's text that opens with a figure number and capitals is a caption
     (`captions_on_plates`). A caption of 4+ lines at body glyph height counts as
     a body paragraph for linking (stage 2 sometimes takes the text under a plate for its caption).
+    **Footnote numbers** (0.130, before the linking): OCR loses them, so they are read from the page images of stage 1; no scan has
+    to be read again, and a scan without its images keeps the OCR text. `note_marks.read_scan` looks at every text line at full
+    resolution: letters give the base line and the x-height, and a sign that ends more than 0.2 x-heights above the base line
+    and is 0.4 to 1.15 high is a candidate (pieces of a broken digit are joined, `mended`). A network of 64 hidden cells reads it as 0-9 or
+    "no digit" (`note_digits.npz`, trained by `tools/note_digits/train.py`; on pages it had not seen 343 of 345 digits, none taken for
+    another). `note_match.py` then decides over the whole book: the likeliest *series* of the numbers at line starts (each one more than
+    the last, or 1 again), the *mark* of each note in the text of its page or the next (`tie`: the pairs that fit best and keep the order), and
+    a note not seen at the foot from its mark in the text (`expected`). With fewer than 3 notes, fewer than half of
+    them tied, or most of the clear numbers belonging to no note, nothing is changed (`LEAST_TIED`, `LEAST_KNOWN`). `write` and `tail` put the number in the place
+    of what the OCR made of it, in `words` and `text`; `cut` makes each note a region (`<id>-n2`, ...); `chain` links a note that goes on.
+    On two books: 98 of 100 and 25 of 25 notes read and tied; notes marked with stars are left as they are.
 9. Serialize page/region/line information to JSON and draw a diagnostic overlay.
 10. `docmodel.py` builds `document.json` (layout, typography, reading-ordered blocks, figure crops, page marks/rules, translation units).
     Figure crops stop at a caption touching the picture (`captions.clip_mask`), so no old caption is pasted back.

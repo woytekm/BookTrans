@@ -29,7 +29,7 @@ SCHEMA = '1.0'
 RUN = 3                                       # words in a row, around the place, that old and new text must share
 SHARE = .3                                    # of the word triples of the shorter text: the least for "the same passage"
 _WORD = re.compile(r'\S+')
-_PIECE = re.compile(r'[^\W_]+', re.U)         # the pieces ``ocrfix`` counts for a flag key (a hyphen separates them)
+_PIECE = re.compile(r'[^\W_\u00b9\u00b2\u00b3\u2070-\u2079]+', re.U)         # the pieces ``ocrfix`` counts for a flag key (a hyphen separates them)
 
 
 # ------------------------------------------------------------------ the old texts
@@ -86,10 +86,23 @@ def _words(text):
     return tuple(m.span() for m in _WORD.finditer(text))
 
 
+_RAISED = re.compile('[\u00b9\u00b2\u00b3\u2070-\u2079]')
+
+
+def _core(word):
+    """A word up to its last letter or digit: ``Idzikowski"`` and ``Idzikowski\u00b9\u2076`` are the same word."""
+    return re.sub(r'(?:[^\w]|[\u00b9\u00b2\u00b3\u2070-\u2079])+$', '', word) or word
+
+
 @functools.lru_cache(maxsize=512)
 def _align(old, new):
-    """Word number in ``old`` -> word number in ``new``, for the words both have."""
+    """Word number in ``old`` -> word number in ``new``, for the words both have.  Where the new reading has the raised
+    numbers of footnotes, which the old one had as odd signs, only the words themselves are compared."""
     a, b = [old[s:e] for s, e in _words(old)], [new[s:e] for s, e in _words(new)]
+    if _RAISED.search(new) and not _RAISED.search(old):
+        there = set(b)                                          # ``1%`` before a note is its number now
+        a = ['#' if re.fullmatch(r'[\W\d]{1,4}', w) and w not in there else _core(w) for w in a]
+        b = ['#' if re.fullmatch(r'\W*[\u00b9\u00b2\u00b3\u2070-\u2079]+\W*', w) else _core(w) for w in b]
     return {m.a + k: m.b + k for m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
             for k in range(m.size)}
 
@@ -186,6 +199,10 @@ def place_change(old, change, now, human=''):
     if put and any(words[s:e] == put for s, e in spans):
         return ()
     s, e = spans[0]
+    if words[s:e] != gone and len(gone) == len(put) == 1 and e - s == 1 and _RAISED.search(words[s]) \
+            and _core(words[s]) in (_core(gone[0]), _core(put[0])):              # the word is the same, its footnote number is read now
+        own = words[s][len(_core(words[s])):]
+        return () if _core(put[0]) == _core(words[s]) else (b[s][0], b[s][1], _core(put[0]) + own)
     if words[s:e] != gone:
         return None if gone or put or left is None or right is None else ()
     if not gone and (left is None and s > 0 or right is None and e < len(b)):

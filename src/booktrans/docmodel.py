@@ -187,6 +187,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
                 b[key] = r[key]
         if r.get('anchor') == 'center':
             b['typography'].update(alignment='center', alignment_measured=True)
+        if r.get('note'):                          # a numbered footnote (note_match.py): never running text, whatever its size
+            b['note'] = True
         if r.get('marked'):
             b['marked'] = True
             if areas.set_apart(r, figs):
@@ -343,4 +345,5 @@ def build_document(units_doc, stage1_dir, out_dir, source_file, book=False):
         units.append(d)
     return {'schema_version': SCHEMA, 'source_file': str(source_file),
             'coordinate_system': 'pixels of each page image (deskewed, working scale); multiply by page.scale for page.image_full',
-            'pages': pages, 'units': units}
+            'pages': pages, 'units': units,
+            **({'notes': units_doc['notes']} if units_doc.get('notes') else {})}

@@ -128,7 +128,10 @@ write into it.
 | `src/booktrans/fontcheck.py` | which font matches the scan: specimens and a score per candidate (`RENDERING.md`) |
 | `src/booktrans/render_session.py`, `gui_render.py` | the render window: toolkit-free session (layout, drawing, adjustments) and the Tk window |
 | `src/booktrans/figure_edits.py` | toolkit-free: illustrations removed or turned into text by hand (`review/figure_edits.json`), one-off OCR of an area |
-| `src/booktrans/footnotes.py` | footnotes told by mark, space and leading (stage 2 and layout); the half line above them; the marks of notes in the text |
+| `src/booktrans/footnotes.py` | footnotes told by mark, space and leading (stage 2 and layout); the half line above them; the marks of notes in the text; `DIGITS`, the raised digits (letters for Python) |
+| `src/booktrans/note_marks.py`, `note_digits.npz` | finds the raised signs of a text line in the page image and reads the digits (small numpy network); result per scan in `stages/<scan>/notes.json` |
+| `src/booktrans/note_match.py` | footnotes over the whole book (stage 4): series of numbers, note and mark, numbers into the text, a region per note, notes over a page break, open cases |
+| `tools/note_digits/` | trains `note_digits.npz` from `samples.npz` (`train.py`, `--check`); add samples here for another typeface |
 | `src/booktrans/moves.py`, `gui_move.py` | blocks moved by hand: what can be moved, placing it on a finished layout; the *Move* tab of the render window |
 | `src/booktrans/render_overrides.py` | toolkit-free: human adjustments of blocks and pages (`review/render_overrides.json`), hash-tied; they follow their block when a page is read again |
 | `src/booktrans/wordstore.py` | words the OCR correction has looked up, kept between runs (`ocr_words.json`) |

@@ -29,6 +29,7 @@ import first_letter
 import flow
 import footnotes
 import moves
+import note_match
 import picture_numbers
 import vertical
 from captions import begins
@@ -1576,7 +1577,7 @@ def check_plan(doc, plan):
             out.append({'page': u['starts_on_page'], 'kind': 'drift', 'unit': u['unit'], 'block': None, 'with': None,
                         'detail': '%s starts on page %s, in the original on page %s' % (u['unit'], u['starts_on_page'],
                                                                                        u['original_page'])})
-    out += picture_numbers.checks(doc)
+    out += picture_numbers.checks(doc) + note_match.checks(doc)
     summary = {}
     for c in out:
         summary.setdefault(str(c['page']), {}).setdefault(c['kind'], 0)

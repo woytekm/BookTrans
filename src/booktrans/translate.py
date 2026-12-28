@@ -41,6 +41,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import glossary as G   # noqa: E402
+import footnotes       # noqa: E402
 import log             # noqa: E402
 
 ROOT = HERE.parent.parent
@@ -80,16 +81,24 @@ def last_sentence(text, limit=300):
 CONTEXT = 'For continuity, the preceding text of the book ended with this sentence (do not translate it):\n"%s"'
 
 
-def kind_hint(kind, upper):
+def kind_hint(kind, upper, text=''):
+    marks = note_numbers(text)
     return KIND_HINT.get(kind, 'a text') + (
-        '; it is set in capitals in the original: answer in normal upper/lower case' if upper else '')
+        '; it is set in capitals in the original: answer in normal upper/lower case' if upper else '') + (
+        '; the raised digits %s are numbers of footnotes: keep each one, unchanged, at the word it belongs to' % ' '.join(marks) if marks else '')
+
+
+def note_numbers(text):
+    """The raised numbers of footnotes in a text, sorted: ``¹ ¹⁶`` (``<sup>1</sup>`` counts, too)."""
+    text = re.sub(r'<sup>\s*(\d+)\s*</sup>', lambda m: footnotes.raised(m.group(1)), text or '')
+    return sorted(re.findall('[%s]+' % footnotes.DIGITS, text))
 
 
 def build_prompt(base, rules, glossary_block, kind, upper, text, context=None, remark=None):
     parts = [base, rules]
     if glossary_block:
         parts.append(glossary_block)
-    parts.append('This text is %s.' % kind_hint(kind, upper))
+    parts.append('This text is %s.' % kind_hint(kind, upper, text))
     if context:
         parts.append(CONTEXT % context)
     if remark:
@@ -114,7 +123,7 @@ def build_package(base, rules, items, done=()):
     if done:
         parts.append('These texts of the same page are translated already. Keep to their names and terms, and do not answer them:\n'
                      + json.dumps([{'de': de, 'pl': pl} for de, pl in done], ensure_ascii=False, indent=0))
-    rows = [{'n': n, 'kind': kind_hint(it['role'], it['upper']), 'de': it['text']} for n, it in enumerate(items, 1)]
+    rows = [{'n': n, 'kind': kind_hint(it['role'], it['upper'], it['text']), 'de': it['text']} for n, it in enumerate(items, 1)]
     parts.append('Texts to translate: %d separate texts of one page of the book, as a JSON list in reading order; "kind" says what '
                  'each one is. Use the others as context, but translate each one for itself: never move words from one text to '
                  'another, never join or skip any, even when one breaks off or looks damaged.\n'
@@ -446,6 +455,10 @@ def problems(src, pl, hits):
     if bad:
         found.append('punctuation: ' + ', '.join(bad))
         fixes.append('Fix the punctuation: ' + '; '.join(PUNCT_FIX[k] for k in bad) + '.')
+    want, got = note_numbers(src), note_numbers(pl)
+    if want and want != got:
+        found.append('footnote numbers %s, not %s' % (' '.join(got) or 'missing', ' '.join(want)))
+        fixes.append('Keep the raised numbers of the footnotes exactly as they are, each one once, at the word it belongs to: %s.' % ' '.join(want))
     if digits(src) != digits(pl):
         found.append('digits differ (%s vs %s)' % (' '.join(digits(src)), ' '.join(digits(pl))))
     return found, (' '.join(fixes) if fixes else None)

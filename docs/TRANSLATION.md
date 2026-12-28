@@ -107,7 +107,9 @@ What it does for every unit with `translation_status: translate` (excluded and r
    which the rules keep untranslated and in italics; any other tag or Markdown emphasis is a problem). Glossary, length,
    punctuation and markup problems trigger up to `--retries` (default 2) repeats of
    the request with an `IMPORTANT:` remark naming the problem; digit differences are only reported (OCR
-   often misreads digits in the source);
+   often misreads digits in the source). The raised numbers of footnotes are different (0.130, `note_numbers`): they are
+   read from the image, so when the source has some, the answer must have the same ones, or it is asked for again; the
+   kind of text names them (`kind_hint`, not part of the cache key: other texts are not translated again);
 5. output `translations.json` in the format above plus, per unit, `glossary` (what was given) and `flags`
    (problems left, glossary entries that were *not* given because they are disputed or ambiguous), and a
    `notes` summary; it is rewritten after every unit.

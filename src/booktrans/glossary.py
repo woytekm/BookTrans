@@ -47,7 +47,12 @@ def norm(s):
 
 
 def words(s):
-    return re.findall(r"[^\W\d_]+(?:[-'][^\W\d_]+)*", s)
+    return re.findall(r"[^\W\d_]+(?:[-'][^\W\d_]+)*", without_marks(s))
+
+
+def without_marks(s):
+    """Text without the raised numbers of footnotes, which would count as letters of the word before them."""
+    return re.sub('[\u00b9\u00b2\u00b3\u2070-\u2079]+', ' ', s)
 
 
 # ---------------------------------------------------------------- files
@@ -235,7 +240,7 @@ def unknown_names(text, matcher, known_hits):
     """Capitalised words in mid-sentence that are not in the glossary: candidates for missing place names."""
     out = []
     covered = {norm(m.split(' (')[0]) for _, m in known_hits}
-    for m in re.finditer(r'(?<![.!?]\s)(?<!^)\b([A-ZÄÖÜ][a-zäöüß]{3,}(?:\s+[A-ZÄÖÜ]{1,3}\b)?)', text):
+    for m in re.finditer(r'(?<![.!?]\s)(?<!^)\b([A-ZÄÖÜ][a-zäöüß]{3,}(?:\s+[A-ZÄÖÜ]{1,3}\b)?)', without_marks(text)):
         w = m.group(1)
         n = norm(w.split()[0])
         if n in covered or n in matcher.places or any(n in t[0] for t in matcher.terms):
@@ -294,6 +299,7 @@ def main():
         known = {norm(n) for e in m.entries for n in e['_names']}
         cnt, ex = Counter(), {}
         for uid, role, text in _units(doc):
+            text = without_marks(text)
             for mt in re.finditer(r'(?<![.!?:]\s)(?<!^)\b([A-ZÄÖÜ][a-zäöüß]{6,})\b', text):
                 w = mt.group(1); n = norm(w)
                 if n in known or any(k in n for k in known if len(k) >= 6):
