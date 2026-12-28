@@ -186,6 +186,33 @@ def test_added_pages_are_drawn_saved_and_removed_again(tmp_path):
     assert added.names({'added': []}) == []
 
 
+def _before_an_empty_page(tmp_path, chars):
+    doc, tr = _too_much(tmp_path, 'LL', chars)
+    empty = dict(doc['pages'][0], page=2, side='R', spread=1, blocks=[])
+    doc['pages'][1].update(page=3, spread=2)
+    doc['pages'].insert(1, empty)
+    return doc, tr
+
+
+@pytest.mark.parametrize('chars, want', [(2700, [('R', 1)]), (7000, [('R', 1), ('L', None), ('R', None)])])
+def test_the_empty_right_page_takes_the_text_first(tmp_path, chars, want):
+    doc, tr = _before_an_empty_page(tmp_path, chars)
+    plan = _plan(doc, **tr)
+    assert [(s['side'], s.get('instead')) for s in plan['added']] == want and added.instead(plan, 1) is plan['added'][0]
+    assert _same(_words_of(plan, 'u1') + _sheet_words(plan, 'u1'), tr['u1'])
+    assert len(added.bound_after(plan, 1)) == len(added.names(plan)) == len(want) - 1
+
+
+def test_the_page_that_took_the_text_is_saved_in_the_place_of_the_empty_one(tmp_path):
+    doc, tr = _before_an_empty_page(tmp_path, 2700)
+    trans, out = {'units': {u: {'pl': t} for u, t in tr.items()}}, tmp_path / 'out'
+    names, _ = R.render(doc, trans, out, _fonts(), ink=(0, 0, 0), resolution='work', pdf='book.pdf')
+    assert names == ['page_001_L.png', 'page_002_R.png', 'page_003_L.png']
+    assert Image.open(out / names[1]).convert('L').getextrema()[0] < 100 and (out / 'book.pdf').read_bytes().count(b'/Type /Page ') == 3
+    names, _ = R.render(doc, trans, out, _fonts(), ink=(0, 0, 0), resolution='work', pages=[0])
+    assert names == ['page_001_L.png', 'page_002_R.png']                    # the text that went on comes with its page
+
+
 @pytest.mark.parametrize('x, after', [(40, True), (570, False)])
 def test_an_added_page_has_a_plus_beside_its_number(x, after):
     number = Image.new('RGB', (30, 20), 'white')

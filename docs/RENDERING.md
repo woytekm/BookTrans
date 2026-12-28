@@ -121,7 +121,8 @@ and up to `SHORT_REST` (5) lines cost extra (`COST_REST`), so they are kept on t
 starts with running text (`Flow._goes_on`). Before a heading, a chapter that begins on the next page, a page with only a picture, the end of the section or of the
 book, what has no place goes on a page of its own that follows in the book: same paper, size and margins as the nearest well filled page, and the
 **same page number** as the page the text comes from, with a plus sign after it (`added._plus`, since 0.133: *208+*). `book` (default): a book of spreads gets a whole spread, its text on the left page (the right one stays empty
-unless the left one is full), so that left and right pages stay left and right; a book of single pages gets a page. `page`: always one page. `none`: as before, below
+unless the left one is full), so that left and right pages stay left and right. Is the right page beside a too full left one empty in the original
+(`added.empty_right`: nothing on it but scan noise), the text goes there first (0.134): that sheet has `instead`, the index of the empty page, and is drawn by `draw_page` and saved under its name; a book of single pages gets a page. `page`: always one page. `none`: as before, below
 the text of the page (flagged `overflow`). When a text before a heading has no room, the heading and what follows it go along. A paragraph that went on on the next
 page in print still does. The pages of the document keep their numbers and places, the added ones are listed in `plan['added']`; files are named
 `page_012_L_added1.png`, and the PDF has them in their place.

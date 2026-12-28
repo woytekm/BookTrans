@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.134 — No empty page before an added one
+
+- When the text of a left page overflows and the **right page beside it is empty** in the original, the text goes on on that page, with the number and the plus sign of an added page (*208*, *208+*). It used to stay empty, and the text went on after it. Only what that page cannot hold gets an added spread.
+- The number on an added page stands at the edge of its text, also when the page it comes from was scanned a little further to the side.
+- Render the book again; nothing has to be read or translated again.
+
 ## 0.133 — A plus sign on added pages
 
 - An **added page** has a plus sign after its page number (*208+*), so that it is not taken for the printed page with the same number. The empty page of an added spread has it, too.

@@ -605,6 +605,9 @@ class RenderWindow(tk.Toplevel):
                                    else '\nChosen automatically.'))
         else:
             txt = 'No body text on this page (plates, captions only).'
+        taken = added.instead(s.plan, self.pi)
+        if taken:
+            txt = 'Empty in the original. Here stand %d line(s) that page %s has no place for.' % (len(taken['lines']), s.page_label(taken['source']))
         more = sum(len(a['lines']) for a in added.shown_with(s.plan, self.pi))
         if more:
             txt += '\n%d line(s) have no place here: they stand on an added page with the same number, shown beside this one.' % more
