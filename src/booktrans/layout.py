@@ -18,8 +18,11 @@ Headings, captions, bylines and footnotes are set in their original block ("fixe
 """
 import math
 import re
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 import areas
 import first_letter
@@ -185,6 +188,40 @@ def _edge_strip(page, block):
     t = re.sub(r'\s+', '', block.get('text') or '')
     return len(t) >= 4 and len(set(t)) == 1 and (block['bbox'][1] < 0.04 * page['height'] or
                                                  block['bbox'][3] > 0.96 * page['height'])
+
+
+OUTER = 0.08                     # of the page, from each edge: where the scanner's background can show beside the paper
+DARK = 0.45                      # x the paper's brightness: darker is background or print
+DARK_PART = 0.5                  # of a block's area: more dark than this is no print (letters on their box stay below a third)
+
+
+@lru_cache(maxsize=512)
+def _dark_part(path, changed, box, size):
+    """The part of ``box`` (in a page of ``size``) of the page image ``path`` that is as dark as the background of the scan."""
+    with Image.open(path) as im:
+        g = np.asarray(im.convert('L'))
+    fx, fy = g.shape[1] / size[0], g.shape[0] / size[1]
+    r = g[max(0, int(box[1] * fy)):int(box[3] * fy) + 1, max(0, int(box[0] * fx)):int(box[2] * fx) + 1]
+    return float((r < DARK * np.percentile(g, 75)).mean()) if r.size else 0.0
+
+
+def off_paper(doc, page, block):
+    """The dark edge of the scan beside the paper that was read as a scrap of text ("227" on an empty page): nothing of the book, so
+    it is not drawn.  Only what stage 4 left out as noise or unreadable, near an edge of the page, and mostly dark."""
+    if block['kind'] != 'text' or block.get('marked'):
+        return False
+    if _edge_strip(page, block):
+        return True
+    x1, y1, x2, y2 = block['bbox']
+    w, h = page.get('width') or 0, page.get('height') or 0
+    if block.get('translation_status') != 'exclude' or not page.get('image') or not doc.get('_dir') or not w or not h or \
+            not (x1 < OUTER * w or x2 > (1 - OUTER) * w or y1 < OUTER * h or y2 > (1 - OUTER) * h):
+        return False
+    path = Path(doc['_dir']) / page['image']
+    try:
+        return _dark_part(str(path), path.stat().st_mtime_ns, (x1, y1, x2, y2), (w, h)) > DARK_PART
+    except OSError:
+        return False
 
 
 def _even_grid(slots, pitch):
@@ -1566,13 +1603,13 @@ def make_plan(doc, trans, fonts, settings=None):
                       for pi, p in enumerate(doc['pages'])],
             'report': report}
 
-    # scan noise read as text: dropped outside the text column (page edges), kept as pixels inside it (a figure
+    # scan noise read as text: dropped outside the text column and off the paper (page edges), kept as pixels inside it (a figure
     # number, a page number); never typeset, never part of a unit's flow
     noise = set()
     for pi, page in enumerate(doc['pages']):
         cols = page['layout'].get('columns') or []
         for b in page['blocks']:
-            strip = b['kind'] == 'text' and _edge_strip(page, b)
+            strip = off_paper(doc, page, b)
             if b['kind'] == 'text' and (strip or is_noise(b)):
                 noise.add(b['block_id'])
                 outside = cols and (b['bbox'][2] < cols[0]['left'] - 20 or b['bbox'][0] > cols[-1]['right'] + 20)
