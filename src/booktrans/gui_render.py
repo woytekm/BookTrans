@@ -65,6 +65,11 @@ def fit_text(body):
     return ', '.join(parts) or 'base'
 
 
+def row_id(pi, nth=0):
+    """The row of a page in the page list: '209', and '209+1', '209+2' for the pages added for its text."""
+    return '%d+%d' % (pi, nth) if nth else str(pi)
+
+
 def checks_text(counts):
     return ' '.join('%s %d' % (CHECK_SHORT[k], counts[k]) for k in CHECK_KINDS if counts.get(k))
 
@@ -132,6 +137,7 @@ class RenderWindow(tk.Toplevel):
         self.minsize(900, 560)
         self.session = RenderSession(project)
         self.pi = 0
+        self.nth = 0                           # 0: the page itself; 1, 2 …: that page added for its text (added.of)
         self._want_page = page or True         # page number to open at (selected in the main window); True: where it was left
         self._sashes_set = False
         self._opened_with, self._last = page, view_state.load(project)      # how the window was left, in this project
@@ -145,6 +151,7 @@ class RenderWindow(tk.Toplevel):
         self._scroll = last.get('scroll') if zoom is not None else None
         self._scale = 1.0
         self._img = self._photo = None
+        self._drawn = None                     # (pi, nth) of the picture on the canvas
         self._panels = []                      # [(kind, x offset in the image, (dx, dy) content shift in working px)]
         self._origin = (0, 0)
         self.sel = None                        # selected block id
@@ -494,14 +501,12 @@ class RenderWindow(tk.Toplevel):
         self._fill_tree()
         self._fill_book()
         self._fill_edits_row()
-        self.show_page(self.pi)
+        self.show_page(self.pi, self.nth)
 
     def moved(self):
         """Blocks of the page have another place (Move tab): its checks and its picture, without a new layout."""
         self._fill_tree()
-        if self.tree.exists(str(self.pi)):
-            self.tree.selection_set(str(self.pi))
-            self.tree.see(str(self.pi))
+        self._select_row()
         self._fill_page_tab()
         self._fill_block_tab()
         self._schedule_redraw(10)
@@ -532,7 +537,7 @@ class RenderWindow(tk.Toplevel):
             c = r['checks']
             tag = 'fail' if c.get('collision') or c.get('overflow') else ('warn' if c.get('drift') or c.get('blank') or c.get('caption') or c.get('note') else '')
             fit = fit_text(body) + (' *' if r['adjusted'] else '')
-            self.tree.insert('', 'end', iid=str(r['index']), values=(r['page'], r['side'], r['lines'], fit,
+            self.tree.insert('', 'end', iid=row_id(r['index'], r['nth']), values=(r['page'], r['side'], r['lines'], fit,
                                                                       checks_text(c)), tags=(tag,) if tag else ())
 
     def _fill_book(self):
@@ -558,34 +563,56 @@ class RenderWindow(tk.Toplevel):
     def go(self, delta):
         if self.session.doc is None:
             return
-        n = self.pi + delta
-        if 0 <= n < self.session.page_count():
-            self.show_page(n)
+        rows = self._rows()
+        n = self._place_of(self.pi, self.nth) + delta
+        if 0 <= n < len(rows):
+            self.show_page(*rows[n])
 
     def _tree_select(self):
         sel = self.tree.selection()
-        if sel and int(sel[0]) != self.pi:
-            self.show_page(int(sel[0]), from_tree=True)
+        if sel and sel[0] != row_id(self.pi, self.nth):
+            pi, _, nth = sel[0].partition('+')
+            self.show_page(int(pi), int(nth or 0), from_tree=True)
 
-    def show_page(self, pi, from_tree=False):
+    def _rows(self):
+        """[(page index, nth added page of it or 0)] as the pages follow each other in the book."""
+        return added.in_order(self.session.plan, self.session.page_count())
+
+    def _place_of(self, pi, nth):
+        """The row of a page: its own, else (an added page that is gone, an empty page that took text) the one in its place."""
+        rows = self._rows()
+        if (pi, nth) not in rows:
+            taken = added.instead(self.session.plan, pi)
+            pi, nth = next(((p, n) for p, n in rows if taken and added.of(self.session.plan, p, n) is taken), (pi, 0))
+        return rows.index((pi, nth))
+
+    def _select_row(self):
+        row = row_id(self.pi, self.nth)
+        if self.tree.exists(row):
+            self.tree.selection_set(row)
+            self.tree.see(row)
+
+    def show_page(self, pi, nth=0, from_tree=False):
         s = self.session
-        if pi != self.pi:
-            if not self._leave_text():
-                if self.tree.exists(str(self.pi)):
-                    self.tree.selection_set(str(self.pi))
-                return
+        if s.plan is not None:
+            pi, nth = self._rows()[self._place_of(pi, nth)]
+        if (pi, nth) != (self.pi, self.nth):
+            if pi != self.pi:
+                if not self._leave_text():
+                    self._select_row()
+                    return
+                self.sel = None
             self.move_tab.page_left()
-            self.sel = None
-            self.pi = pi
-        if not from_tree and self.tree.exists(str(pi)):
-            self.tree.selection_set(str(pi))
-            self.tree.see(str(pi))
+            self.pi, self.nth = pi, nth
+        if not from_tree:
+            self._select_row()
         if s.plan is None:                                   # being laid out: shown when that is done
             return
-        self.prev_btn.configure(state='normal' if pi > 0 else 'disabled')
-        self.next_btn.configure(state='normal' if pi < s.page_count() - 1 else 'disabled')
+        at, count = self._place_of(pi, nth), len(self._rows())
+        self.prev_btn.configure(state='normal' if at > 0 else 'disabled')
+        self.next_btn.configure(state='normal' if at < count - 1 else 'disabled')
         page = s.doc['pages'][pi]
-        self.head.configure(text='Page %s   (%d of %d)%s' % (s.page_label(pi), pi + 1, s.page_count(),
+        self.head.configure(text='Page %s   (%d of %d)%s' % (s.page_label(pi, nth), at + 1, count,
                                                           '   source %s' % page['source_tiff'] if page.get('source_tiff') else ''))
         self._fill_page_tab()
         self._fill_block_tab()
@@ -605,23 +632,32 @@ class RenderWindow(tk.Toplevel):
                                    else '\nChosen automatically.'))
         else:
             txt = 'No body text on this page (plates, captions only).'
-        taken = added.instead(s.plan, self.pi)
-        if taken:
-            txt = 'Empty in the original. Here stand %d line(s) that page %s has no place for.' % (len(taken['lines']), s.page_label(taken['source']))
+        sheet = added.of(s.plan, self.pi, self.nth)
+        own = s.page_label(self.pi)
         more = sum(len(a['lines']) for a in added.shown_with(s.plan, self.pi))
-        if more:
-            txt += '\n%d line(s) have no place here: they stand on an added page with the same number, shown beside this one.' % more
+        if sheet:
+            txt = ('Added page: %d line(s) that page %s has no place for.' % (len(sheet['lines']), own) if sheet['lines'] else
+                   'Added page, empty: the other side of the added sheet.')
+            if 'instead' in sheet:
+                txt += ' It takes the place of page %s, which is empty in the original.' % s.page_label(sheet['instead'])
+            txt += '\nThe values below are those of page %s.' % own
+        elif more:
+            txt += '\n%d line(s) have no place here: they stand on an added page, %s+ in the list.' % (more, s.doc['pages'][self.pi]['page'])
         self.page_info.configure(text=txt)
         self.pv_size.set('' if 'size_factor' not in adj else str(adj['size_factor']))
         self.pv_track.set('' if 'track_delta_em' not in adj else str(adj['track_delta_em']))
         self.pv_end.set(bool(adj.get('section_end')))
         self.checks.delete(*self.checks.get_children())
-        for i, c in enumerate(s.checks_for(self.pi)):
+        for i, c in enumerate(self._checks_here()):
             self.checks.insert('', 'end', iid=str(i), values=(c['kind'], c['detail']), tags=(c['kind'],))
+
+    def _checks_here(self):
+        """The checks of the shown page; those of a page are not repeated on the pages added after it."""
+        return self.session.checks_for(self.pi) if self.session.plan and not self.nth else []
 
     def _selected_check(self):
         sel = self.checks.selection()
-        checks = self.session.checks_for(self.pi) if self.session.plan else []
+        checks = self._checks_here()
         return checks[int(sel[0])] if sel and int(sel[0]) < len(checks) else None
 
     def _check_select(self):
@@ -636,8 +672,9 @@ class RenderWindow(tk.Toplevel):
         self._overlay()
 
     # ------------------------------------------------------------------ drawing
-    def _work_size(self):
-        p = self.session.doc['pages'][self.pi]
+    def _work_size(self, kind='original'):
+        sheet = added.of(self.session.plan, self.pi, self.nth) if kind == 'rebuilt' else None
+        p = self.session.doc['pages'][sheet['like'] if sheet else self.pi]
         if p.get('width') and p.get('height'):
             return p['width'], p['height']
         with Image.open('%s/%s' % (self.session.doc['_dir'], p['image'])) as im:
@@ -646,8 +683,6 @@ class RenderWindow(tk.Toplevel):
     def _fit_scale(self):
         w, h = self._work_size()
         n = 2 if self.view.get() == 'both' else 1
-        if self.view.get() != 'original':
-            n += len(added.shown_with(self.session.plan, self.pi))
         cw, ch = max(self.canvas.winfo_width(), 100), max(self.canvas.winfo_height(), 100)
         return max(ZOOM_MIN, min((cw - 8 - GAP * (n - 1)) / (w * n), (ch - 8) / h))
 
@@ -664,22 +699,15 @@ class RenderWindow(tk.Toplevel):
             return                                           # would make its result look stale
         scale = self._fit_scale() if self.zoom is None else self.zoom
         view = self.view.get()
-        pi = self.pi
+        pi, nth = self.pi, self.nth
         self._gen += 1
         gen = self._gen
 
         def work():
-            rebuilt, orig = s.draw(pi, scale)
-            sh = s.shift(pi)
-            more = s.draw_added(pi, scale) if view != 'original' else []
-            if more:                                         # text without a place on the page: the added page beside it
-                wide = Image.new('RGB', (rebuilt.width + sum(GAP + m.width for m in more), max(m.height for m in [rebuilt] + more)),
-                                 ImageColor.getrgb(CANVAS_BG))
-                x = 0
-                for m in [rebuilt] + more:
-                    wide.paste(m, (x, 0))
-                    x += m.width + GAP
-                rebuilt = wide
+            rebuilt, orig = s.draw(pi, scale) if not nth or view != 'rebuilt' else (None, None)
+            if nth:                                          # an added page, beside the scan its text comes from
+                rebuilt = s.draw_added(pi, nth, scale)
+            sh = s.shift(pi, nth)
             if view == 'rebuilt':
                 return rebuilt, [('rebuilt', 0, sh)]
             if view == 'original':
@@ -697,6 +725,7 @@ class RenderWindow(tk.Toplevel):
                 self._error(err)
                 return
             self._img, self._panels = res
+            self._drawn = pi, nth
             self._scale = scale
             release_pending_images()
             self._photo = SafePhoto(self._img, master=self.canvas)
@@ -733,7 +762,7 @@ class RenderWindow(tk.Toplevel):
         boxes = {b['block_id']: b['bbox'] for b in page['blocks']}
         bad = {}
         if self.show_checks.get():
-            for ch in s.checks_for(self.pi):          # loose / tight lines are listed (Page tab), not outlined
+            for ch in self._checks_here():            # loose / tight lines are listed (Page tab), not outlined
                 if ch.get('block') and ch['kind'] in ('collision', 'overflow'):
                     bad.setdefault(ch['block'], ch['kind'])
             if ch_sel := self._selected_check():
@@ -742,7 +771,7 @@ class RenderWindow(tk.Toplevel):
         adjusted = {b for b in boxes if s.block_adjustment(b)}
         moving = self.move_tab.active()
         sel = None if moving else self.sel
-        frames = s.frames(self.pi, sel) if sel in boxes else []
+        frames = [] if sel not in boxes else s.landed_boxes(self.pi, sel, self.nth) if self.nth else s.frames(self.pi, sel)
         for kind, off, (sx, sy) in self._panels:
             ox, oy = self._origin[0] + off, self._origin[1]
             if kind == 'rebuilt' and sel in boxes:
@@ -752,6 +781,8 @@ class RenderWindow(tk.Toplevel):
                     x1, y1, x2, y2 = [(v + d) * self._scale for v, d in zip(box, (sx, sy, sx, sy))]
                     c.create_rectangle(ox + x1 - 3, oy + y1 - 2, ox + x2 + 3, oy + y2 + 2, outline=SELECT_OUTLINE,
                                        width=2, tags=('overlay',))
+            if kind == 'rebuilt' and self.nth:
+                continue                              # the places of the blocks are those of the page itself
             for bid, box in boxes.items():
                 blk = s.block(self.pi, bid)
                 col, width = None, 1
@@ -819,7 +850,14 @@ class RenderWindow(tk.Toplevel):
             if pt is None:
                 self.status('Click on the page image to select a block.')
                 return
-            bid = self.session.block_at(self.pi, *pt, rebuilt=self.panel_at(self.canvas.canvasx(e.x)) == 'rebuilt')
+            rebuilt = self.panel_at(self.canvas.canvasx(e.x)) == 'rebuilt'
+            if rebuilt and self.nth:
+                bid, at = self.session.added_at(self.pi, self.nth, *pt)
+                if bid is not None and at != self.pi:
+                    self.status('This text belongs to page %s: select it there.' % self.session.page_label(at))
+                    return
+            else:
+                bid = self.session.block_at(self.pi, *pt, rebuilt=rebuilt)
             if bid is None:
                 self.status('No block at %d, %d (page pixels).' % pt)
             self.select_block(bid)
@@ -840,7 +878,7 @@ class RenderWindow(tk.Toplevel):
         for kind, off, (sx, sy) in reversed(self._panels):
             if x >= off:
                 wx, wy = (x - off) / self._scale - sx, y / self._scale - sy
-                w, h = self._work_size()
+                w, h = self._work_size(kind)
                 return (wx, wy) if 0 <= wx <= w and 0 <= wy <= h else None
         return None
 
@@ -890,7 +928,7 @@ class RenderWindow(tk.Toplevel):
             if info['body'] and rep.get('starts_on_page') != rep.get('original_page'):
                 lines.append('Starts on page %s (page %s in the original)' % (rep['starts_on_page'], rep['original_page']))
             if info['body']:
-                lines.append(self.session.landed_note(self.pi, info['block']))
+                lines.append(self.session.landed_note(self.pi, info['block'], self.nth))
         self.block_info.configure(text='\n'.join(lines))
         adj = info['adjustment']
         for k in self.kv:

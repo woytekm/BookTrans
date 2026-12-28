@@ -170,15 +170,17 @@ class RenderSession:
             return R.draw_page(self.doc, self.plan, pi, self.fonts(), r.get('background', 'paper'), tuple(self.plan['ink']),
                                'work', scale or 1.0, position=r.get('page_position') or 'original')
 
-    def draw_added(self, pi, scale=None):
-        """The pages added for text of page ``pi`` that has no place on it (``added.py``), as pictures."""
+    def draw_added(self, pi, nth, scale=None):
+        """The ``nth`` page added for text of page ``pi`` that has no place on it (``added.of``), as a picture."""
         with self.lock:
-            return [added.draw(self.doc, self.plan, s, self.fonts(), self.plan['ink'], scale or 1.0,
-                               self.settings.get('page_position') or 'original') for s in added.shown_with(self.plan, pi)]
+            return added.draw(self.doc, self.plan, added.of(self.plan, pi, nth), self.fonts(), self.plan['ink'], scale or 1.0,
+                              self.settings.get('page_position') or 'original')
 
-    def shift(self, pi):
+    def shift(self, pi, nth=0):
         """Where the rebuilt page puts page ``pi``'s content: (dx, dy) working px (0, 0 unless the page position is
-        'centered')."""
+        'centered').  ``nth``: that added page of it."""
+        if nth:
+            return added.frame(self.doc, added.of(self.plan, pi, nth), self.settings.get('page_position') or 'original')[:2]
         dx, dy, _, _ = R.page_frame(self.doc, pi, self.settings.get('page_position') or 'original', self.plan)
         return dx, dy
 
@@ -186,8 +188,11 @@ class RenderSession:
     def page_count(self):
         return len(self.doc['pages']) if self.doc else 0
 
-    def page_label(self, pi):
+    def page_label(self, pi, nth=0):
         p = self.doc['pages'][pi]
+        sheet = added.of(self.plan, pi, nth)
+        if sheet:
+            return ('%s+ %s' % (p['page'], sheet['side'])).strip()
         return '%s%s' % (p['page'], (' ' + p['side']) if p.get('side') else '')
 
     def checks_for(self, pi):
@@ -195,15 +200,20 @@ class RenderSession:
         return [c for c in (self.plan or {}).get('report', {}).get('checks', []) if c['page'] == no]
 
     def page_rows(self):
-        """One row per page: page, side, body lines used / slots, size factor, letter-spacing change, check counts."""
+        """One row per page of the book as it is bound (``added.in_order``): page, side, body lines used / slots, size factor,
+        letter-spacing change, check counts.  An added page (``nth`` > 0) has the number of the page its text comes from with a
+        plus sign, and that page's fit; the checks stay with the page itself."""
         rows = []
-        for pi, page in enumerate(self.doc['pages']):
+        for pi, nth in added.in_order(self.plan, len(self.doc['pages'])):
+            page = self.doc['pages'][pi]
             body = self.plan['pages'][pi].get('body') if self.plan else None
             counts = {k: 0 for k in CHECK_KINDS}
-            for c in self.checks_for(pi):
+            sheet = added.of(self.plan, pi, nth)
+            for c in self.checks_for(pi) if not sheet else ():
                 counts[c['kind']] = counts.get(c['kind'], 0) + 1
-            rows.append({'index': pi, 'page': page['page'], 'side': page.get('side', ''),
-                         'lines': ('%d/%d' % (body['used'], body['slots']) if body else '') + ('+' if added.shown_with(self.plan, pi) else ''),
+            rows.append({'index': pi, 'nth': nth, 'page': '%s+' % page['page'] if sheet else page['page'],
+                         'side': sheet['side'] if sheet else page.get('side', ''),
+                         'lines': str(len(sheet['lines'])) if sheet else '%d/%d' % (body['used'], body['slots']) if body else '',
                          'size': body['size_factor'] if body else None, 'track': body['track_delta_em'] if body else None,
                          'adjusted': self.page_adjustment(pi) != {}, 'checks': counts})
         return rows
@@ -224,6 +234,23 @@ class RenderSession:
             return None
         return min(hits, key=lambda b: (b['bbox'][2] - b['bbox'][0]) * (b['bbox'][3] - b['bbox'][1]))['block_id']
 
+    def lines_on(self, pi, nth=0):
+        """The typeset lines of page ``pi``, or of its ``nth`` added page."""
+        sheet = added.of(self.plan, pi, nth)
+        return sheet['lines'] if sheet else self.plan['pages'][pi]['lines']
+
+    def added_at(self, pi, nth, x, y):
+        """(block, page index) of the text under a point of an added page - the block of page ``pi`` when the text has one there,
+        else its first one in the book - or (None, None)."""
+        for ln in self.lines_on(pi, nth):
+            x1, y1, x2, y2 = L.line_box(ln, self.plan['ratios'])
+            if x1 - 3 <= x <= x2 + 3 and y1 - 3 <= y <= y2 + 3:
+                for k in [pi] + list(range(len(self.doc['pages']))):
+                    b = next((b for b in self.doc['pages'][k]['blocks'] if b.get('unit_id') == ln['unit']), None)
+                    if b:
+                        return b['block_id'], k
+        return None, None
+
     def _drawn_at(self, pi, x, y):
         """The block of page ``pi`` whose translation is drawn at a point of the rebuilt page, or None (nothing there, or the
         end of a paragraph that has no block on this page)."""
@@ -241,15 +268,15 @@ class RenderSession:
         away = lambda b: max(b['bbox'][0] - x, x - b['bbox'][2], 0) + max(b['bbox'][1] - y, y - b['bbox'][3], 0)
         return min((b for b in self.doc['pages'][pi]['blocks'] if b.get('unit_id') == min(hits)[1]), key=away)['block_id']
 
-    def landed_boxes(self, pi, bid):
+    def landed_boxes(self, pi, bid, nth=0):
         """Where the translation of block ``bid``'s unit is drawn on page ``pi``: boxes (working px) around its lines,
         one per run of lines in one column.  Body text flows, so this can be lines away from the block's place in the
-        original (or nowhere on this page)."""
+        original (or nowhere on this page).  ``nth``: on that added page of page ``pi``."""
         b = self.block(pi, bid)
         uid = b.get('unit_id') if b else None
         if not uid or not self.plan:
             return []
-        lines = sorted((ln for ln in self.plan['pages'][pi]['lines'] if ln['unit'] == uid), key=lambda ln: ln['baseline'])
+        lines = sorted((ln for ln in self.lines_on(pi, nth) if ln['unit'] == uid), key=lambda ln: ln['baseline'])
         out = []
         if lines and lines[0].get('turn'):                # up or down the page: its lines stand side by side
             boxes = [L.line_box(ln, self.plan['ratios']) for ln in lines]
@@ -265,9 +292,11 @@ class RenderSession:
             out.append([x1, y1, x2, y2])
         return out
 
-    def landed_note(self, pi, bid):
+    def landed_note(self, pi, bid, nth=0):
         """One line for the Block tab: where the block's translation is drawn on this page against the original."""
         b = self.block(pi, bid)
+        if nth:
+            return 'Drawn on this added page' if self.landed_boxes(pi, bid, nth) else 'Not drawn on this added page'
         boxes = self.landed_boxes(pi, bid)
         if not boxes:
             return 'Not drawn on this page (the text before it pushed it on; frame: its place in the original)'

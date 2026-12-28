@@ -114,7 +114,7 @@ class MoveTab(ttk.Frame):
     def refresh(self):
         """The items of the page and the state of the controls."""
         s = self.win.session
-        self.items = s.move_items(self.win.pi) if s.plan is not None else []
+        self.items = s.move_items(self.win.pi) if s.plan is not None and not self.win.nth else []
         ids = {it['id'] for it in self.items}
         self.sel = [i for i in self.sel if i in ids]
         self._state()
@@ -267,7 +267,7 @@ class MoveTab(ttk.Frame):
         if not self.undo_stack:
             return
         pi, before = self.undo_stack.pop()
-        if pi != self.win.pi:
+        if (pi, 0) != (self.win.pi, self.win.nth):
             self.win.show_page(pi)
             if self.win.pi != pi:                          # a text with changes was not left
                 self.undo_stack.append((pi, before))
