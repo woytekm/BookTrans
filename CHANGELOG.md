@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.135 — Added pages in the page list
+
+- In the render window every **added page has a row of its own** in the page list, in the order of the finished book: *210*, *210+*, *210+*, *212*. It has the fit of the page its text comes from, and its own number of lines. Before, all of them were shown side by side under *210*.
+- An empty page of the original that took the text (0.134) is listed as *210+* too. Before, page *211* showed the middle one of the three pages a second time.
+- A click on the text of an added page selects its paragraph, as on any other page. *Previous* and *Next* go through the added pages. The scan beside an added page is that of the page its text comes from; size and letter-spacing typed there are those of that page.
+- Only the window has changed: the finished book is the same.
+
 ## 0.134 — No empty page before an added one
 
 - When the text of a left page overflows and the **right page beside it is empty** in the original, the text goes on on that page, with the number and the plus sign of an added page (*208*, *208+*). It used to stay empty, and the text went on after it. Only what that page cannot hold gets an added spread.

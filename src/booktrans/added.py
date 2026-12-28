@@ -71,6 +71,26 @@ def number(pages, pi, like, side):
     return {'page': pi, 'block': mine['block_id'], 'at': [round(x1, 1), round(y1, 1)]}
 
 
+def of(plan, pi, nth):
+    """The ``nth`` sheet (from 1) with text of page ``pi``, the empty ones of its spread counted, or None."""
+    mine = [s for s in (plan or {}).get('added', ()) if s['source'] == pi]
+    return mine[nth - 1] if 0 < nth <= len(mine) else None
+
+
+def in_order(plan, count):
+    """[(page index, nth)] of a book of ``count`` pages as it is bound: nth 0 is the page itself, 1, 2 … its sheets (``of``).
+    A sheet in the place of an empty page stands where that page was, which is not listed."""
+    nth, seen = {}, {}
+    for s in (plan or {}).get('added', ()):
+        seen[s['source']] = nth[id(s)] = seen.get(s['source'], 0) + 1
+    out = []
+    for pi in range(count):
+        taken = instead(plan, pi)
+        out.append((taken['source'], nth[id(taken)]) if taken else (pi, 0))
+        out += [(s['source'], nth[id(s)]) for s in bound_after(plan, pi)]
+    return out
+
+
 def shown_with(plan, pi):
     """The sheets with text from page ``pi``."""
     return [s for s in (plan or {}).get('added', ()) if s['source'] == pi and s['lines']]
@@ -119,6 +139,12 @@ def _plus(canvas, img, at, fonts):
     ImageDraw.Draw(canvas).text((x - x1, (top + foot - y1 - y2) / 2), '+', font=font, fill=colour)
 
 
+def frame(doc, sheet, position='original'):
+    """Where the sheet's content goes on the output page: ``render.page_frame`` for the page it is like."""
+    import render as R
+    return R.page_frame(doc, sheet['like'], position, extent=line_extent(sheet['lines']))
+
+
 def draw(doc, plan, sheet, fonts, ink, S, position='original'):
     """The sheet as a picture, ``S`` output pixels a working pixel."""
     import numpy as np
@@ -130,7 +156,7 @@ def draw(doc, plan, sheet, fonts, ink, S, position='original'):
     if not paper:
         with Image.open(base / page['image']) as im:
             paper = np.percentile(np.asarray(im.convert('RGB')).reshape(-1, 3), 90, axis=0).astype(int).tolist()
-    dx, dy, W, H = R.page_frame(doc, sheet['like'], position, extent=line_extent(sheet['lines']))
+    dx, dy, W, H = frame(doc, sheet, position)
     if not (W and H):
         with Image.open(base / page['image']) as im:
             W, H = im.size

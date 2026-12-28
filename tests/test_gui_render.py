@@ -680,7 +680,7 @@ def test_the_text_goes_round_a_moved_picture_after_a_moment(win):
     assert not s.text_waits(pi) and s.plan['pages'][pi]['moved'][fig['block_id']] == [0.0, 6.0]
 
 
-def test_one_frame_for_the_selection_and_added_pages_beside_theirs(win):
+def test_one_frame_for_the_selection_and_added_pages_in_the_list(win):
     app, w = win
     s = w.session
     b = next(b for b in s.doc['pages'][0]['blocks'] if b.get('unit_id') in s.plan['flow_units'])
@@ -692,19 +692,41 @@ def test_one_frame_for_the_selection_and_added_pages_beside_theirs(win):
     from gui_widgets import SELECT_OUTLINE
     mine = [i for i in w.canvas.find_withtag('overlay') if w.canvas.type(i) == 'rectangle' and w.canvas.itemcget(i, 'outline') == SELECT_OUTLINE]
     assert len(mine) == len(s.frames(0, b['block_id'])) == 1 and not w.canvas.itemcget(mine[0], 'dash')
-    wide, scale = w._img.width, w._scale
     last = next(b for b in reversed(s.doc['pages'][2]['blocks']) if b.get('unit_id') in s.plan['flow_units'])
     s.set_text(last['unit_id'], ' '.join([s.text_of(last['unit_id'])[1]] * 40))
     w.relayout()
     pump(app, lambda: not w._busy)
     w.show_page(2)
-    pump(app, lambda: w.pi == 2 and w._redraw_job is None and w._img is not None and w._img.width / w._scale > 1.8 * wide / scale)
-    assert s.plan['added'] and 'added page' in w.page_info.cget('text') and w.tree.item('2', 'values')[2].endswith('+')
+    drawn = lambda: w._redraw_job is None and w._photo is not None and w._drawn == (w.pi, w.nth)
+    pump(app, drawn)
+    count = len(s.plan['added'])
+    rows = w.tree.get_children()
+    assert count and rows == ('0', '1', '2') + tuple('2+%d' % (k + 1) for k in range(count))
+    assert w.tree.item('2+1', 'values')[0] == '3+' and w.tree.item('2+1', 'values')[2] == str(len(s.plan['added'][0]['lines']))
+    assert 'added page, 3+' in w.page_info.cget('text')
+    w.go(1)
+    pump(app, drawn)
+    assert (w.pi, w.nth) == (2, 1) and w.tree.selection() == ('2+1',) and 'Page 3+' in w.head.cget('text') and 'Added page' in w.page_info.cget('text')
+    assert not w.move_tab.items and not w.checks.get_children()
+    ln, (dx, dy) = s.plan['added'][0]['lines'][0], w._panels[-1][2]            # a click on its text selects the paragraph
+    e = type('E', (), {'x': int(w._origin[0] + w._panels[-1][1] + (ln['x'] + 20 + dx) * w._scale),
+                       'y': int(w._origin[1] + (ln['baseline'] - 3 + dy) * w._scale)})
+    w._press = (e.x, e.y)
+    w._release_event(e)
+    assert w.sel == last['block_id'] and w._overlay() is None
+    frames = [i for i in w.canvas.find_withtag('overlay') if w.canvas.itemcget(i, 'outline') == SELECT_OUTLINE]
+    assert len(frames) == len(s.landed_boxes(2, w.sel, 1)) == 1
+    w.view.set('both')
+    w.redraw()
+    pump(app, lambda: [p[0] for p in w._panels] == ['original', 'rebuilt'])
+    w.go(count)                                                                # past the end of the book
+    assert w.nth == 1
     d = _settings(app, 'page')
     d.vars['render', 'added_pages'].set('none')
     assert d.apply()
     pump(app, lambda: not w._busy)
     assert not s.plan['added'] and app.project.render_settings['added_pages'] == 'none'
+    assert (w.pi, w.nth) == (2, 0) and w.tree.get_children() == ('0', '1', '2')      # the page it belonged to
 
 
 def _again(app, w, select=None):

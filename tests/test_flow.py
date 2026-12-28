@@ -201,6 +201,7 @@ def test_the_empty_right_page_takes_the_text_first(tmp_path, chars, want):
     assert [(s['side'], s.get('instead')) for s in plan['added']] == want and added.instead(plan, 1) is plan['added'][0]
     assert _same(_words_of(plan, 'u1') + _sheet_words(plan, 'u1'), tr['u1'])
     assert len(added.bound_after(plan, 1)) == len(added.names(plan)) == len(want) - 1
+    assert added.in_order(plan, 3) == [(0, 0)] + [(0, k + 1) for k in range(len(want))] + [(2, 0)]      # each page once, the empty one gone
 
 
 def test_the_page_that_took_the_text_is_saved_in_the_place_of_the_empty_one(tmp_path):
