@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.131 — Footnotes at one edge, page numbers without a patch
+
+- **Footnotes start at one left edge**, that of the text above them. The first line of a printed note is indented, so a note of one line stood further in than a longer one, and one that reached the right edge of the column was even set to the right.
+- **No darker patch behind some page numbers**: a number that the OCR had read as text was put on the page with its piece of scanned paper. Only its ink is drawn now, as for the other page numbers; the same goes for every other piece of the original that is kept (a note or a heading without a translation). A number whose box was too low is no longer cut in half.
+- Render the book again; nothing has to be read or translated again.
+
 ## 0.130 — Footnotes and their numbers
 
 - The **raised numbers of footnotes** are read from the page images by a small reader of their own. The OCR turned them into odd signs (`Idzikowski"` for *Idzikowski¹⁶*), and the translation then had a wrong number or none.

@@ -196,3 +196,20 @@ def test_old_pages_are_removed_and_nothing_else(tmp_path):
     assert R.remove_old_pages(tmp_path, doc, whole=False) == old
     assert R.remove_old_pages(tmp_path, doc) == ['compare.png']
     assert sorted(f.name for f in tmp_path.iterdir()) == sorted(keep)
+
+
+def test_a_kept_page_number_is_whole_and_brings_no_paper():
+    """The OCR read the number as text, in a box too low for it, on paper darker than the page's colour."""
+    from PIL import Image, ImageDraw
+    scan = Image.new('RGB', (300, 300), (190, 180, 150))
+    ImageDraw.Draw(scan).rectangle([100, 200, 104, 220], fill=(40, 40, 40))
+    block = {'block_id': 'n', 'kind': 'text', 'bbox': [95, 203, 115, 211]}
+    page = {'layout': {'paper_color_rgb': [235, 225, 190]}, 'blocks': [block]}
+    assert R._on_paper(page, block, scan.crop((93, 201, 117, 213)))
+    box = R._whole_signs(page, block, scan, (93, 201, 117, 213), 1.0)
+    assert box[1] <= 200 and box[3] >= 221
+    canvas = Image.new('RGB', scan.size, (235, 225, 190))
+    R._ink_only(canvas, scan.crop(box), box[:2])
+    assert canvas.getpixel((110, 210)) == (235, 225, 190) and max(canvas.getpixel((102, 210))) < 80
+    over = dict(page, blocks=[block, {'block_id': 'f', 'kind': 'figure', 'bbox': [0, 0, 300, 300]}])
+    assert not R._on_paper(over, block, scan.crop((93, 201, 117, 213)))        # a part of a picture stays as it is

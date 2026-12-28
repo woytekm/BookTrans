@@ -345,6 +345,14 @@ Candidate widths up to 1.3x the frame width are allowed, but never into a neighb
 and never beyond the column; reduce tracking then size (down to 0.82) until every line fits. Headings and captions
 are never hyphenated (`typeset(..., hyphenate=False)`).
 
+*Left edge of footnotes* (`footnotes.flush`, 0.131, before the text is placed): the notes of a page (with a note mark, or cut out as notes by
+stage 4) that start less than `INDENT` letter heights from the left edge of their column, or of the note furthest left, get that edge and are
+set to the left; the printed indent of the first line is not kept.
+
+*Kept pieces of the scan* (page numbers read as text, texts without a translation): on the paper background only their ink is drawn
+(`render._on_paper`, `_ink_only`, 0.131), not their paper; a box that cuts through a sign is widened to the whole sign (`_whole_signs`).
+Inside a picture, or where the piece itself is dark, the pixels are pasted as they are.
+
 *Space above footnotes* (`footnotes.make_space`, after the text is placed, before the moves by hand): from the last line of a column to
 the first note there are at least 1.5 line pitches of the text (`SPACE`), half a line more than normal. Notes that are closer move down
 together, up to 0.3 lines above what stands below them (the page number) or 97 % of the sheet. Nothing else moves, so on a full page the space is
