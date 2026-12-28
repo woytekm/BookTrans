@@ -36,7 +36,7 @@ def settings_for_layout(r):
     ind = str(r.get('paragraph_indent', '')).strip()
     return {'tracking': None if tr in ('', 'auto') else float(tr), 'size_scale': float(r.get('size_scale', 1.0)),
             'word_space': float(r.get('word_space', 1.0)), 'paragraph_indent_em': float(ind) if ind else None,
-            'page_fit': bool(r.get('page_fit', True)), 'added_pages': r.get('added_pages') or 'book'}
+            'fitting': r.get('fitting') or 'both', 'added_pages': r.get('added_pages') or 'book'}
 
 
 class RenderSession:

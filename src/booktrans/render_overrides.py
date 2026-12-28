@@ -24,7 +24,7 @@ Block adjustments (any text block; a paragraph of body text with one of the firs
 * ``dx``, ``dy``   moved by hand, working px to the right and down (any block, illustrations and printed marks too; ``moves.py``)
 
 Page adjustments (the body text of a page): ``size_factor`` (0.8 ... 1.2) and ``track_delta_em`` (-0.05 ... 0.05)
-replace the automatic per-page fit (see ``layout.PAGE_FIT``).  ``section_end`` true: the body text ends on this page
+replace the automatic per-page fit (see ``layout.page_fits``).  ``section_end`` true: the body text ends on this page
 (the next text page starts a new chapter); what does not fit goes on an added page instead of running on - for a
 table of contents before a blank page, say.  Not detected automatically.  ``body_dx``, ``body_dy``: the running text moved by hand.
 

@@ -14,6 +14,7 @@ from pathlib import Path
 import vertical
 
 ADDED_PAGES = ('book', 'page', 'none')
+FITTING = ('both', 'spacing', 'size', 'overflow')      # what a page may change to hold its text (layout.page_fits)
 FULL = 0.6              # a page to copy the margins from has at least this part of the lines of a full one
 
 

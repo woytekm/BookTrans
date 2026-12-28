@@ -63,7 +63,7 @@ BACKGROUNDS = ('paper', 'scan')
 RESOLUTIONS = ('auto', 'work')
 FONT_SETS = ('auto', 'antiqua', 'fraktur')
 PAGE_POSITIONS = ('original', 'centered')
-from added import ADDED_PAGES                      # noqa: E402  book | page | none
+from added import ADDED_PAGES, FITTING             # noqa: E402  book | page | none; both | spacing | size | overflow
 OUTLOOK_MANY = 20                # more texts than this to send in a translated book: say so before the run
 FONT_KEYS = {'font': 'default font', 'bold_font': 'bold font', 'italic_font': 'italic font', 'f2_font': 'alt font 1',
              'f3_font': 'alt font 2', 'f4_font': 'alt font 3'}                       # setting -> its name for the user
@@ -85,7 +85,7 @@ DEFAULT_RENDER = {
     'word_space': 1.0,          # multiplies the natural word space
     'paragraph_indent': '',     # '' = as in the original | first-line indent in em
     'heading_sizes': '4.0, 3.2, 2.5, 2.0, 1.6, 1.3, 1.1, 0.9',   # <h1>…<h8> marked in a corrected text: size × the text's size
-    'page_fit': True,           # fit size and letter-spacing of the body text per page
+    'fitting': 'both',          # a page with too much text: closer letters and smaller type | spacing | size | overflow (neither)
     'ink': 'auto',              # text colour: auto (measured from the scan) | R,G,B
 }
 
@@ -203,6 +203,8 @@ def check_render(r, base=None):
         raise ProjectError('page position must be one of %s' % ', '.join(PAGE_POSITIONS))
     if r.get('added_pages', 'book') not in ADDED_PAGES:
         raise ProjectError('added pages must be one of %s' % ', '.join(ADDED_PAGES))
+    if r.get('fitting', 'both') not in FITTING:
+        raise ProjectError('fitting must be one of %s' % ', '.join(FITTING))
     if r.get('resolution') not in RESOLUTIONS:
         raise ProjectError('resolution must be one of %s' % ', '.join(RESOLUTIONS))
     if r.get('font_set', 'auto') not in FONT_SETS:
@@ -315,6 +317,8 @@ class Project:
         data['translation'] = tr
         rd = dict(DEFAULT_RENDER)
         rd.update(data.get('render') or {})
+        if not rd.pop('page_fit', True) and 'fitting' not in data['render']:      # from before 0.132
+            rd['fitting'] = 'size'
         try:                                           # four sizes, from before 0.94
             rd['heading_sizes'] = ', '.join(str(x) for x in heading_sizes(rd))
         except ProjectError:
@@ -803,14 +807,12 @@ class Project:
                '--word-space', str(r['word_space']), '--ink', str(r['ink']).replace(' ', ''),
                '--heading-sizes', ','.join('%g' % x for x in heading_sizes(r)),
                '--font-set', r.get('font_set') or 'auto', '--dpi', str(r.get('output_dpi') or 300), '--page-position', r.get('page_position') or 'original',
-               '--added-pages', r.get('added_pages') or 'book']
+               '--added-pages', r.get('added_pages') or 'book', '--fitting', r.get('fitting') or 'both']
         for k in FONT_KEYS:
             if str(r.get(k) or '').strip():
                 cmd += ['--' + k.replace('_', '-'), str(_font_path(str(r[k]).strip(), self.root))]
         if str(r.get('paragraph_indent', '')).strip():
             cmd += ['--paragraph-indent', str(r['paragraph_indent']).strip()]
-        if not r.get('page_fit', True):
-            cmd.append('--no-page-fit')
         if self.overrides_file.exists():
             cmd += ['--overrides', str(self.overrides_file)]
         if self.text_edits_file.exists():

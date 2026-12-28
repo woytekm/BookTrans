@@ -6,7 +6,7 @@ gap it was printed with; a longer paragraph moves what follows down, a shorter o
 and notes are **obstacles**: they stay, and the lines go round or past them.
 
 A paragraph that does not end on its page goes on on the next.  Before that, a page may be set a little closer or smaller
-(``layout.PAGE_FIT``), and a few lines more than printed may stand at its foot when the sheet is free there.  What still has no
+(``layout.page_fits``, the setting ``fitting``), and a few lines more than printed may stand at its foot when the sheet is free there.  What still has no
 place on its page, and may not go on on the next because a heading or another chapter begins there, is the page's **excess**.
 """
 import re
@@ -33,6 +33,14 @@ COST_REST = 60         # the last few lines (up to SHORT_REST) of a paragraph on
 SHORT_REST = 5
 COST_NOTE = 60         # the mark of a note goes to the next page, the note stays
 COST_FAR = 100         # a heading that has to go past a picture
+
+
+def _across(ln, mine, col, to):
+    """x of a line in the column ``to`` of another page: as far from its edges as in its own column ``col``."""
+    left = max(min(m['x'] for m in mine) - col[0], 0.0)
+    right = max(col[1] - max(m['x'] + m['width'] for m in mine), 0.0)
+    wider = (to[1] - to[0]) - (col[1] - col[0])
+    return round(ln['x'] - col[0] + to[0] + wider * (left / (left + right) if left + right else 0.0), 2)
 
 
 def _hits(a1, a2, b1, b2):
@@ -328,8 +336,8 @@ class Flow:
         self.caps = {}
         self._heights()
         self.indents = {u: L.paragraph_indent(chains[u], settings, self.indent, self.size0) for u in body_units}
-        self.cands = L.PAGE_SHRINK if not settings['page_fit'] else [c for c in L.PAGE_FIT if c[1] == 0.0] if settings['tracking'] is not None \
-            else L.PAGE_FIT
+        self.cands = L.page_fits(settings)
+        self.flowing = settings['fitting'] == 'overflow' and settings.get('added_pages') != 'none'     # headings go on on the next page with their text
         self.goes_on = {pi: self._goes_on(pi) for pi in self.order}
         self.notes = {pi: self._notes(pi) for pi in self.order}
         self._cache = fonts.typeset_cache
@@ -346,6 +354,9 @@ class Flow:
         if k == len(self.order):
             return False
         p = self.pages[self.order[k]]
+        if self.flowing and (self.settings.get('added_pages') or 'book') == 'book' and len(p.lines) >= 3 and \
+                p.pi <= added.last_of_spread(self.doc['pages'], pi):
+            return True                                     # an added spread stands after the right page: the left one's text would be read too late
         return len(p.lines) >= 3 and 'unit' in (p.items or [{'unit': 0}])[0]
 
     def _notes(self, pi):
@@ -462,15 +473,38 @@ class Flow:
         nxt = self.pages[self.order[k_next]] if k_next < len(self.order) else None
         after = tuple(round(x2 - x1, 2) for _, x1, x2, _ in (nxt or p).rows(0, (nxt or p).top[0] if (nxt or p).top[0] is not None else 0.0)) \
             or (round(p.cols[-1][1] - p.cols[-1][0], 2),)
-        gone = [u for u in pending if self.start[u] < pi]   # left over from a page before
-        todo = ([dict(carry, rest=True)] if carry else []) + [{'unit': u, 'gap': 0.0, 'col': 0, 'late': True} for u in gone] + p.items
+        queue = carry.get('queue') or [dict(carry, rest=True)] if carry else []
+        waiting = {it.get('unit') for it in queue if not it.get('rest')}
+        gone = [u for u in pending if self.start[u] < pi and u not in waiting]      # left over from a page before
+        todo = queue + [{'unit': u, 'gap': 0.0, 'col': 0, 'late': True} for u in gone] + p.items
         here, cross = set(pending), self._cross(pi)
         ends_here = nxt is None or self.closes_section(pi) or not self.goes_on[pi]
         c = next(k for k, t in enumerate(p.top) if t is not None)
         y, blank_col = p.top[c], True                       # the next line; nothing set in this column yet
-        placed, shift, started = [], {}, []
+        placed, shift, started, moved = [], {}, [], []
+        flows = self.flowing and not ends_here
         cost, breaks, used, new_carry, orphan, stopped, excess, tail = 0.0, 0, 0, None, None, False, [], []
         for n, it in enumerate(todo):
+            if 'ids' in it and self.flowing:                # no room for it and two lines of its text: on the next page, or an added one
+                at = self._place(p, c, y + (0.0 if blank_col else it['gap'] * closer), it) if it.get('moved') else \
+                    max(it['top'], y + (it['gap'] * closer if not it['first'] else pitch)) if not blank_col and it['col'] == c else it['top']
+                full = at + it['foot'] - it['top'] + it['grown'] + KEEP_WITH * pitch > (p.deep if deep else p.limit)[c] + 1.2 * pitch
+                if full and it.get('moved') and c < p.last and p.top[c + 1] is not None:
+                    c, blank_col = c + 1, True
+                    at, full = self._place(p, c, p.top[c], it), False
+                if full and (it.get('moved') or at > it['top'] + 0.5 * pitch) and (placed or moved):
+                    if flows and self._can_move(p, todo[n:], here):
+                        new_carry = self._queue(p, todo[n:], here)
+                    else:
+                        tail = [g for g in todo[n:] if 'ids' in g or g.get('rest') or g['unit'] in here]
+                        started += [g['unit'] for g in tail if 'unit' in g and not g.get('rest')]
+                        cost += L.COST_OVERFLOW * (1 + self._much(tail))
+                    stopped = True
+                    break
+                if it.get('moved'):
+                    moved.append((it, at, c))
+                    y, blank_col = at + it['foot'] - it['top'] + it['grown'], False
+                    continue
             if 'ids' in it:                                 # a heading: under the text above, or where it was printed
                 if it['col'] != c or blank_col:
                     lower = it['col'] < c
@@ -516,8 +550,8 @@ class Flow:
             if letter and letter['lines'] == 1 and not blank_col:                    # a raised one needs its room under the text above
                 y = max(y, below + letter['high'] - self.ratios['regular']['asc'] * size + 0.3 * pitch)
             rows = p.rows(c, y, pitch, deep)
-            later = [g for g in todo[n + 1:] if 'ids' in g and g['col'] >= c]     # headings that need their place below
-            if later and later[0]['col'] == p.last and rows:
+            later = [g for g in todo[n + 1:] if 'ids' in g and g['col'] >= c and not g.get('moved')]     # headings that need their place below
+            if later and later[0]['col'] == p.last and rows and not self.flowing:
                 need_below = sum(g['foot'] - g['top'] + g['grown'] + g['gap'] * CLOSER[-1] for g in later)
                 if 'unit' in todo[-1]:
                     need_below += KEEP_WITH * pitch
@@ -574,10 +608,16 @@ class Flow:
                 while rest < len(lines) - 1 and is_blank(lines[rest]):
                     rest += 1
                 left = {'unit': uid, 'text': text_of(lines[rest:]) if cut or not fresh else text, 'fresh': bool(fresh and not cut), 'lines': len(lines) - rest}
+                behind = [g for g in todo[n + 1:] if 'ids' in g]
+                if behind and flows and self._can_move(p, todo[n:], here):
+                    new_carry = self._queue(p, [dict(it, text=left['text'], rest=True) if not left['fresh'] else it] + todo[n + 1:], here, left['lines'])
+                    stopped = True
+                    break
+                later = later or [g for g in behind if g.get('moved')]
                 if later and self.settings.get('added_pages') != 'none':      # it may not go past the heading: all of the rest goes on a page of its own
                     tail = [left] + [g for g in todo[n + 1:] if 'ids' in g or g['unit'] in here]
                     started += [g['unit'] for g in tail if 'unit' in g and g['unit'] not in started and (g is not left or not cut)]
-                    cost += L.COST_OVERFLOW * (left['lines'] + 1)
+                    cost += L.COST_OVERFLOW * (left['lines'] + 1 + (self._much(tail[1:]) if self.flowing else 0))
                     stopped = True
                     break
                 if later:
@@ -613,8 +653,48 @@ class Flow:
                  + (COST_CLOSER if closer < 1.0 else 0)
                  + (COST_NOTE * sum(m in self.notes[pi] for m in footnotes.marks_in(new_carry['text'])) if carried and self.notes[pi] else 0))
         stats = {'size': size, 'track': track, 'size_factor': f, 'track_delta_em': dtrack, 'used': used, 'slots': len(p.lines), 'blank': blank,
-                 'delayed': delayed, 'breaks': breaks, 'shift': shift, 'excess': excess, 'closer': closer, 'tail': tail}
+                 'delayed': delayed, 'breaks': breaks, 'shift': shift, 'excess': excess, 'closer': closer, 'tail': tail, 'moved': moved}
         return cost, placed, new_carry, started, stats
+
+    # -- headings that go on on the next page (``fitting`` 'overflow')
+    @staticmethod
+    def _place(p, c, y, it):
+        """The first place from ``y`` down where a moved heading has nothing in its way."""
+        high, (x1, x2) = it['foot'] - it['top'], p.cols[c]
+        for _ in range(60):
+            on = [below for ox1, oy1, ox2, oy2, below, _ in p.stay if _hits(y, y + high, oy1, oy2) and _hits(x1, x2, ox1, ox2) and below > y]
+            if not on:
+                break
+            y = max(on)
+        return y
+
+    def _can_move(self, p, items, here):
+        """Not when a heading has an ornament or a kept piece of the scan with it, or a text has a frame of its own."""
+        lines = {ln['block'] for ln in self.plan_pages[p.pi]['lines']}
+        return all(it.get('moved') or set(it['ids']) <= lines if 'ids' in it else it['unit'] not in self.framed for it in items
+                   if 'ids' in it or it.get('rest') or it['unit'] in here)
+
+    def _much(self, items):
+        """About how many lines the texts of ``items`` have."""
+        return sum(len(it.get('text') or self.tr[it['unit']]['pl']) for it in items if 'unit' in it) / 65
+
+    def _queue(self, p, items, here, lines=0):
+        """A carry with everything that goes on on the next page, in order: texts, and headings with their page and column."""
+        out = []
+        for it in items:
+            if 'ids' in it:
+                out.append(it if it.get('moved') else dict(it, moved=True, source=p.pi, edges=p.cols[it['col']], first=False, beside=False, col=0))
+            elif it.get('rest') or it['unit'] in here:
+                out.append(dict(it, col=0, y=0.0, gap=0.0 if it.get('rest') else it['gap']))
+        first = out[0]
+        return {'unit': first.get('unit'), 'text': first.get('text', ''), 'lines': lines, 'queue': out}
+
+    def _take(self, it):
+        """The set lines of a moved heading, taken off the page it was printed on."""
+        pp = self.plan_pages[it['source']]
+        mine = [ln for ln in pp['lines'] if ln['block'] in it['ids']]
+        pp['lines'] = [ln for ln in pp['lines'] if ln['block'] not in it['ids']]
+        return mine
 
     def _cross(self, pi):
         """The units that go on after page ``pi`` in the original."""
@@ -684,6 +764,11 @@ class Flow:
             for b, dy in st['shift'].items():               # an ornament or a kept piece that goes with its heading
                 if b not in drawn:
                     pp.setdefault('auto', {})[b] = [0.0, round(dy, 2)]
+            for it, at, c in st['moved']:
+                mine = self._take(it)
+                near = min(p.lines, key=lambda s: abs(s['top'] - at))['block']
+                pp['lines'] += [dict(ln, block=near, baseline=round(ln['baseline'] + at - it['top'], 2),
+                                     x=_across(ln, [m for m in mine if m['block'] == ln['block']], it['edges'], p.cols[c])) for ln in mine]
             own = {b['unit_id']: b['block_id'] for b in reversed(p.page['blocks']) if b['block_id'] in self.body_ids}
             for rec, lines, need, rows in placed:
                 j, letter = 0, rec['letter']
@@ -707,7 +792,7 @@ class Flow:
                           'tracking_em': round(st['track'] / st['size'], 3), 'size_factor': st['size_factor'], 'track_delta_em': st['track_delta_em'],
                           'delayed': st['delayed'], 'breaks': st['breaks']}
             no = p.page['page']
-            if st['delayed']:
+            if st['delayed'] and not self.flowing:
                 warn('page %d: %d paragraph(s) that started here in the original start on a later page' % (no, st['delayed']))
             if st['blank'] > 1:
                 warn('page %d: %d empty body line(s) at the foot' % (no, st['blank']))
@@ -718,7 +803,8 @@ class Flow:
                 excess += [{'unit': u, 'text': self.tr[u]['pl'].strip(), 'fresh': True} for u in rest]
                 carry, pending = None, [u for u in pending if u not in rest]
             excess = st['tail'] + excess
-            if excess and self.settings.get('added_pages') != 'none' and not any(it.get('unit') in self.framed for it in excess):
+            if excess and self.settings.get('added_pages') != 'none' and \
+                    (any(it.get('moved') for it in excess) or not any(it.get('unit') in self.framed for it in excess)):
                 n, carry = self._add(pi, excess, st, unit_info)
                 warn('page %d: %d line(s) have no place: they stand on an added page' % (no, n))
             elif excess:
@@ -765,24 +851,17 @@ class Flow:
             return s, m.cols[c], min(t for t in m.top if t is not None), max([m.foot[c], self.usual_foot or 0.0])
         s, (x1, x2), y, foot = sheet()
 
-        def across(ln, mine, col):
-            """x of a line on the sheet: as far from the edges of its column as on its own page, in a column of another width."""
-            left = max(min(m['x'] for m in mine) - col[0], 0.0)
-            right = max(col[1] - max(m['x'] + m['width'] for m in mine), 0.0)
-            wider = (x2 - x1) - (col[1] - col[0])
-            return round(ln['x'] - col[0] + x1 + wider * (left / (left + right) if left + right else 0.0), 2)
         first = True
         for k, it in enumerate(tail):
             if 'ids' in it:                                 # a heading, with the lines it was set in
-                mine = [ln for ln in pp['lines'] if ln['block'] in it['ids']]
+                mine = self._take(it if it.get('moved') else dict(it, source=pi))
                 if not mine:
                     continue
                 y += 0.0 if first else it['gap']
                 if y + it['foot'] - it['top'] + 3 * st['size'] > foot and not first:
                     s, (x1, x2), y, foot = sheet()
-                pp['lines'] = [ln for ln in pp['lines'] if ln['block'] not in it['ids']]
                 of = {ln['block']: [m for m in mine if m['block'] == ln['block']] for ln in mine}
-                s['lines'] += [dict(ln, baseline=round(ln['baseline'] + y - it['top'], 2), x=across(ln, of[ln['block']], self.pages[pi].cols[it['col']]))
+                s['lines'] += [dict(ln, baseline=round(ln['baseline'] + y - it['top'], 2), x=_across(ln, of[ln['block']], it.get('edges') or self.pages[pi].cols[it['col']], (x1, x2)))
                                for ln in mine]
                 y, first = y + it['foot'] - it['top'] + it['grown'], False
                 continue
@@ -795,6 +874,8 @@ class Flow:
                 carry = {'unit': uid, 'text': text_of(lines[-back:]), 'lines': back}
                 lines = lines[:-back]
             y += 0.0 if first else it.get('gap', 0.0)
+            if fresh and len(lines) > 1 and not first and y <= foot + 0.2 * pitch < y + pitch:      # not its first line alone at the foot
+                s, (x1, x2), y, foot = sheet()
             for line in lines:
                 need = L.line_need(line, size, pitch)
                 if y + (need - 1) * pitch > foot + 0.2 * pitch:
@@ -816,7 +897,7 @@ class Flow:
                 top = min(ln['baseline'] for ln in mine)
                 y = max(y + (1 + footnotes.SPACE) * self.pages[pi].pitch, 0.0)
                 col = self.pages[pi].cols[self.pages[pi].last]
-                s['lines'] += [dict(ln, baseline=round(ln['baseline'] - top + y, 2), x=across(ln, mine, col)) for ln in mine]
+                s['lines'] += [dict(ln, baseline=round(ln['baseline'] - top + y, 2), x=_across(ln, mine, col, (x1, x2))) for ln in mine]
                 y += max(ln['baseline'] for ln in mine) - top
         self.added += sheets
         return n, carry

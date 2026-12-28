@@ -620,8 +620,10 @@ def main():
                     help='sizes of <h1>…<h8> in corrected texts, × the size of the text they are in (default 4,3.2,2.5,2,1.6,1.3,1.1,0.9)')
     ap.add_argument('--figure-edits', type=Path, default=None,
                     help='human decisions about illustrations: removed or turned into text (review/figure_edits.json, figure_edits.py)')
-    ap.add_argument('--no-page-fit', action='store_true',
-                    help='one body size for the whole book (shrunk only when a page cannot hold its text)')
+    ap.add_argument('--fitting', choices=added.FITTING, default='both',
+                    help='what a page may change when its text is too long. both: letter-spacing and size; spacing: only the letter-spacing; '
+                         'size: only the size; overflow: neither, the text goes on on the next page or gets an added one')
+    ap.add_argument('--no-page-fit', action='store_const', const='size', dest='fitting', help='the same as --fitting size')
     a = ap.parse_args()
     doc = json.loads(a.document.read_text(encoding='utf-8'))
     doc['_dir'] = str(a.document.parent)
@@ -655,7 +657,7 @@ def main():
         have = [p['page'] for p in doc['pages']]
         log.info('render', 'ERROR no page matches --pages %s (pages of this document: %s-%s)' % (a.pages, min(have), max(have)))
         sys.exit(2)
-    settings = {'page_fit': not a.no_page_fit, 'added_pages': a.added_pages}
+    settings = {'fitting': a.fitting, 'added_pages': a.added_pages}
     stale = []
     if a.overrides:
         import render_overrides

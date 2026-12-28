@@ -251,7 +251,7 @@ settings of the chosen one, with a line that says what a change costs: *Project*
 (language, scale, OCR scale, edge margin), *OCR correction* (mode, suggestions), *Translation* (engine, model with a hint about the engine's
 default, endpoint and "no thinking" only where the engine uses them, source text, timeout, retries, glossary files), *Prompt* (below), *Fonts* (font set: auto /
 antiqua / fraktur, by the typeface of the original; default font, bold, italic and alt fonts 1 to 3 with lists and file choosers), *Text* (size,
-H1 to H8, letter-spacing, word space, paragraph indent, ink, page fit), *Page and PDF* (page position, added pages, background, output DPI,
+H1 to H8, letter-spacing, word space, paragraph indent, ink), *Fitting* (what a page may change when its text is too long; added pages), *Page and PDF* (page position, background, output DPI,
 final resolution) and *Program* (shared by all books: the central glossary folder, the question about scans that can be read better).
 *Apply* checks all areas (`project.check_params`, `check_translation`, `check_render`) and stores what was changed; with one wrong value nothing is stored
 and its area comes up. *Revert* goes back to what is stored. An area with changes that are not stored has a dot, and closing the window, changing the project
