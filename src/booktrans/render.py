@@ -161,6 +161,38 @@ def _ink_only(canvas, img, pos):
     canvas.paste(Image.fromarray((region * ratio[:region.shape[0], :region.shape[1]]).astype(np.uint8)), pos)
 
 
+def _on_paper(page, block, img):
+    """Is a kept piece of the scan print on paper (then only its ink is drawn), not a part of a picture or a dark patch?"""
+    x1, y1, x2, y2 = block['bbox']
+    if any(o['kind'] == 'figure' and min(x2, o['bbox'][2]) > max(x1, o['bbox'][0]) and min(y2, o['bbox'][3]) > max(y1, o['bbox'][1])
+           for o in page['blocks']):
+        return False
+    paper = page['layout'].get('paper_color_rgb')
+    own = np.percentile(np.asarray(img, dtype=np.float32).reshape(-1, 3), 90, axis=0)
+    return not paper or float(np.mean(own)) >= 0.7 * float(np.mean(paper))
+
+
+def _whole_signs(page, block, orig, box, S):
+    """The crop ``box`` (output px) of a kept piece, grown to take in the signs its edge cuts through (the OCR's box can be
+    too low for its digits: half a page number); not what reaches into another block or further than a line."""
+    import cv2
+    m = int(round(20 * S))
+    X1, Y1, X2, Y2 = max(0, box[0] - m), max(0, box[1] - m), min(orig.width, box[2] + m), min(orig.height, box[3] + m)
+    if X2 <= X1 or Y2 <= Y1:
+        return box
+    gray = np.asarray(orig.crop((X1, Y1, X2, Y2)).convert('L')).astype(np.float32)
+    ink = (gray < 0.7 * np.percentile(gray, 80)).astype(np.uint8)
+    others = [[v * S for v in o['bbox']] for o in page['blocks'] if o['block_id'] != block['block_id']]
+    out = list(box)
+    for x, y, w, h, a in cv2.connectedComponentsWithStats(ink, connectivity=8)[2][1:]:
+        c = (X1 + x, Y1 + y, X1 + x + w, Y1 + y + h)
+        if a < 6 * S or x == 0 or y == 0 or c[2] == X2 or c[3] == Y2 or min(c[2], box[2]) <= max(c[0], box[0]) or min(c[3], box[3]) <= max(c[1], box[1]) \
+                or any(min(c[2], o[2]) > max(c[0], o[0]) and min(c[3], o[3]) > max(c[1], o[1]) for o in others):
+            continue
+        out = [min(out[0], c[0] - 2), min(out[1], c[1] - 2), max(out[2], c[2] + 2), max(out[3], c[3] + 2)]
+    return (max(0, out[0]), max(0, out[1]), out[2], out[3])
+
+
 def _page_images(doc, page, background, resolution, scale=None):
     """(canvas, original, S): S = output pixels per working pixel.  ``scale``: draw at exactly that S (a preview at
     the zoom on screen; the full-resolution scan is used as the source when S is above 1 and there is one)."""
@@ -327,7 +359,11 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
         pad = int(round(2 * S))
         box = (max(0, x1 - pad), max(0, y1 - pad), x2 + pad, y2 + pad)
         dx, dy = (int(round(v * S)) for v in offset(pp, bid))
-        canvas.paste(orig.crop(box), (box[0] + dx, box[1] + dy))
+        if background == 'paper' and _on_paper(page, blocks[bid], orig.crop(box)):     # (a page number read as text)
+            box = _whole_signs(page, blocks[bid], orig, box, S)
+            _ink_only(canvas, orig.crop(box), (box[0] + dx, box[1] + dy))
+        else:
+            canvas.paste(orig.crop(box), (box[0] + dx, box[1] + dy))
     draw = ImageDraw.Draw(canvas)
     for row in pp.get('dots', []):                  # leaders of a table of contents
         r = max(0.6, row['r'] * S)

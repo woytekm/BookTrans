@@ -13,6 +13,7 @@ GAP = 1.25             # the first note stands this many body pitches below the 
 CLOSER = 0.95          # the leading of the notes, at most this part of the body's
 MIN_ABOVE = 4          # lines of text above, or the leading is not known
 SPACE = 0.5            # the least space between the text and the notes under it, in body lines, on top of the normal leading
+INDENT = 4.0             # x the height of its letters: a note that starts less than this from the edge is indented, not elsewhere
 DIGITS = '\u00b9\u00b2\u00b3\u2070-\u2079'                    # raised digits, for a regular expression: for Python they are letters
 RAISED = str.maketrans('\u00b9\u00b2\u00b3\u2070\u2074\u2075\u2076\u2077\u2078\u2079', '1230456789')
 CLEAR = 0.3            # what notes that move down leave free above the page number or whatever stands under them
@@ -87,6 +88,26 @@ def goes_on(page, note):
              for ln in b.get('lines') or [] if ln['bbox'][1] < note['bbox'][1]]
     steps = [d for d in np.diff(sorted(above)) if d > 5]
     return bool(steps) and note['lines'][0]['bbox'][1] - max(above) < GAP * float(np.median(steps))
+
+
+def flush(page):
+    """The notes of a page with one left edge: that of the text column, or of the note that starts furthest left.  In print
+    every note has its first line indented, so the box of a note of one line starts further in than that of a longer one.
+    ``page`` itself is left as it is.  -> page"""
+    notes = [b for b in page['blocks'] if b.get('role') == 'footnote_or_footer' and b['kind'] == 'text' and b.get('lines') and not b.get('turn')
+             and (b.get('note') or mark_of(b.get('text') or b['lines'][0]['text']))]         # (not a line at the foot of a title page)
+    size = lambda b: (b.get('typography') or {}).get('glyph_height_px') or 12.0
+    new = {}
+    for b in notes:
+        x1, reach = b['bbox'][0], INDENT * size(b)
+        edge = min(o['bbox'][0] for o in notes if o is b or overlap_x(o['bbox'], b['bbox']) and abs(x1 - o['bbox'][0]) < reach)
+        col = [c['left'] for c in page['layout'].get('columns') or [] if 0 <= edge - c['left'] and x1 - c['left'] < reach]
+        edge = max(col) if col else edge
+        # (also one that reaches the right edge: without this it is taken for a line set to the right)
+        if x1 - edge < reach and not any(o is not b and o['kind'] == 'text' and edge - 1 <= o['bbox'][0] < x1 and o['bbox'][2] <= x1 + 1
+                                         and min(o['bbox'][3], b['bbox'][3]) > max(o['bbox'][1], b['bbox'][1]) for o in page['blocks']):
+            new[b['block_id']] = dict(b, bbox=[edge] + list(b['bbox'][1:]), anchor='left')
+    return dict(page, blocks=[new.get(b['block_id'], b) for b in page['blocks']]) if new else page
 
 
 def make_space(page, plan_page, held=()):

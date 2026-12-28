@@ -1622,6 +1622,7 @@ def make_plan(doc, trans, fonts, settings=None):
 
     doc, report['notes_found'] = with_notes(doc, noise)
     doc = with_captions(doc, noise)
+    doc = dict(doc, pages=[page if page.get('type') == 'contents' else footnotes.flush(page) for page in doc['pages']])
     doc, headings = with_headings(doc, tr, noise)
     chains = {}                                   # unit -> [(page index, block)] in document order
     for pi, page in enumerate(doc['pages']):

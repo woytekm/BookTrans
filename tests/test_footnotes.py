@@ -153,3 +153,16 @@ def test_lines_of_a_note_that_overlap_by_a_pixel_stay_together():
     note = [{'bbox': [78, 1211, 797, 1233], 'text': '3) Die H. Palm in einer Reihe'}, {'bbox': [50, 1231, 799, 1248], 'text': 'schlesien bringt.'},
             {'bbox': [50, 1249, 644, 1267], 'text': 'skript vor der Drucklegung.'}]
     assert [len(g) for g in stage2.group_stacked_lines(note, .3)] == [3]
+
+
+def test_the_notes_of_a_page_start_at_one_edge():
+    def note(i, box, text, **k):
+        return {'block_id': i, 'kind': 'text', 'role': 'footnote_or_footer', 'bbox': box, 'text': text, 'typography': {'glyph_height_px': 12.0},
+                'lines': [{'bbox': box, 'text': text}], **k}
+    page = {'layout': {'columns': [{'left': 56.0, 'right': 810.0}]}, 'blocks': [
+        note('a', [57, 1195, 810, 1229], '\u00b9) Aubin'), note('b', [83, 1235, 810, 1254], '\u00b2) Partsch'),      # reaches the right edge
+        note('c', [82, 1257, 300, 1276], '\u00b3) Zimmermann'), note('d', [320, 1257, 600, 1276], '\u2074) on the same line'),
+        note('e', [300, 1400, 500, 1420], 'Printed in Oppeln')]}
+    out = {b['block_id']: b for b in footnotes.flush(page)['blocks']}
+    assert [out[i]['bbox'][0] for i in 'abcde'] == [56.0, 56.0, 56.0, 320, 300]
+    assert out['b']['anchor'] == 'left' and 'anchor' not in out['e'] and page['blocks'][1]['bbox'][0] == 83
