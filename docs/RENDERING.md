@@ -140,6 +140,9 @@ Untranslated body paragraphs keep their pixels.
   `|` and `N` at the page edges, a page number or figure number read as a paragraph. Never typeset and never part of a
   unit's flow; outside the text column it is dropped (plan `dropped`), inside it its pixels are kept. A unit that stage 4
   joined to such a block (noise at the foot of a page + the real paragraph on the next) starts at its real text.
+- *The edge of the scan read as text* (`layout.off_paper`, 0.129): a block that stage 4 excluded (`noise`, `unreadable`), within 8 % of an edge of the
+  page, with more than half of its area darker than 0.45 of the paper. Measured on the page image: such strips have 63 to 82 % dark area,
+  print and dirt at most 31 %. Dropped (plan `dropped`), and not part of the box a centred page is placed by.
 - *Stray marks read as lines* (`_junk_line`: shorter than 12 % of the column, at most 2 letters; e.g. `)`, `Ef`, `5`
   from margin marks) do not count, and the line pitch is measured from the real lines (median distance between
   consecutive real lines; a block's pitch more than 15 % off the page's is replaced), since such marks halve the

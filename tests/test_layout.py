@@ -1354,3 +1354,26 @@ def test_a_short_word_marked_by_hand_is_no_noise():
     von = {'kind': 'text', 'text': 'von', 'bbox': [461, 514, 501, 534], 'typography': {'glyph_height_px': 20.0}}
     assert L.is_noise(von) and not L.is_noise(dict(von, marked=True))
     assert not L.is_noise(dict(von, text='N', marked=True)) and L.is_noise(dict(von, text='|', marked=True))
+
+
+def test_the_dark_edge_of_the_scan_is_not_drawn(tmp_path):
+    """The background of the scanner under the paper of an empty page was read as "227" and kept as a picture of the original."""
+    img = np.full((1000, 700, 3), 230, np.uint8)
+    img[960:] = 45
+    img[500:530, 100:600] = 45
+    img[30:50, 300:340:4] = 30                                    # print: thin strokes
+    Image.fromarray(img).save(tmp_path / 'p.png')
+    def block(bid, box, **k):
+        return dict({'block_id': bid, 'kind': 'text', 'role': 'paragraph', 'bbox': box, 'text': '227', 'line_count': 1,
+                     'translation_status': 'exclude', 'lines': [{'text': '227', 'bbox': box}],
+                     'typography': {'glyph_height_px': 20.0}}, **k)
+    blocks = [block('strip', [100, 955, 600, 985]), block('middle', [100, 500, 600, 530]), block('print', [300, 30, 340, 50])]
+    page = {'page': 1, 'width': 700, 'height': 1000, 'image': 'p.png', 'layout': {}, 'blocks': blocks}
+    doc = {'_dir': str(tmp_path), 'pages': [page], 'units': []}
+    assert [L.off_paper(doc, page, b) for b in blocks] == [True, False, False]
+    assert not L.off_paper(doc, page, block('m', [100, 955, 600, 985], marked=True))
+    assert not L.off_paper(doc, page, block('t', [100, 955, 600, 985], translation_status='translate'))
+    plan = L.make_plan(doc, {'units': {}}, Fonts())
+    assert plan['pages'][0]['dropped'] == ['strip'] and sorted(plan['pages'][0]['keep']) == ['middle', 'print']
+    assert R._reference_box(dict(page, blocks=blocks[:1]), doc) is None
+    assert not L.off_paper(dict(doc, _dir=str(tmp_path / 'gone')), page, blocks[0])      # no picture: kept as before

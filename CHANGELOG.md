@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.129 — The dark edge of the scan
+
+- The **dark background of the scanner beside the paper** could be read as a scrap of text ("227" at the foot of an empty page). As it could not be translated, the page showed it as a dark strip, a piece of the original. Such a strip near an edge of the page is not drawn any more, and the centred layout does not place the page by it. Render the book again; nothing has to be read again.
+
 ## 0.128 — Short words marked by hand
 
 - A **text area marked by hand** is always set in the translation, however short it is. A word of up to three letters ("von" alone on a line of a title page) was taken for a stray mark of the scan: it was read and translated, but the page kept the printed German word. Render the book again; nothing has to be read again.

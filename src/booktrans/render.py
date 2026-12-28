@@ -192,12 +192,12 @@ COLUMN_PART = 0.5                # a text column narrower than this part of the 
 PAGE_EDGE = 0.03                 # of the page: what would be pushed over the edge keeps this distance from it
 
 
-def _reference_box(page):
+def _reference_box(page, doc):
     """The box a page's content is placed by: its text columns, if they are a good part of its width, else its figures,
-    graphics and text blocks (scan noise left out).  None for an empty page."""
-    from layout import is_noise
+    graphics and text blocks (scan noise and the edge of the scan left out).  None for an empty page."""
+    from layout import is_noise, off_paper
     bs = [b['bbox'] for b in page['blocks']
-          if b['kind'] in ('figure', 'graphic') or (b['kind'] == 'text' and not is_noise(b))]
+          if b['kind'] in ('figure', 'graphic') or (b['kind'] == 'text' and not is_noise(b) and not off_paper(doc, page, b))]
     if not bs:
         return None
     top = min(b[1] for b in bs)
@@ -242,7 +242,7 @@ def page_frame(doc, pi, position='original', plan=None, extent=None):
         return 0.0, 0.0, w, h
     cache = doc.get('_frame_cache')
     if not cache or cache.get('n') != len(doc['pages']):
-        boxes = [_reference_box(p) for p in doc['pages']]
+        boxes = [_reference_box(p, doc) for p in doc['pages']]
         text = [k for k, p in enumerate(doc['pages']) if not shown_as_scanned(p)] or range(len(doc['pages']))
         tops = [boxes[k][1] for k in text if boxes[k]]
         text = [doc['pages'][k] for k in text]         # a cover does not set the page size of the book
