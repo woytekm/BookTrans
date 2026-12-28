@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.133 — A plus sign on added pages
+
+- An **added page** has a plus sign after its page number (*208+*), so that it is not taken for the printed page with the same number. The empty page of an added spread has it, too.
+- Render the book again; nothing has to be read or translated again.
+
 ## 0.132 — How a full page is fitted
 
 - **New area *Fitting* in the settings**, with a choice for text that is too long for its page: *closer letters or smaller type* (as before, and still the default), *closer letters only*, *smaller type only*, or *neither*.
