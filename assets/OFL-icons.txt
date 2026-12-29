@@ -1,4 +1,4 @@
-The Fraktur A in booktrans_icons.ttf is taken from STIX Two Math:
+The Fraktur A in booktrans_icons.ttf and the row of letters of today in fraktur_letters.png are taken from STIX Two Math:
 Copyright 2001-2021 The STIX Fonts Project Authors (https://github.com/stipub/stixfonts)
 
 booktrans_icons.ttf is therefore licensed under the same licence:

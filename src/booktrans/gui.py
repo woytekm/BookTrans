@@ -212,6 +212,7 @@ class MainWindow(tk.Tk):
             colours.add_radiobutton(label=title, value=name, variable=self.scheme_var, command=lambda n=name: self.choose_scheme(n))
         h = tk.Menu(m, tearoff=False, name='help')
         m.add_cascade(label='Help', menu=h)
+        h.add_command(label='Fraktur primer', command=self.open_primer)
         h.add_command(label='About Versio', command=self.show_about)
         self.bind_all('<%s-R>' % MOD, lambda _e: self.run_pipeline())
         self.bind_all('<%s-O>' % MOD, lambda _e: self.rerun_ocrfix())
@@ -510,6 +511,8 @@ class MainWindow(tk.Tk):
             gui_theme.set_scheme(self, name)
             self.rail.draw()
             self.foot.draw()
+            if getattr(self, 'primer', None) is not None and self.primer.winfo_exists():
+                self.primer.recolour()
         self.scheme_var.set(gui_widgets.scheme())
 
     def _dont_ask_outdated(self):
@@ -1046,6 +1049,18 @@ class MainWindow(tk.Tk):
         if self.tree.exists(str(n)):
             self.tree.selection_set(str(n))
             self.tree.see(str(n))
+
+    def open_primer(self, word=''):
+        """The window with the Fraktur letters; one that is open comes to the front and shows ``word``."""
+        w = getattr(self, 'primer', None)
+        if w is not None and w.winfo_exists():
+            if word:
+                w.set_word(word)
+            w.lift()
+        else:
+            from gui_primer import PrimerWindow
+            self.primer = PrimerWindow(self, word)
+        self.primer.focus_set()
 
     def show_about(self):
         w = getattr(self, '_about', None)                    # one About window

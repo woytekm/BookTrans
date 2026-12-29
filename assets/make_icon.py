@@ -17,7 +17,7 @@ S = 1024                                   # drawn at 2x, saved at 512
 OUT = Path(__file__).with_name('booktrans_icon.png')
 
 
-GREY, YELLOW, BLUE, PINK = (206, 207, 210), (240, 222, 158), (146, 204, 242), (240, 150, 178)
+GREY, YELLOW, BLUE, INDIGO = (206, 207, 210), (240, 222, 158), (146, 204, 242), (124, 126, 250)
 TILE = (30, 33, 42), (12, 13, 17)          # its colour at the top and at the bottom
 FIELD, LEFT, TOP = 27.6, 181, 172          # px for one unit of the field of 24 of the logo, and where that field begins
 
@@ -69,7 +69,7 @@ def main():
     neon(img, mask, lines('logo_right'), BLUE, 24, 0.95, 0.6)
     neon(img, mask, lines('logo_book'), GREY, 30, 1.0, 0.18)
     arc = [p for k in range(1, 7) for p in lines('logo_arc%d' % k)[0]]
-    neon(img, mask, [arc] + lines('logo_head'), PINK, 34)
+    neon(img, mask, [arc] + lines('logo_head'), INDIGO, 46)
 
     img.resize((512, 512), Image.LANCZOS).save(OUT)
     print('wrote', OUT)
@@ -83,7 +83,7 @@ def stopwatch(img):
     """A stopwatch over the lower right corner, large and plain: in the Dock the icon is often under 60 px."""
     d = ImageDraw.Draw(img)
     cx, cy, r = 735, 735, 205
-    dark, gold, face = (14, 15, 20), PINK, (236, 246, 248)
+    dark, gold, face = (14, 15, 20), INDIGO, (236, 246, 248)
     disc = lambda q, col: d.ellipse([cx - q, cy - q, cx + q, cy + q], fill=col)
     d.rounded_rectangle([cx - 78, cy - r - 100, cx + 78, cy - r - 8], radius=30, fill=dark)     # the button, with a dark rim
     disc(r + 24, dark)

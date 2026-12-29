@@ -75,7 +75,7 @@ def logo():
 
 
 PATHS.update(logo())
-LOGO_WIDTH = 1.0
+LOGO_WIDTH, ARROW_WIDTH = 1.0, 1.4
 
 
 class Lines(BasePen):
@@ -145,7 +145,8 @@ def main():
     fb = FontBuilder(UNIT, isTTF=True)
     fb.setupGlyphOrder(names)
     fb.setupCharacterMap({ord(c): n for n, c in ICONS.items()})
-    fb.setupGlyf({'.notdef': TTGlyphPen(None).glyph(), **{n: glyph(n, 2.4 if n == 'check' else LOGO_WIDTH if n.startswith('logo_') else WIDTH) for n in ICONS}})
+    fb.setupGlyf({'.notdef': TTGlyphPen(None).glyph(), **{n: glyph(n, 2.4 if n == 'check' else ARROW_WIDTH if n.startswith(('logo_arc', 'logo_head')) else
+                                                                LOGO_WIDTH if n.startswith('logo_') else WIDTH) for n in ICONS}})
     glyphs = fb.font['glyf']                         # the margin at the left is part of the drawing
     fb.setupHorizontalMetrics({n: (UNIT, getattr(glyphs[n], 'xMin', 0)) for n in names})
     fb.setupHorizontalHeader(ascent=UNIT, descent=0)

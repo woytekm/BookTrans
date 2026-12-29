@@ -133,6 +133,8 @@ class CorrectionScreen(Screen):
         self.caption_btn.pack(side='right', padx=6)
         self.claude_btn = ttk.Button(top, text='Claude Help!', command=self.claude_help)
         self.claude_btn.pack(side='right')
+        self.primer_btn = ttk.Button(top, text='Fraktur\u2026', command=lambda: app.open_primer(self.words.shown or ''))
+        self.primer_btn.pack(side='right', padx=6)
         self.head = ttk.Label(top, text='', font=('TkDefaultFont', 12, 'bold'))
         self.head.pack(side='left')
 
@@ -741,6 +743,15 @@ class CorrectionScreen(Screen):
         if delta > 0:
             return next((x for x in self.word_marks() if self._order(x) > here), None)
         return next((x for x in reversed(self.word_marks()) if self._order(x) < here), None)
+
+    def next_open(self, m):
+        """The next open flag (uncertain or watch, unless switched off) after ``m`` on the page, or ``None``."""
+        here = self._order(m)
+        return next((x for x in self.word_marks() if x['cls'] in FLAGGED and self._order(x) > here), None)
+
+    def words_in_use(self):
+        """The word panel is what the person sees: neither another screen nor the text of the page."""
+        return self.app.current == self.NAME and self.nb.select() == str(self.words)
 
     def next_flagged_page(self):
         """The next page of the book with an open flag (uncertain or watch, unless switched off), or ``None``."""
