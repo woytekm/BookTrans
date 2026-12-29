@@ -40,6 +40,7 @@ from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TR
                          CLASS_COLORS, SafePhoto, human_bytes, redraw_shown, reveal_in_file_manager, run_async)
 import gui_theme                                       # noqa: E402
 import gui_widgets                                     # noqa: E402
+import gui_macos                                       # noqa: E402
 import gui_zoom                                        # noqa: E402
 from gui_foot import Fact, Foot                         # noqa: E402
 from gui_pages import PagePicture                       # noqa: E402
@@ -1213,7 +1214,9 @@ def main(argv=None):
             from gui_demo import make_demo
             make_demo(d, force=a.force, translate=True)
         path = d
-    MainWindow(path).mainloop()
+    w = MainWindow(path)
+    w.after(1, lambda: gui_macos.to_front(w))                  # here and not in MainWindow: tests make windows too
+    w.mainloop()
 
 
 if __name__ == '__main__':

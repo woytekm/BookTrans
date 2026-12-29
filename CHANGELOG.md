@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.143 — BookTrans opens in front
+
+- **The window comes to the front when the program starts** and has the keyboard, also when it is started from a terminal or when another program became active while BookTrans was loading (macOS).
+- `BookTrans.app` does not have to be made again, and nothing has to be done again in the projects.
+
 ## 0.142 — A new look, fourth part: Correct words and Scan settings
 
 - **The touch pad works on every page picture** (*Pages*, *Correct words*, *Scan settings*, *Render*): pinch to zoom where the pointer is, two fingers to move in any direction, a double tap with two fingers for near and back to the whole page. The wheel with Cmd or Ctrl now zooms at the pointer too.

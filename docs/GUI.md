@@ -228,6 +228,9 @@ list (page, side, source TIFF, text blocks, figures, then counts per class; sort
 words, amber when only watch words); right the three JSON views with a search box (Find: highlights all matches, Return = next,
 Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens it in *Correct words*.
 
+**In front at the start** (0.143, `gui_macos.to_front`, called by `gui.main`): on macOS the window is put above those of other programs and gets the
+keyboard. macOS does not do that for a start from a terminal, nor when another program became active while Python was loading.
+
 **The bar at the left** (0.140, `gui_rail.py`; states of the steps from `workflow.py`): *Pages*, the steps *Run pipeline, Correct words,
 Apply to text, Translate, Render*, then *Scan settings, Glossary, Settings*; also Cmd+1 … Cmd+9. Each can be pressed at any time. A mark
 says what the files show: a number of things to do, a dot for the next step without a number, a tick for a finished one, dimmed when it
