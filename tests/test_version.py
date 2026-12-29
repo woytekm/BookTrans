@@ -23,4 +23,4 @@ def test_changelog_opens_with_the_current_version():
 
 def test_version_string():
     s = version.version_string(with_commit=False)
-    assert s == 'BookTrans %s' % version.__version__
+    assert s == 'Versio %s' % version.__version__

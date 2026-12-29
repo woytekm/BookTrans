@@ -2,7 +2,7 @@
 
 ## Purpose
 
-BookTrans is intended to convert scanned historical book pages into a structured, editable document model, translate text through a separately hosted local LLM service, and reconstruct a PDF that retains the original page design as closely as practical.
+Versio is intended to convert scanned historical book pages into a structured, editable document model, translate text through a separately hosted local LLM service, and reconstruct a PDF that retains the original page design as closely as practical.
 
 The initial use case is a German pre-war architecture book translated into Polish. Language pairs, fonts and rendering parameters should ultimately be configurable rather than hard-coded.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.145 — Versio
+
+- **The program is now called Versio**, Latin for a version or a translation: in the windows, the menus, the messages and as the Mac app, `Versio.app`.
+- **What keeps the name BookTrans**: the repository on GitHub and its folders, your settings, the central glossary (`~/BookTrans/glossary`) and the files of the projects. So nothing is lost and nothing has to be done again.
+- **To get the new app** run `python3.12 macos/make_app.py` again with the program closed. It makes `Versio.app` and removes the earlier `BookTrans.app` from the same folder. macOS may ask once more for access to your folders. If BookTrans was kept in the Dock, remove it there and add Versio.
+- **New icons in the bar at the left**: *Run pipeline* has connected blocks and an arrow down, *Correct words* a Fraktur A, *Translate* a Fraktur A, an arrow and a modern A, *Scan settings* the letters OCR below the crop marks.
+
 ## 0.144 — More colours, a new icon
 
 - **Six more colour schemes**, all calm: *Sage* and *Sand*, two greys a little lighter than *Graphite*, with soft green or sand-coloured buttons and ticks; *Ocean* (blue), *Indigo*, *Lagoon* (blue-green) and *Dusk* (blue-purple). Choose in *View › Colours* or in *Settings › Program*.

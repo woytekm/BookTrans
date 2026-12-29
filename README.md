@@ -4,7 +4,10 @@ Translated book should keep a look and feel of an original (font and layout wise
 I am focusing on a German pre war literature related to architecture and art history of Lower Silesia. 
 Coded using Claude AI @2026
 
-# BookTrans
+# Versio
+
+*Versio*, Latin for a version or a translation, was called *BookTrans* before 0.145. The repository, `src/booktrans/`, the settings
+(`~/.booktrans_gui.json`), the central glossary (`~/BookTrans/glossary`) and the project files keep the earlier name.
 
 A Python-based document reconstruction and translation project for historical books. The initial target is a pre-war German architecture book to be translated into Polish while retaining original illustrations, page composition and an approximate historical typographic character.
 
@@ -112,7 +115,7 @@ python gui.py --demo /tmp/demo
 On macOS, make an application with its own icon (once; needs the command line tools, `xcode-select --install`):
 
 ```bash
-python3.12 macos/make_app.py        # -> ~/Applications/BookTrans.app
+python3.12 macos/make_app.py        # -> ~/Applications/Versio.app
 ```
 
 It runs the program in this folder with that Python. Run it again after moving the folder or replacing Python. Variables set in
@@ -129,9 +132,9 @@ the shell, such as `ANTHROPIC_API_KEY`, do not reach an app started from the Fin
 
 ## Versions
 
-BookTrans versions are `0.<pull request number>` (0.50, 0.51, … 0.123): every pull request sets `__version__` in
+Versio versions are `0.<pull request number>` (0.50, 0.51, … 0.123): every pull request sets `__version__` in
 `src/booktrans/version.py` to `0.<its number>` and heads its `CHANGELOG.md` entry `## 0.<number> — …`; a test checks
-the two agree. `python src/booktrans/booktrans.py --version` prints it, and the GUI shows it in Help > About BookTrans.
+the two agree. `python src/booktrans/booktrans.py --version` prints it, and the GUI shows it in Help > About Versio.
 
 ## Project documentation
 

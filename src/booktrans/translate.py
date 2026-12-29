@@ -64,7 +64,7 @@ PROMPT_FILES = {'prompt': ROOT / 'prompts' / 'translate_pl.txt', 'rules': ROOT /
 
 
 def own_mark(base, rules):
-    """'' for BookTrans's own prompt and rules, else a short hash of the two.  Kept with every translated unit, so that a
+    """'' for Versio's own prompt and rules, else a short hash of the two.  Kept with every translated unit, so that a
     project can tell which texts were made with another prompt."""
     if (base, rules) == (read(PROMPT_FILES['prompt']), read(PROMPT_FILES['rules'])):
         return ''

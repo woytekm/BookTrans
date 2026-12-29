@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BookTrans stage 2: OCR lines, line classification and paragraph/caption regions.
+"""Versio stage 2: OCR lines, line classification and paragraph/caption regions.
 
 Tesseract's line bounding boxes are retained as permanent objects. Lines are
 classified (body, heading, caption, footnote/byline) and grouped into regions

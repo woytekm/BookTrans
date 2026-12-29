@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BookTrans stage 3: classify page objects and associate OCR with illustrations.
+"""Versio stage 3: classify page objects and associate OCR with illustrations.
 
 This stage deliberately does not edit illustrations. OCR lines that fall inside
 an illustration are retained as evidence, but excluded from translation and

@@ -4,7 +4,7 @@ Last updated: 2026-11-15. For the overview and the open issues start with `HANDO
 
 ## Current project state
 
-BookTrans is a working prototype: scans go in, a complete page-recreation model and, with a translations file, reconstructed Polish pages come out. The implementation is a set of standalone scripts rather than a packaged application. The translation service is not built. The supplied sample scans are two 1800-pixel-wide open-book TIFF spreads (`0001.tif` and `0002.tif`, TIFF metadata says 600 DPI, but the effective resolution is only about 135 DPI: Tesseract estimates 135 and body glyphs are 8-14 px high; thresholds in the code are expressed in pixels for that scale).
+Versio is a working prototype: scans go in, a complete page-recreation model and, with a translations file, reconstructed Polish pages come out. The implementation is a set of standalone scripts rather than a packaged application. The translation service is not built. The supplied sample scans are two 1800-pixel-wide open-book TIFF spreads (`0001.tif` and `0002.tif`, TIFF metadata says 600 DPI, but the effective resolution is only about 135 DPI: Tesseract estimates 135 and body glyphs are 8-14 px high; thresholds in the code are expressed in pixels for that scale).
 
 ## Implemented / prototyped
 

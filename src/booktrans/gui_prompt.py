@@ -1,7 +1,7 @@
 """The translation prompt of one project: the editor in *Settings › Prompt* (``gui_settings.py``).
 
 Two texts go in front of every translation request: the prompt (who translates, what kind of book, which place names) and
-the rules (form of the answer, punctuation, titles).  Both start as BookTrans's own; a text changed here is kept in the
+the rules (form of the answer, punctuation, titles).  Both start as Versio's own; a text changed here is kept in the
 project (``<project>/prompts/``) and used for this book only.
 """
 import tkinter as tk
@@ -10,7 +10,7 @@ from tkinter import ttk
 from gui_widgets import MUTED, STATUS_COLORS, mono_font
 
 INTRO = {'prompt': 'Who translates and what the book is about: subject, region, place names, style.',
-         'rules': 'How to answer: OCR errors, figure numbers, punctuation, titles in italics. BookTrans relies on some of these '
+         'rules': 'How to answer: OCR errors, figure numbers, punctuation, titles in italics. Versio relies on some of these '
                   '(only the translation in the answer, <i>…</i> for titles): better add to them than remove.'}
 
 
@@ -21,7 +21,7 @@ class PromptEditor(ttk.Frame):
         super().__init__(master)
         self.project, self.on_change = project, on_change
         ttk.Label(self, text='These texts go in front of every translation request for this book. Other projects are not affected. The '
-                             'glossary, the kind of text and the preceding sentence are added by BookTrans.',
+                             'glossary, the kind of text and the preceding sentence are added by Versio.',
                   wraplength=620, justify='left').pack(anchor='w')
         bar = ttk.Frame(self)
         bar.pack(fill='x', side='bottom', pady=(6, 0))
@@ -67,7 +67,7 @@ class PromptEditor(ttk.Frame):
         """Whose text it is, and what is translated with another one."""
         k = self._key()
         same = self.text(k) == self.project.default_prompt(k)
-        what = 'BookTrans\'s default text.' if same else 'This book\'s own text.'
+        what = 'Versio\'s default text.' if same else 'This book\'s own text.'
         if self.dirty:
             what += ' Not saved yet.'
         else:
@@ -97,7 +97,7 @@ class PromptEditor(ttk.Frame):
     def problem(self):
         """Why the texts cannot be stored, or ''."""
         empty = [k for k in self.texts if not self.text(k)]
-        return 'The %s cannot be empty. "Back to the default text" brings BookTrans\'s own back.' % empty[0] if empty else ''
+        return 'The %s cannot be empty. "Back to the default text" brings Versio\'s own back.' % empty[0] if empty else ''
 
     def save(self):
         for k in self.texts:

@@ -1,4 +1,4 @@
-/* The program inside BookTrans.app: runs src/booktrans/gui.py with the Python that make_app.py was started with.
+/* The program inside Versio.app: runs src/booktrans/gui.py with the Python that make_app.py was started with.
  *
  * Python is loaded into this process instead of being started as another program: "python3.12 gui.py" always becomes
  * Python.app, with Python's name and icon in the Dock and in macOS's questions about access to folders.
@@ -48,10 +48,10 @@ static void set_path(void) {
     setenv("PATH", path, 1);
 }
 
-/* Messages go to ~/Library/Logs/BookTrans.log (started anew each time) unless a terminal is there to show them. */
+/* Messages go to ~/Library/Logs/Versio.log (started anew each time) unless a terminal is there to show them. */
 static void set_log(char *log, size_t n) {
     const char *home = getenv("HOME");
-    snprintf(log, n, "%s/Library/Logs/BookTrans.log", home ? home : "");
+    snprintf(log, n, "%s/Library/Logs/Versio.log", home ? home : "");
     if (isatty(2)) return;
     int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return;
@@ -71,9 +71,9 @@ int main(int argc, char **argv) {
     int fd = open(GUI_PY, O_RDONLY);                       /* also makes macOS ask for access to the folder, once */
     if (fd < 0) {
         int gone = stat(GUI_PY, &st) != 0;
-        snprintf(msg, sizeof msg, gone ? "%s is not there. If the BookTrans folder was moved, run macos/make_app.py in it again."
-                 : "%s cannot be read. Allow BookTrans in System Settings > Privacy & Security > Files and Folders.", GUI_PY);
-        return fail("BookTrans cannot start", msg);
+        snprintf(msg, sizeof msg, gone ? "%s is not there. If its folder was moved, run macos/make_app.py in it again."
+                 : "%s cannot be read. Allow Versio in System Settings > Privacy & Security > Files and Folders.", GUI_PY);
+        return fail("Versio cannot start", msg);
     }
     close(fd);
     void *py = dlopen(PYTHON_LIB, RTLD_NOW | RTLD_GLOBAL);
@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
     if (!run || !set_name) {
         snprintf(msg, sizeof msg, "Python (%s) cannot be loaded. After installing another Python, run macos/make_app.py with it.\n\n%s",
                  PYTHON_LIB, py ? "" : dlerror());
-        return fail("BookTrans cannot start", msg);
+        return fail("Versio cannot start", msg);
     }
     static wchar_t name[4096];
     setlocale(LC_CTYPE, "en_US.UTF-8");
@@ -102,7 +102,7 @@ int main(int argc, char **argv) {
     int code = run(n, av);
     if (code != 0) {
         snprintf(msg, sizeof msg, "The program ended with an error. The message is in\n%s", log);
-        return fail("BookTrans stopped", msg);
+        return fail("Versio stopped", msg);
     }
     return 0;
 }

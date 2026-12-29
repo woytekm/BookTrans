@@ -306,7 +306,7 @@ class Project:
         except (OSError, ValueError) as e:
             raise ProjectError('cannot read %s: %s' % (f, e))
         if not isinstance(data, dict) or data.get('kind') != KIND:
-            raise ProjectError('%s is not a BookTrans project file' % f)
+            raise ProjectError('%s is not a Versio project file' % f)
         if str(data.get('schema', '')).split('.')[0] != SCHEMA.split('.')[0]:
             raise ProjectError('%s has project schema %s; this version reads %s' % (f, data.get('schema'), SCHEMA))
         params = dict(DEFAULT_PARAMS, lang='deu')     # a file without a language is older than "auto"
@@ -689,7 +689,7 @@ class Project:
 
     # the translation prompt of this book: kind 'prompt' or 'rules'
     def prompt_file(self, kind):
-        """Where the project keeps its own text; there is no file while it uses BookTrans's."""
+        """Where the project keeps its own text; there is no file while it uses Versio's."""
         import translate
         return self.root / 'prompts' / translate.PROMPT_FILES[kind].name
 
@@ -702,7 +702,7 @@ class Project:
         return f.read_text(encoding='utf-8').strip() if f.exists() else self.default_prompt(kind)
 
     def save_prompt(self, kind, text):
-        """Keep ``text`` as this book's own; the default text removes the file, so that the project follows BookTrans's."""
+        """Keep ``text`` as this book's own; the default text removes the file, so that the project follows Versio's."""
         f, text = self.prompt_file(kind), text.strip()
         if not text:
             raise ValueError('the %s cannot be empty' % kind)

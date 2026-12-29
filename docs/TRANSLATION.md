@@ -131,7 +131,7 @@ another prompt or model, an unfinished run, or more than `OUTLOOK_MANY` texts).
 
 **A prompt for one book** (since 0.87; *Settings › Prompt*, `gui_prompt.py`): `<project>/prompts/translate_pl.txt` and
 `translate_rules_pl.txt`, when they exist, are passed with `--prompt` and `--rules`. A text equal to the default is not stored. Units
-translated with an own prompt carry `own_prompt`, a short hash of both texts; units made with BookTrans's own have no such field, so an
+translated with an own prompt carry `own_prompt`, a short hash of both texts; units made with Versio's own have no such field, so an
 update of the default texts does not mark finished books as out of date.
 
 Settings: `--temperature` (0.2), `--max-tokens` (4096), `--timeout` (600 s per request), `--glossary`
@@ -176,7 +176,7 @@ Measured on 2026-12-26 with Opus, 71 units: Winterführer pages 16, 17, 19, 27: 
 tokens, 0.44 USD (12 of these 36 requests were repeats for *Gewände*, see *Words with two meanings*). By page, fewer names stood in two
 forms (4 instead of 11) and damaged words and footnote numbers were understood better from the context; there were single slips
 the other way round. Whether a page gets German or Polish place names differs from run to run when the prompt of the book does
-not say which (the Winterführer's own prompt does not; BookTrans's does). All pages of a book in one request saved little more, and left every name of the Winterführer in German.
+not say which (the Winterführer's own prompt does not; Versio's does). All pages of a book in one request saved little more, and left every name of the Winterführer in German.
 
 ### Partial runs (`--only`, `--pages`) and the output folder (2026-11-18)
 

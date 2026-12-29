@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Small image helpers shared by the BookTrans stages.
+"""Small image helpers shared by the Versio stages.
 
 Kept dependency-free apart from numpy/OpenCV so the stage scripts stay
 runnable straight from the source directory (no package install needed).

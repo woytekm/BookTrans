@@ -64,7 +64,7 @@ def test_load_errors_are_readable(tmp_path):
     with pytest.raises(PR.ProjectError, match='cannot read'):
         PR.Project.load(tmp_path)
     (tmp_path / 'project.json').write_text(json.dumps({'kind': 'something-else'}))
-    with pytest.raises(PR.ProjectError, match='not a BookTrans project'):
+    with pytest.raises(PR.ProjectError, match='not a Versio project'):
         PR.Project.load(tmp_path)
     (tmp_path / 'project.json').write_text(json.dumps({'kind': PR.KIND, 'schema': '2.0', 'name': 'x'}))
     with pytest.raises(PR.ProjectError, match='schema'):

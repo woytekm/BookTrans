@@ -294,7 +294,7 @@ def test_closing_the_project_clears_everything(app):
     app.open_correction()
     app.close_project()
     assert app.project is None and app.screens == {} and not app.tree.get_children()
-    assert app.name_lbl.cget('text') == 'BookTrans'
+    assert app.name_lbl.cget('text') == 'Versio'
 
 
 def test_project_without_pipeline_result_explains_what_to_do(tmp_path, demo_dir):
@@ -970,7 +970,7 @@ def test_run_window_offers_to_redo_scans_read_by_an_older_version(edit_app):
     assert cmd[cmd.index('--redo') + 1] == 'demo_0001' and '--resume' in cmd
     w.what.set('resume')
     w._warn()
-    assert '--redo' not in w._prepare()[0] and 'older version of BookTrans: demo_0001' in w.warn.cget('text')
+    assert '--redo' not in w._prepare()[0] and 'older version of Versio: demo_0001' in w.warn.cget('text')
     w.destroy()
     spreads.stamp_reading(stages / 'demo_0001')
     a.run_pipeline()
@@ -1312,11 +1312,11 @@ def test_about_window(tmp_path):
         app.show_about()
         w = app._about
         pump(app)
-        assert w.winfo_exists() and w.title() == 'About BookTrans'
+        assert w.winfo_exists() and w.title() == 'About Versio'
         assert version.__version__ in w.details and 'Python' in w.details
         app.show_about()                     # a second call raises the same window
         assert app._about is w
-        assert app.title() == 'BookTrans %s' % version.__version__
+        assert app.title() == 'Versio %s' % version.__version__
     finally:
         app.destroy()
 

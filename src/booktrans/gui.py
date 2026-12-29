@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BookTrans GUI: projects, environment check, the list of processed pages and their JSON.
+"""Versio GUI: projects, environment check, the list of processed pages and their JSON.
 
     python gui.py                    # start empty: File > New project / Open project
     python gui.py PROJECT            # open a project (its folder or project.json)
@@ -77,7 +77,7 @@ ICON = HERE.parent.parent / 'assets' / 'booktrans_icon.png'
 ICON_BUSY = ICON.with_name('booktrans_icon_busy.png')
 
 
-def _mac_app_name(name='BookTrans'):
+def _mac_app_name(name='Versio'):
     """macOS: the menu bar shows the bundle name, "Python" for a script.  With PyObjC installed (optional) the name is
     changed before Tk starts the application; without it nothing happens."""
     if not MAC:
@@ -92,7 +92,7 @@ def _mac_app_name(name='BookTrans'):
 
 
 def _icon_image(root, path):
-    """Tk 8.6 reads the PNG.  In BookTrans.app the tile is brought to the size it has in BookTrans.icns (make_icon.make_icns),
+    """Tk 8.6 reads the PNG.  In Versio.app the tile is brought to the size it has in Versio.icns (make_icon.make_icns),
     or the icon would grow in the Dock when it changes."""
     if not os.environ.get('BOOKTRANS_APP'):
         return tk.PhotoImage(master=root, file=str(path))
@@ -107,11 +107,11 @@ def _icon_image(root, path):
 
 
 def set_app_icon(root):
-    """The BookTrans icon for every window (on macOS it is also the Dock icon), and the one with a stopwatch for
+    """The Versio icon for every window (on macOS it is also the Dock icon), and the one with a stopwatch for
     ``gui_widgets.show_busy``.  -> the image or None."""
     try:
         icons = _icon_image(root, ICON), _icon_image(root, ICON_BUSY)
-        if not os.environ.get('BOOKTRANS_APP'):       # BookTrans.app has its icon already, drawn by macOS
+        if not os.environ.get('BOOKTRANS_APP'):       # Versio.app has its icon already, drawn by macOS
             root.iconphoto(True, icons[0])
         root._app_icon, root._app_icons = icons[0], icons     # keep a reference: Tk forgets an image Python dropped
         return icons[0]
@@ -130,7 +130,7 @@ class MainWindow(tk.Tk):
         _mac_app_name()
         super().__init__()
         set_app_icon(self)
-        self.title('BookTrans %s' % version.__version__)
+        self.title('Versio %s' % version.__version__)
         self.geometry('1280x780')
         self.minsize(1020, 540)
         self.project = None
@@ -150,8 +150,8 @@ class MainWindow(tk.Tk):
         self.protocol('WM_DELETE_WINDOW', self.quit_app)
         if MAC:
             self.createcommand('tk::mac::Quit', self.quit_app)
-            self.createcommand('tk::mac::ShowAbout', self.show_about)     # BookTrans > About BookTrans
-            self.createcommand('tk::mac::ShowPreferences', self.open_settings)       # BookTrans > Settings…
+            self.createcommand('tk::mac::ShowAbout', self.show_about)     # Versio > About Versio
+            self.createcommand('tk::mac::ShowPreferences', self.open_settings)       # Versio > Settings…
         self.show_welcome()
         if project_path:
             self.after(50, lambda: self.open_project(project_path))
@@ -212,7 +212,7 @@ class MainWindow(tk.Tk):
             colours.add_radiobutton(label=title, value=name, variable=self.scheme_var, command=lambda n=name: self.choose_scheme(n))
         h = tk.Menu(m, tearoff=False, name='help')
         m.add_cascade(label='Help', menu=h)
-        h.add_command(label='About BookTrans', command=self.show_about)
+        h.add_command(label='About Versio', command=self.show_about)
         self.bind_all('<%s-R>' % MOD, lambda _e: self.run_pipeline())
         self.bind_all('<%s-O>' % MOD, lambda _e: self.rerun_ocrfix())
         self.bind_all('<%s-T>' % MOD, lambda _e: self.run_translation())
@@ -539,7 +539,7 @@ class MainWindow(tk.Tk):
 
     # ------------------------------------------------------------------ projects
     def show_welcome(self):
-        self.name_lbl.configure(text='BookTrans')
+        self.name_lbl.configure(text='Versio')
         self.screen_lbl.configure(text='No project open')
         self.current = 'pages'
         self.rail.select('pages')

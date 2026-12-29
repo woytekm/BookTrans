@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Makes BookTrans.app: an application with its own icon and name for the Finder, the Dock and Spotlight.
+"""Makes Versio.app: an application with its own icon and name for the Finder, the Dock and Spotlight.
 
-    python3.12 macos/make_app.py                 # -> ~/Applications/BookTrans.app
+    python3.12 macos/make_app.py                 # -> ~/Applications/Versio.app
     python3.12 macos/make_app.py --to /Applications
 
 The app runs ``src/booktrans/gui.py`` of this folder with the Python this script is started with.  It holds no copy of the
@@ -20,8 +20,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src' / 'booktrans'
-ICNS = ROOT / 'assets' / 'BookTrans.icns'
-ID = 'io.github.woytekm.booktrans'
+ICNS = ROOT / 'assets' / 'Versio.icns'
+ID = 'io.github.woytekm.booktrans'                        # stays: macOS knows the program by it
+EARLIER = 'BookTrans.app'                                # its name before 0.145
 sys.path.insert(0, str(SRC))
 import version   # noqa: E402
 
@@ -46,9 +47,9 @@ def python_lib():
 
 
 def info():
-    folder = 'The scans and the results of your projects, and BookTrans itself, can be in this folder.'
-    return {'CFBundleName': 'BookTrans', 'CFBundleDisplayName': 'BookTrans', 'CFBundleIdentifier': ID,
-            'CFBundleExecutable': 'BookTrans', 'CFBundleIconFile': 'BookTrans', 'CFBundlePackageType': 'APPL',
+    folder = 'The scans and the results of your projects, and Versio itself, can be in this folder.'
+    return {'CFBundleName': 'Versio', 'CFBundleDisplayName': 'Versio', 'CFBundleIdentifier': ID,
+            'CFBundleExecutable': 'Versio', 'CFBundleIconFile': 'Versio', 'CFBundlePackageType': 'APPL',
             'CFBundleInfoDictionaryVersion': '6.0', 'CFBundleShortVersionString': version.__version__,
             'CFBundleVersion': version.__version__, 'LSMinimumSystemVersion': '11.0', 'NSHighResolutionCapable': True,
             'LSApplicationCategoryType': 'public.app-category.productivity',
@@ -62,7 +63,7 @@ def c_string(s):
 
 
 def ours(app):
-    """True when ``app`` is an earlier BookTrans.app of this script (nothing else is replaced)."""
+    """True when ``app`` is an earlier Versio.app of this script (nothing else is replaced)."""
     try:
         with open(app / 'Contents' / 'Info.plist', 'rb') as f:
             return plistlib.load(f).get('CFBundleIdentifier') == ID
@@ -71,29 +72,32 @@ def ours(app):
 
 
 def make(folder, gui=SRC / 'gui.py'):
-    """-> the path of the new app in ``folder``.  An earlier one is replaced when the new one is complete."""
-    app = Path(folder).expanduser() / 'BookTrans.app'
+    """-> the path of the new app in ``folder``.  An earlier one, also under the earlier name, is replaced when the new one is complete."""
+    app = Path(folder).expanduser() / 'Versio.app'
     if app.exists() and not ours(app):
         raise SystemExit('%s is another program: not replaced' % app)
     if not shutil.which('clang'):
         raise SystemExit('clang is missing; install the command line tools:  xcode-select --install')
     app.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=str(app.parent), prefix='.booktrans-') as tmp:
-        new = Path(tmp) / 'BookTrans.app'
+        new = Path(tmp) / 'Versio.app'
         (new / 'Contents' / 'MacOS').mkdir(parents=True)
         (new / 'Contents' / 'Resources').mkdir()
         with open(new / 'Contents' / 'Info.plist', 'wb') as f:
             plistlib.dump(info(), f)
-        shutil.copy(ICNS, new / 'Contents' / 'Resources' / 'BookTrans.icns')
+        shutil.copy(ICNS, new / 'Contents' / 'Resources' / 'Versio.icns')
         head = Path(tmp) / 'paths.h'
         head.write_text(''.join('#define %s %s\n' % (k, c_string(str(v))) for k, v in (
             ('PYTHON_EXE', python_exe()), ('PYTHON_LIB', python_lib()), ('GUI_PY', gui))), encoding='utf-8')
         subprocess.run(['clang', '-O1', '-Wall', '-include', str(head), str(ROOT / 'macos' / 'launcher.c'), '-framework',
-                        'CoreFoundation', '-o', str(new / 'Contents' / 'MacOS' / 'BookTrans')], check=True)
+                        'CoreFoundation', '-o', str(new / 'Contents' / 'MacOS' / 'Versio')], check=True)
         subprocess.run(['codesign', '--force', '--sign', '-', str(new)], check=True, capture_output=True)
         if app.exists():
             shutil.rmtree(app)
         os.replace(new, app)
+    old = app.with_name(EARLIER)
+    if old.exists() and ours(old):                         # the same program under its earlier name
+        shutil.rmtree(old)
     return app
 
 
