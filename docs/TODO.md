@@ -6,5 +6,5 @@ the searchable PDF: `RENDERING.md`, *TODO*.)
 ## Fraktur primer: more types (window built in 0.146)
 
 The primer (`gui_primer.py`, `primer.py`) has the letters of three books. Not done: a comprehensive search of publications (the owner asked for a few
-searches only), other blackletter (Schwabacher, Textura, Rotunda), the rare letters no book had yet (X, Y, x, Ä, Ö). Another book in Fraktur can be
+searches only), other blackletter (Schwabacher, Textura, Rotunda), the rare letters no book had yet (X, Y, Ä, Ö; x in Königer). Another book in Fraktur can be
 added with `tools/fraktur_letters/collect.py`.

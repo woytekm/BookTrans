@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.147 — The printed x in the Fraktur primer
+
+- **x as the books print it**: the primer had x only in the typeface of today, where it has a bar through the middle. Now it also shows the x of two of the three books: with a thin straight tail (Landbaukunst) and with a small curled hook (Kunstdenkmäler), both without the bar.
+- **r and x** are explained better: the body is the same, only x has something below the line. Nothing has to be done again.
+
 ## 0.146 — A Fraktur primer, Write goes on by itself
 
 - **New window: Fraktur primer.** Open it with *Fraktur…* in *Correct words* (or in the *Help* menu) and keep it beside the page. It shows capitals, small letters, ligatures and digits as they are really printed in three books, each in another typeface, and beside them a typeface of today.
