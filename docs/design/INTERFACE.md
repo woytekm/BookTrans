@@ -8,7 +8,7 @@ interface without a visible title bar, two or three colour schemes, the steps as
 - The bar on the left switches the screen: *Pages*, the five steps, *Scan settings*, *Glossary*, *Settings*.
 - Marks on a step: a number (scans to read again, uncertain words), a dot (the next step), a ring (running), a tick (done), dimmed (waits
   for an earlier step). The name and the reason appear on hover. What a mark means comes from `workflow.steps`, as now.
-- *Apply to text* has no screen of its own: it starts at once and shows its progress on the run screen.
+- *Apply to text* has a screen like the other runs, with its own *Start*: an icon only ever shows a screen, so looking around starts nothing.
 - A screen keeps its state while another one is shown: page, zoom, selection, unsaved changes. Leaving it asks nothing; closing the
   project or the program asks about unsaved changes, and so does starting a step that would not see them.
 - A run goes on while other screens are used.
@@ -29,6 +29,21 @@ interface without a visible title bar, two or three colour schemes, the steps as
 
 Nothing that can be done now may be lost: before a window is removed, its controls are ticked off one by one against its screen.
 
+## The foot (0.141, `gui_foot.py`)
+
+Everything that reports is at the bottom of the window, in two rows; a screen has no status lines of its own.
+
+1. **Figures** of the screen that is shown: the name muted, the value bright, amber or red when it needs attention, a small bar where it is
+   a part of a whole. What does not fit is counted at the end ("+3").
+2. **What happens**: a mark or a turning wheel, one short sentence, coloured when it is a warning, on a red ground when it is an error. At
+   the right the progress bar with its percentage and the time that is left, or, when nothing runs, the next step.
+
+- A run is shown on every screen; a new message of the screen covers its sentence for a few seconds.
+- A click opens all figures and the last messages, as text to copy.
+- The percentage comes from what the programs log (`progress.py`). When it cannot be known the wheel turns without one.
+- In the lower right corner: the logo in two soft neon colours; while something runs a light goes along its arrow. The program icon is the
+  same drawing.
+
 ## Look
 
 - Schemes: *Ink* (black, clay; the default), *Graphite* (dark grey, blue), *Paper* (light, warm). All colours stay in `gui_widgets.py`, one table per scheme.
@@ -48,7 +63,7 @@ Nothing that can be done now may be lost: before a window is removed, its contro
 
 1. Colour schemes, flat controls, title bar, choice in the settings. Windows as now. (0.139)
 2. The bar on the left instead of the row of steps; the new *Pages* screen. (0.140)
-3. Settings, Glossary, Run pipeline and Translate as screens.
+3. The foot; Settings, Glossary, Run pipeline, Apply to text and Translate as screens; the neon logo. (0.141)
 4. Scan settings and Correct words as screens, with the word panel.
 5. Render as a screen; the old window code goes.
 

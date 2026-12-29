@@ -143,9 +143,7 @@ def test_page_adjustment_and_checks_list(win):
 
 def _settings(app, area=None):
     app.open_settings(area)
-    d = app.settings_window
-    d.withdraw()
-    return d
+    return app.screens['settings']
 
 
 def test_book_settings_apply_and_refuse_bad_values(win, monkeypatch):
@@ -182,8 +180,9 @@ def test_render_book_runs_render_py(win, monkeypatch):
     rw.v['pages'].set('2')
     rw.start()
     pump(app, lambda: rw.run is not None and not rw.run.running)
-    pump(app, lambda: 'finished' in rw.state.cget('text'))
+    pump(app, lambda: 'finished' in rw.state)
     c = seen['cmd']
+    assert rw.foot.level == 'ok' and rw.foot.text.startswith('Render book: finished')
     assert c[1].endswith('render.py') and c[c.index('--pages') + 1] == '2' and '--pdf' in c
 
 
@@ -204,10 +203,10 @@ def test_clear_project_data_closes_windows_and_starts_afresh(win, monkeypatch):
     monkeypatch.setattr(gui, 'ClearDataDialog', Fake)
     monkeypatch.setattr(app, 'wait_window', lambda _w: None)
     app.clear_project()
-    pump(app, lambda: not app.rows and 'Cleared' in app.status_lbl.cget('text'))
+    pump(app, lambda: not app.rows and 'Cleared' in app.foot.text)
     assert not app.project.book_dir().exists() and not app.project.translations_file.exists()
     assert app.project.file.exists() and app.render_window is None and not w.winfo_exists()
-    assert 'Run pipeline starts afresh' in app.status_lbl.cget('text')
+    assert 'Run pipeline starts afresh' in app.foot.text
 
 
 def test_input_folder_is_shown_and_can_be_changed(win, monkeypatch, tmp_path):
@@ -215,7 +214,7 @@ def test_input_folder_is_shown_and_can_be_changed(win, monkeypatch, tmp_path):
     from PIL import Image
     import gui_dialogs
     old = app.project.input_dir
-    assert old == app.info.value('folder').replace('~', str(Path.home()))
+    assert old == app.foot.value('folder').replace('~', str(Path.home()))
     new = tmp_path / 'scans2'
     new.mkdir()
     Image.new('L', (4, 3)).save(str(new / 'x.tif'))
@@ -230,7 +229,8 @@ def test_input_folder_is_shown_and_can_be_changed(win, monkeypatch, tmp_path):
     assert str(new) in d.input_lbl.cget('text') and not d.dirty_areas()
     assert app.project.input_dir == str(new) and 'x.tif' in asked[-1] and 'without --resume' in asked[-1]
     assert str(new) in rw.input_lbl.cget('text') and '1 TIFF file' in rw.input_lbl.cget('text')
-    assert rw.what.get() == 'scratch' and str(new) == app.info.value('folder').replace('~', str(Path.home()))
+    app.show_screen('pages')
+    assert rw.what.get() == 'scratch' and str(new) == app.foot.value('folder').replace('~', str(Path.home()))
     assert json.loads(app.project.file.read_text(encoding='utf-8'))['input_dir'] == str(new)
     monkeypatch.setattr(gui_dialogs.filedialog, 'askdirectory', lambda **k: '')  # cancelled: nothing changes
     d.change_input()
@@ -820,14 +820,14 @@ def test_the_render_window_has_no_book_tab_and_opens_the_settings(win):
     n.render_book()
     line = n.run_window.settings_lbl.cget('text')
     n.run_window.settings_btn.invoke()
-    d = app.settings_window
-    d.withdraw()
+    d = app.screens['settings']
     assert d.area == 'page' and 'as scanned' in line
     d.vars['render', 'page_position'].set('centered')
     d.apply()
     assert 'centered' in n.run_window.settings_lbl.cget('text')
     pump(app, lambda: not n._busy)
     n.run_window.close()
+    assert not n.run_window.winfo_exists()
 
 
 def test_join_and_split_buttons(win, monkeypatch):

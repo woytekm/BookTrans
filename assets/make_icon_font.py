@@ -5,6 +5,7 @@ Each icon is drawn on a field of 24 x 24 with lines of one width; its letter is 
 
     python3 assets/make_icon_font.py
 """
+import math
 import sys
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'src' / 'booktrans'))
-from gui_icons import ICONS                          # noqa: E402
+from gui_icons import ARCS, ICONS                          # noqa: E402
 
 OUT = ROOT / 'assets' / 'booktrans_icons.ttf'
 UNIT = 1000                                          # font units for the field of 24
@@ -36,6 +37,34 @@ PATHS = {
     'settings': 'M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
     'check': 'M5 12.5 10 17.5 19.5 7',
 }
+
+
+# The logo, also drawn by make_icon.py: an open book, the original at the left, the translation at the right, an arrow from one to the other.
+# Its parts are letters of their own, all on the same field, so that each can have its own colour.
+CENTRE, RADIUS, FROM, TO = (12, 9.6), 6.6, 206, 322                    # of the arrow; degrees, clockwise from the right
+
+
+def on_arc(deg, r=RADIUS):
+    return CENTRE[0] + r * math.cos(math.radians(deg)), CENTRE[1] + r * math.sin(math.radians(deg))
+
+
+def polyline(points):
+    return 'M' + 'L'.join('%.3f %.3f' % p for p in points)
+
+
+def logo():
+    step = (TO - FROM) / ARCS
+    out = {'logo_book': 'M12 11 2.8 9.4V19.6L12 21.6 21.2 19.6V9.4L12 11V21.6', 'logo_left': 'M5 12.4 9.8 13.2M5 14.9 9.8 15.7M5 17.4 8 17.9',
+           'logo_right': 'M14.2 13.2 19 12.4M14.2 15.7 19 14.9M14.2 18.2 17.2 17.7'}
+    for k in range(ARCS):
+        out['logo_arc%d' % (k + 1)] = polyline([on_arc(FROM + step * (k + j / 6)) for j in range(7)])
+    x, y = on_arc(TO)
+    out['logo_head'] = 'M%.3f %.3fL%.3f %.3fL%.3f %.3f' % (x - 3.0, y - 0.2, x + 0.4, y + 0.5, x + 0.9, y - 2.9)
+    return out
+
+
+PATHS.update(logo())
+LOGO_WIDTH = 1.0
 
 
 class Lines(BasePen):
@@ -87,8 +116,9 @@ def main():
     fb = FontBuilder(UNIT, isTTF=True)
     fb.setupGlyphOrder(names)
     fb.setupCharacterMap({ord(c): n for n, c in ICONS.items()})
-    fb.setupGlyf({'.notdef': TTGlyphPen(None).glyph(), **{n: glyph(PATHS[n], 2.4 if n == 'check' else WIDTH) for n in ICONS}})
-    fb.setupHorizontalMetrics({n: (UNIT, 0) for n in names})
+    fb.setupGlyf({'.notdef': TTGlyphPen(None).glyph(), **{n: glyph(PATHS[n], 2.4 if n == 'check' else LOGO_WIDTH if n.startswith('logo_') else WIDTH) for n in ICONS}})
+    glyphs = fb.font['glyf']                         # the margin at the left is part of the drawing
+    fb.setupHorizontalMetrics({n: (UNIT, getattr(glyphs[n], 'xMin', 0)) for n in names})
     fb.setupHorizontalHeader(ascent=UNIT, descent=0)
     fb.setupNameTable({'familyName': 'BookTrans Icons', 'styleName': 'Regular', 'psName': 'BookTransIcons-Regular', 'uniqueFontIdentifier': 'BookTransIcons'})
     fb.setupOS2(sTypoAscender=UNIT, sTypoDescender=0, usWinAscent=UNIT, usWinDescent=0)

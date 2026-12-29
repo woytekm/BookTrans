@@ -1,7 +1,7 @@
-"""The settings of a project in one window (Project > Settings…): a list of areas at the left, the settings of one at the right.
+"""The settings of a project on one screen (Project > Settings…): a list of areas at the left, the settings of one at the right.
 
-Every setting that holds for the whole book has its place here and nowhere else; the run windows show in a line what is set
-and open the area it is in (``MainWindow.open_settings``).  What belongs to one run (pages, dry run ...) stays in its window,
+Every setting that holds for the whole book has its place here and nowhere else; the run screens show in a line what is set
+and open the area it is in (``MainWindow.open_settings``).  What belongs to one run (pages, dry run ...) stays there,
 what belongs to one scan, page or block in *Scan settings* and the tabs of the render window.
 
 *Apply* checks and stores what was changed in all areas (``project.json``, ``prompts/``, for *Program* the program's own
@@ -15,8 +15,10 @@ from tkinter import filedialog, messagebox, ttk
 import glossary_store
 from added import ADDED_PAGES, FITTING
 from gui_prompt import PromptEditor
+from gui_foot import Fact
+from gui_screen import Screen
 from gui_theme import SchemePicker
-from gui_widgets import DEFAULT_SCHEME, MOD, MUTED, STATUS_COLORS, reveal_in_file_manager
+from gui_widgets import DEFAULT_SCHEME, MUTED, SCHEME_TITLES, ScrollFrame, STATUS_COLORS, reveal_in_file_manager
 from project import (BACKGROUNDS, FONT_KEYS, FONT_SETS, LAYOUTS, OCR_LANGS, OCRFIX_MODES, PAGE_POSITIONS, PROVIDERS, RESOLUTIONS,
                      TR_SOURCES, ProjectError, check_params, check_render, check_translation, tiffs_in)
 from typeset import DEFAULT_EXTRA, EXTRA_FONTS, LIBRARY, default_fonts, default_fonts_file, font_spec
@@ -67,7 +69,7 @@ WHOLE = {('render', 'output_dpi'), ('translation', 'timeout'), ('translation', '
 
 
 def summary(project, area):
-    """What is set, in a line for the run windows."""
+    """What is set, in a line for the run screens."""
     p, t, r = project.params, project.translation, project.render_settings
     if area == 'reading':
         return 'Language %s, %s, scale %s, OCR scale %s, edge margin %s, OCR correction %s%s' % (
@@ -85,48 +87,62 @@ def summary(project, area):
         'clean paper' if r['background'] == 'paper' else 'the wiped scan')
 
 
-class SettingsWindow(tk.Toplevel):
-    def __init__(self, app, project, area=None, on_saved=None):
-        super().__init__(app)
-        self.app, self.project = app, project
+class SettingsScreen(Screen):
+    NAME, TITLE = 'settings', 'Settings'
+
+    def __init__(self, master, app, project, area=None, on_saved=None):
+        super().__init__(master, app)
+        self.project = project
         self.on_saved = on_saved or (lambda groups: None)
-        self.title('Settings: %s' % project.name)
         self.vars, self.where = {}, {}               # (group, key) -> its variable / the area it is in
         self.panels = {}
-        self.area, self._filling = None, False
+        self.area, self._filling, self._told = None, False, False
         self._build()
         self.revert(ask=False)
         for v in self.vars.values():
             v.trace_add('write', lambda *_: self._mark())
-        self.update_idletasks()
-        w, h = self.winfo_reqwidth(), self.winfo_reqheight()       # as large as the largest area
-        self.minsize(w, h)
         for p in self.panels.values():
             p.grid_remove()
-        self.geometry('%dx%d' % (w + 40, h + 130))
-        self.protocol('WM_DELETE_WINDOW', self.close)
-        self.bind('<%s-s>' % MOD, lambda _e: self.apply())
         self.show(area or AREAS[0][0])
+
+    def shown(self):
+        self.refresh()
+
+    def hint(self):
+        return 'All settings are saved', None
+
+    def save(self):
+        self.apply()
+
+    def figures(self):
+        p, t, r = self.project.params, self.project.translation, self.project.render_settings
+        dirty = len(self.dirty_areas())
+        return ([Fact('unsaved', 'Not saved', '%d area%s' % (dirty, '' if dirty == 1 else 's'), 'warn')] if dirty else []) + [
+            Fact('lang', 'Language', p['lang']), Fact('layout', 'Scans', {'spread': 'spreads', 'page': 'single pages'}.get(p['layout'], p['layout'])),
+            Fact('ocrfix', 'Correction', p['ocrfix']), Fact('engine', 'Engine', t['provider']),
+            Fact('model', 'Model', str(t['model']).strip() or 'by default'), Fact('dpi', 'DPI', '%g' % float(r.get('output_dpi') or 300)),
+            Fact('scheme', 'Colours', SCHEME_TITLES.get(self.app.remembered('scheme', DEFAULT_SCHEME), ''))]
 
     # ------------------------------------------------------------------ construction
     def _build(self):
-        f = ttk.Frame(self, padding=12)
+        f = ttk.Frame(self, padding=(10, 0, 14, 4))
         f.pack(fill='both', expand=True)
         f.rowconfigure(0, weight=1)
         f.columnconfigure(1, weight=1)
         self.list = ttk.Treeview(f, show='tree', selectmode='browse', height=len(AREAS))
-        self.list.column('#0', width=160, stretch=False)
+        self.list.column('#0', width=150, stretch=False)
         self.list.grid(row=0, column=0, sticky='ns', padx=(0, 14))
         self.list.tag_configure('changed', foreground=STATUS_COLORS['warn'])
-        right = ttk.Frame(f)
-        right.grid(row=0, column=1, sticky='nsew')
+        self.scroll = ScrollFrame(f, width=600)
+        self.scroll.grid(row=0, column=1, sticky='nsew')
+        right = self.scroll.inner
         right.rowconfigure(0, weight=1)
         right.columnconfigure(0, weight=1)
         for key, name, cost in AREAS:
             self.list.insert('', 'end', iid=key, text=name)
             p = ttk.Frame(right)
             p.grid(row=0, column=0, sticky='nsew')
-            p.columnconfigure(1, weight=1)
+            p.columnconfigure(2, weight=1)
             self.panels[key] = p
             ttk.Label(p, text=name, font=('TkDefaultFont', 14, 'bold')).grid(row=0, column=0, columnspan=3, sticky='w')
             self._note(p, 1, cost, pady=(2, 12))
@@ -137,8 +153,6 @@ class SettingsWindow(tk.Toplevel):
         self.apply_btn.pack(side='right')
         self.revert_btn = ttk.Button(bar, text='Revert', command=self.revert)
         self.revert_btn.pack(side='right', padx=8)
-        self.state_lbl = ttk.Label(bar, text='', foreground=MUTED)
-        self.state_lbl.pack(side='left')
         self.list.bind('<<TreeviewSelect>>', lambda _e: self.list.selection() and self.show(self.list.selection()[0]))
 
     def _var(self, area, group, key, kind=tk.StringVar):
@@ -190,7 +204,7 @@ class SettingsWindow(tk.Toplevel):
         self.input_lbl = self._folder(p, 2, 'Input folder', ('Change…', self.change_input),
                                       ('Show', lambda: reveal_in_file_manager(self.project.input_dir)))
         self._choice(p, 4, 'project', 'params', 'layout', 'Scans', LAYOUTS, LAYOUT_TEXT)
-        self._note(p, 5, 'A scan that is different gets its own layout in Project › Scan settings….')
+        self._note(p, 5, 'A scan that is different gets its own layout in Scan settings.')
 
     def _build_reading(self, p):
         a = 'reading'
@@ -343,8 +357,11 @@ class SettingsWindow(tk.Toplevel):
             self.list.item(k, text=name + (DOT if k in dirty else ''), tags=('changed',) if k in dirty else ())
         for b in (self.apply_btn, self.revert_btn):
             b.configure(state='normal' if dirty else 'disabled')
-        self.state_lbl.configure(text='Not saved yet: %s' % ', '.join(NAMES[k] for k in dirty) if dirty else '',
-                                 foreground=STATUS_COLORS['warn'])
+        if dirty:
+            self.say('Not saved yet: %s' % ', '.join(NAMES[k] for k in dirty), 'warn')
+        elif self._told:
+            self.say('')
+        self._told = bool(dirty)
 
     def show(self, area):
         if area not in self.panels or area == self.area:
@@ -353,6 +370,7 @@ class SettingsWindow(tk.Toplevel):
             self.panels[self.area].grid_remove()
         self.area = area
         self.panels[area].grid()
+        self.scroll.canvas.yview_moveto(0)
         if self.list.selection() != (area,):
             self.list.selection_set(area)
 
@@ -382,10 +400,6 @@ class SettingsWindow(tk.Toplevel):
         self._fill()
 
     # ------------------------------------------------------------------ store
-    def _running(self):
-        w = getattr(self.app, 'run_window', None)
-        return w if w is not None and w.winfo_exists() and w.run is not None and w.run.running else None
-
     def _refuse(self, group, text):
         dirty = self.dirty_areas((group,))
         if dirty and self.area not in dirty:
@@ -401,7 +415,7 @@ class SettingsWindow(tk.Toplevel):
         prompt = self.prompt.dirty
         if not new and not prompt:
             return True
-        w = self._running()
+        w = self.app.active_run()
         if w is not None and w.mode != 'render' and ('params' in new or 'translation' in new):
             return self._refuse('params' if 'params' in new else 'translation',
                                 'The %s is running with the present settings. Wait until it has finished.' % w.WHAT)
@@ -433,7 +447,7 @@ class SettingsWindow(tk.Toplevel):
             messagebox.showerror('Settings', 'Could not save: %s' % e, parent=self)
             return False
         self._fill()
-        self.state_lbl.configure(text='Saved', foreground=STATUS_COLORS['ok'])
+        self.say('Saved', 'ok')
         self.on_saved(set(new) | ({'prompt'} if prompt else set()))
         return True
 

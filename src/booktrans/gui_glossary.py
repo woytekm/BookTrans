@@ -1,4 +1,4 @@
-"""The glossary window: the central glossary shared by all books, this project's own layer, and the candidates harvested
+"""The glossary screen: the central glossary shared by all books, this project's own layer, and the candidates harvested
 from the translation.  Storage and decisions are in the toolkit-free ``glossary_store`` / ``glossary_harvest``.
 
 *Entries*: every row of every layer (the project's ``review/glossary.csv`` first, then the central files), searchable;
@@ -15,10 +15,12 @@ from tkinter import filedialog, messagebox, ttk
 
 import glossary_harvest as H
 import glossary_store as GS
-from gui_widgets import MUTED, STATUS_COLORS, reveal_in_file_manager
+from gui_foot import Fact
+from gui_screen import Screen
+from gui_widgets import MUTED, STATUS_COLORS, reveal_in_file_manager, wrapped
 
 COLS = ('de', 'pl', 'kind', 'status', 'meaning', 'district', 'variants', 'note', 'layer')
-WIDTHS = {'de': 170, 'pl': 170, 'kind': 60, 'status': 80, 'meaning': 150, 'district': 110, 'variants': 120, 'note': 180, 'layer': 110}
+WIDTHS = {'de': 140, 'pl': 140, 'kind': 55, 'status': 80, 'meaning': 95, 'district': 100, 'variants': 90, 'note': 95, 'layer': 95}
 CCOLS = ('de', 'pl', 'kind', 'count', 'alternatives', 'units')
 CWIDTHS = {'de': 180, 'pl': 180, 'kind': 60, 'count': 50, 'alternatives': 200, 'units': 220}
 
@@ -77,15 +79,14 @@ class EntryDialog(tk.Toplevel):
         self.destroy()
 
 
-class GlossaryWindow(tk.Toplevel):
-    def __init__(self, app, project):
-        super().__init__(app)
-        self.app, self.project = app, project
-        self.title('Glossary – %s' % project.name)
-        self.geometry('1180x680')
-        self.minsize(760, 420)
+class GlossaryScreen(Screen):
+    NAME, TITLE = 'glossary', 'Glossary'
+
+    def __init__(self, master, app, project):
+        super().__init__(master, app)
+        self.project = project
         self.rows, self.cands = [], []
-        top = ttk.Frame(self, padding=(10, 8))
+        top = ttk.Frame(self, padding=(18, 0, 14, 8))
         top.pack(fill='x')
         ttk.Label(top, text='Central glossary (all books):').pack(side='left')
         self.dir_lbl = ttk.Label(top, text='', foreground=MUTED)
@@ -93,13 +94,31 @@ class GlossaryWindow(tk.Toplevel):
         ttk.Button(top, text='Settings…', command=lambda: self.app.open_settings('program')).pack(side='left')
         ttk.Button(top, text='Show', command=lambda: reveal_in_file_manager(GS.ensure_central())).pack(side='left', padx=4)
         self.nb = ttk.Notebook(self)
-        self.nb.pack(fill='both', expand=True, padx=10, pady=(0, 8))
+        self.nb.pack(fill='both', expand=True, padx=(12, 8))
         self._build_entries()
         self._build_candidates()
-        self.status = ttk.Label(self, text='', foreground=MUTED, padding=(10, 0, 10, 8))
-        self.status.pack(fill='x')
-        self.protocol('WM_DELETE_WINDOW', self.destroy)
         self.reload()
+
+    def shown(self):
+        self.reload()
+
+    def find(self):
+        self.nb.select(0)
+        self.find_entry.focus_set()
+        self.find_entry.selection_range(0, 'end')
+
+    def figures(self):
+        own = sum(1 for r in self.rows if r['_layer'] == 'project')
+        facts = [Fact('entries', 'Entries', len(self.rows)), Fact('own', 'Of this book', own), Fact('central', 'Of all books', len(self.rows) - own)]
+        shadowed = sum(1 for r in self.rows if r['_shadowed'])
+        if shadowed:
+            facts.append(Fact('shadowed', 'Covered by another', shadowed))
+        return facts + [Fact('candidates', 'Candidates', len(self.cands), 'warn' if self.cands else None),
+                        Fact('folder', 'Folder', str(GS.central_dir()), None, None, True)]
+
+    def hint(self):
+        n = len(self.cands)
+        return ('%d candidate%s to accept or dismiss' % (n, '' if n == 1 else 's'), 'warn') if n else ('No candidates to review', None)
 
     # ------------------------------------------------------------------ entries
     def _build_entries(self):
@@ -108,9 +127,10 @@ class GlossaryWindow(tk.Toplevel):
         bar = ttk.Frame(f)
         bar.pack(fill='x', pady=(0, 6))
         ttk.Label(bar, text='Find').pack(side='left')
-        self.find = tk.StringVar()
-        ttk.Entry(bar, textvariable=self.find, width=24).pack(side='left', padx=(4, 10))
-        self.find.trace_add('write', lambda *_: self._fill_entries())
+        self.find_var = tk.StringVar()
+        self.find_entry = ttk.Entry(bar, textvariable=self.find_var, width=18)
+        self.find_entry.pack(side='left', padx=(4, 10))
+        self.find_var.trace_add('write', lambda *_: self._fill_entries())
         self.layer_filter = tk.StringVar(value='all')
         ttk.Combobox(bar, textvariable=self.layer_filter, values=('all', 'central', 'project'), state='readonly',
                      width=8).pack(side='left')
@@ -123,7 +143,7 @@ class GlossaryWindow(tk.Toplevel):
         self.tree = ttk.Treeview(box, columns=COLS, show='headings', selectmode='browse')
         for c in COLS:
             self.tree.heading(c, text=c)
-            self.tree.column(c, width=WIDTHS[c], stretch=c in ('note', 'variants'))
+            self.tree.column(c, width=WIDTHS[c], stretch=c in ('meaning', 'note', 'variants'))
         ys = ttk.Scrollbar(box, orient='vertical', command=self.tree.yview)
         self.tree.configure(yscrollcommand=ys.set)
         self.tree.pack(side='left', fill='both', expand=True)
@@ -132,7 +152,7 @@ class GlossaryWindow(tk.Toplevel):
         self.tree.bind('<Double-1>', lambda _e: self.edit())
 
     def _fill_entries(self):
-        q = self.find.get().strip().lower()
+        q = self.find_var.get().strip().lower()
         lay = self.layer_filter.get()
         self.tree.delete(*self.tree.get_children())
         for i, r in enumerate(self.rows):
@@ -159,7 +179,7 @@ class GlossaryWindow(tk.Toplevel):
         except (ValueError, OSError) as e:
             return str(e)
         self.reload()
-        self.status.configure(text='Saved %s = %s (%s).' % (entry['de'], entry['pl'], layer))
+        self.say('Saved %s = %s (%s).' % (entry['de'], entry['pl'], layer), 'ok')
         return None
 
     def add(self):
@@ -182,11 +202,11 @@ class GlossaryWindow(tk.Toplevel):
     def promote(self):
         r = self._selected()
         if r is None or r['_layer'] != 'project':
-            self.status.configure(text='Select an entry of this project\'s glossary to promote it to the central one.')
+            self.say('Select an entry of this project\'s glossary to promote it to the central one.', 'warn')
             return
         GS.promote(self.project.root, GS.key_of(r))
         self.reload()
-        self.status.configure(text='%s is now in the central glossary (all books).' % r['de'])
+        self.say('%s is now in the central glossary (all books).' % r['de'], 'ok')
 
     def import_list(self):
         files = filedialog.askopenfilenames(parent=self, title='German,Polish name lists (CSV)',
@@ -199,8 +219,8 @@ class GlossaryWindow(tk.Toplevel):
             messagebox.showerror('Import', str(e), parent=self)
             return
         self.reload()
-        self.status.configure(text='Imported %d names into %s (proposed; %d the glossary already had were left alone).'
-                                   % (added, GS.central_dir() / GS.PLACES_FILE, skipped))
+        self.say('Imported %d names into %s (proposed; %d the glossary already had were left alone).'
+                                   % (added, GS.central_dir() / GS.PLACES_FILE, skipped), 'ok')
 
     # ------------------------------------------------------------------ candidates
     def _build_candidates(self):
@@ -226,9 +246,9 @@ class GlossaryWindow(tk.Toplevel):
         self.ctree.pack(side='left', fill='both', expand=True)
         ys.pack(side='left', fill='y')
         self.ctree.bind('<Double-1>', lambda _e: self.edit_accept())
-        ttk.Label(f, text='Names and terms the translation used that the glossary does not have yet.  Accept → central: '
+        wrapped(ttk.Label(f, text='Names and terms the translation used that the glossary does not have yet.  Accept → central: '
                           'for every book; → this book: only here; Reject: never proposed again.  Several rows can be '
-                          'selected.', foreground=MUTED, wraplength=1100, justify='left').pack(anchor='w', pady=(6, 0))
+                          'selected.', foreground=MUTED, justify='left')).pack(fill='x', pady=(6, 0))
 
     def _fill_candidates(self):
         self.ctree.delete(*self.ctree.get_children())
@@ -239,11 +259,7 @@ class GlossaryWindow(tk.Toplevel):
                                  if self.cands else 'none yet: translate, then Collect candidates')
 
     def collect(self):
-        """The translation window with "collect glossary candidates" ticked."""
-        w = getattr(self.app, 'run_window', None)
-        if w is not None and w.winfo_exists() and w.run is not None and w.run.running:
-            messagebox.showinfo('A run is in progress', 'Wait until the running %s has finished.' % w.WHAT, parent=self)
-            return
+        """The translation screen with "collect glossary candidates" ticked."""
         self.app.run_translation(harvest=True)
 
     def _selected_cands(self):
@@ -260,7 +276,7 @@ class GlossaryWindow(tk.Toplevel):
             messagebox.showerror('Glossary', str(e), parent=self)
         self.reload()
         what = {'central': 'added to the central glossary', 'project': 'added to this book\'s glossary', 'reject': 'rejected'}[action]
-        self.status.configure(text='%d candidate(s) %s.' % (len(sel), what))
+        self.say('%d candidate(s) %s.' % (len(sel), what), 'ok')
 
     def edit_accept(self):
         sel = self._selected_cands()
@@ -289,3 +305,4 @@ class GlossaryWindow(tk.Toplevel):
         n_proj = sum(1 for r in self.rows if r['_layer'] == 'project')
         self.nb.tab(0, text='Entries (%d; this book %d)' % (len(self.rows), n_proj))
         self.nb.tab(1, text='Candidates (%d)' % len(self.cands))
+        self.app.refresh_foot()

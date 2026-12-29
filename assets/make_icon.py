@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Draws assets/booktrans_icon.png (the GUI's window / Dock icon): an open old book on a dark tile, grey type on the
-left page, warm type on the right one, a turning arrow above - a scanned book becoming its translation.
+"""Draws assets/booktrans_icon.png (the GUI's window / Dock icon): the logo of the program in two soft neon colours on a dark tile, an
+open book, the original at the left, its translation at the right, an arrow from one to the other.  The same drawing is in the foot of the
+window (its paths are in make_icon_font.py; needs fontTools and shapely).
 booktrans_icon_busy.png is the same with a stopwatch, shown while something is running.
 Run again after changing it: python3 assets/make_icon.py"""
 import shutil
@@ -8,73 +9,67 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+from make_icon_font import PATHS, Lines, parse_path
 
 S = 1024                                   # drawn at 2x, saved at 512
 OUT = Path(__file__).with_name('booktrans_icon.png')
+
+
+BLUE, PINK = (118, 214, 224), (240, 150, 178)
+TILE = (30, 33, 42), (12, 13, 17)          # its colour at the top and at the bottom
+FIELD, LEFT, TOP = 27.6, 181, 172          # px for one unit of the field of 24 of the logo, and where that field begins
 
 
 def lerp(a, b, t):
     return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
+def lines(name):
+    """A part of the logo as lists of points on the picture."""
+    pen = Lines()
+    parse_path(PATHS[name], pen)
+    return [[(LEFT + x * FIELD, TOP + y * FIELD) for x, y in p] for p in pen.lines]
+
+
+def stroke(size, paths, width):
+    """A mask of the lines, with round ends."""
+    m = Image.new('L', (size, size), 0)
+    d = ImageDraw.Draw(m)
+    for p in paths:
+        d.line(p, fill=255, width=width, joint='curve')
+        for x, y in (p[0], p[-1]):
+            d.ellipse([x - width / 2, y - width / 2, x + width / 2, y + width / 2], fill=255)
+    return m
+
+
+def neon(img, tile, paths, colour, width, strength=1.0):
+    """Lines that glow: a wide and a narrow halo, the line, and its lighter middle."""
+    line = stroke(img.width, paths, width)
+    for blur, much in ((46, 0.55), (16, 0.6)):
+        halo = ImageChops.multiply(line.filter(ImageFilter.GaussianBlur(blur)), tile)          # no light beside the tile
+        img.paste(colour, (0, 0), halo.point(lambda v, m=much: min(255, int(v * m * strength * 1.6))))
+    img.paste(colour, (0, 0), line.point(lambda v: int(v * strength)))
+    core = stroke(img.width, paths, max(2, width // 3)).filter(ImageFilter.GaussianBlur(3))
+    img.paste(lerp(colour, (255, 255, 255), 0.7), (0, 0), core.point(lambda v: int(v * 0.8 * strength)))
+
+
 def main():
     img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    # tile: vertical gradient, rounded
     grad = Image.new('RGB', (S, S))
     gd = ImageDraw.Draw(grad)
     for y in range(S):
-        gd.line([(0, y), (S, y)], fill=lerp((44, 62, 92), (18, 24, 38), y / S))
+        gd.line([(0, y), (S, y)], fill=lerp(*TILE, y / S))
     mask = Image.new('L', (S, S), 0)
     m = 80
     ImageDraw.Draw(mask).rounded_rectangle([m, m, S - m, S - m], radius=190, fill=255)
     img.paste(grad, (0, 0), mask)
-    d = ImageDraw.Draw(img)
-
-    # book shadow
-    sh = Image.new('L', (S, S), 0)
-    ImageDraw.Draw(sh).ellipse([210, 760, 814, 840], fill=150)
-    sh = sh.filter(ImageFilter.GaussianBlur(28))
-    img.paste((0, 0, 0, 255), (0, 0), Image.eval(sh, lambda v: v * 0.7))
-    d = ImageDraw.Draw(img)
-
-    cx, top, bot = S // 2, 430, 790
-    paper, edge = (243, 232, 204), (196, 178, 140)
-    # page stack (edges) then the two pages, slightly curved
-    for k, col in ((22, edge), (11, (226, 211, 176)), (0, paper)):
-        left = [(cx, top + 30 + k), (cx - 300 - k, top - 10 + k), (cx - 300 - k, bot - 30 + k), (cx, bot + k)]
-        right = [(cx, top + 30 + k), (cx + 300 + k, top - 10 + k), (cx + 300 + k, bot - 30 + k), (cx, bot + k)]
-        d.polygon(left, fill=col)
-        d.polygon(right, fill=col)
-    d.line([(cx, top + 30), (cx, bot)], fill=(170, 150, 112), width=6)      # the gutter
-
-    def lines(x0, x1, colour, n=7, short=(3, 6)):
-        """Type lines on a page from x0 (outer edge side) to x1 (gutter side); the page dips towards the gutter."""
-        for i in range(n):
-            y = top + 60 + i * (bot - top - 150) / (n - 1)
-            xa, xb = min(x0, x1), max(x0, x1)
-            if i in short:                       # a paragraph's last line: short, flush left
-                xb = xa + (xb - xa) * 0.5
-            dip = lambda x: 26 * (1 - abs(x - cx) / 300)
-            d.line([(xa, y + dip(xa)), (xb, y + dip(xb))], fill=colour, width=20)
-
-    # left page: the old print (grey-brown), right page: the translation (warm red)
-    lines(cx - 255, cx - 45, (120, 108, 92))
-    lines(cx + 255, cx + 45, (196, 64, 52))
-
-    # turning arrow over the book, left -> right
-    import math
-    gold = (255, 196, 92)
-    ccx, ccy, r = cx, 400, 215
-    a0, a1 = 205, 330                            # degrees, PIL convention (clockwise from 3 o'clock)
-    d.arc([ccx - r, ccy - r, ccx + r, ccy + r], start=a0, end=a1, fill=gold, width=36)
-    t = math.radians(a1)
-    ex, ey = ccx + r * math.cos(t), ccy + r * math.sin(t)
-    tx, ty = -math.sin(t), math.cos(t)           # direction of travel at the end (clockwise)
-    nx, ny = math.cos(t), math.sin(t)            # outward normal
-    L, W = 70, 52
-    d.polygon([(ex + tx * L, ey + ty * L), (ex + nx * W - tx * 8, ey + ny * W - ty * 8),
-               (ex - nx * W - tx * 8, ey - ny * W - ty * 8)], fill=gold)
+    neon(img, mask, lines('logo_left'), BLUE, 24, 0.75)
+    neon(img, mask, lines('logo_right'), PINK, 24, 0.9)
+    neon(img, mask, lines('logo_book'), BLUE, 30)
+    arc = [p for k in range(1, 7) for p in lines('logo_arc%d' % k)[0]]
+    neon(img, mask, [arc] + lines('logo_head'), PINK, 34)
 
     img.resize((512, 512), Image.LANCZOS).save(OUT)
     print('wrote', OUT)
@@ -88,7 +83,7 @@ def stopwatch(img):
     """A stopwatch over the lower right corner, large and plain: in the Dock the icon is often under 60 px."""
     d = ImageDraw.Draw(img)
     cx, cy, r = 735, 735, 205
-    dark, gold, face = (18, 24, 38), (255, 196, 92), (255, 255, 255)
+    dark, gold, face = (14, 15, 20), PINK, (236, 246, 248)
     disc = lambda q, col: d.ellipse([cx - q, cy - q, cx + q, cy + q], fill=col)
     d.rounded_rectangle([cx - 78, cy - r - 100, cx + 78, cy - r - 8], radius=30, fill=dark)     # the button, with a dark rim
     disc(r + 24, dark)
@@ -96,7 +91,7 @@ def stopwatch(img):
     d.rectangle([cx - 24, cy - r - 40, cx + 24, cy - r + 10], fill=gold)
     disc(r, gold)
     disc(r - 42, face)
-    d.pieslice([cx - 128, cy - 128, cx + 128, cy + 128], start=-90, end=30, fill=(196, 64, 52))    # the time gone by
+    d.pieslice([cx - 128, cy - 128, cx + 128, cy + 128], start=-90, end=30, fill=(52, 134, 146))    # the time gone by
     d.line([(cx, cy), (cx, cy - 128)], fill=dark, width=26)
     disc(24, dark)
     return img
