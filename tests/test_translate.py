@@ -210,7 +210,7 @@ def test_claude_code_provider_runs_the_cli_headless(tmp_path, monkeypatch):
     assert argv[argv.index('--tools') + 1] == '' and '--no-session-persistence' in argv and '--bare' not in argv
     assert 'Pitschen = Byczyna' in c['prompt'] and 'Text to translate' in c['prompt']     # the whole prompt on stdin
     assert not c['has_key']                                                              # subscription, not the API
-    assert Path(c['cwd']).name.startswith('booktrans-claude-') and not Path(c['cwd']).exists()   # empty, removed temp dir
+    assert Path(c['cwd']).name.startswith('versio-claude-') and not Path(c['cwd']).exists()   # empty, removed temp dir
     assert res['usage']['input'] == 900 and res['usage']['output'] == 30 and res['usage']['cache_read'] == 100
     assert abs(res['usage']['reported_cost'] - 0.0123) < 1e-9
 

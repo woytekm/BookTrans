@@ -27,7 +27,7 @@ def _class(name):
 
 def _ns_window(top):
     """The NSWindow of a Tk window: found by a title that only it has for a moment."""
-    title, mark = top.title(), 'booktrans-window-%d' % next(_ids)
+    title, mark = top.title(), 'versio-window-%d' % next(_ids)
     top.title(mark)
     try:
         windows = _send(_send(_class('NSApplication'), 'sharedApplication'), 'windows')

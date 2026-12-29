@@ -1,4 +1,4 @@
-/* The program inside Versio.app: runs src/booktrans/gui.py with the Python that make_app.py was started with.
+/* The program inside Versio.app: runs src/versio/gui.py with the Python that make_app.py was started with.
  *
  * Python is loaded into this process instead of being started as another program: "python3.12 gui.py" always becomes
  * Python.app, with Python's name and icon in the Dock and in macOS's questions about access to folders.
@@ -33,7 +33,7 @@ static int fail(const char *what, const char *detail) {
     CFStringRef body = CFStringCreateWithCString(NULL, detail, kCFStringEncodingUTF8);
     CFOptionFlags r;
     fprintf(stderr, "%s\n%s\n", what, detail);
-    if (!getenv("BOOKTRANS_NO_ALERT"))
+    if (!getenv("VERSIO_NO_ALERT"))
         CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, NULL, NULL, NULL, head, body, NULL, NULL, NULL, &r);
     return 1;
 }
@@ -66,7 +66,7 @@ int main(int argc, char **argv) {
     set_log(log, sizeof log);
     set_path();
     setenv("LANG", "en_US.UTF-8", 0);
-    setenv("BOOKTRANS_APP", "1", 1);                       /* gui.py: the Dock icon is there already */
+    setenv("VERSIO_APP", "1", 1);                       /* gui.py: the Dock icon is there already */
 
     int fd = open(GUI_PY, O_RDONLY);                       /* also makes macOS ask for access to the folder, once */
     if (fd < 0) {

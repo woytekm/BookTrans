@@ -21,7 +21,7 @@ Versio is a working prototype: scans go in, a complete page-recreation model and
 - Stage 4: cross-page paragraph links (`continues_from`/`continues_to`), dehyphenation and translation units.
 - JSON structure output and diagnostic overlay generation.
 - Resolution handling: scale from the body line pitch, analysis on a working copy, OCR and figure crops from the full-resolution scan (`--scale`, `--ocr-scale`); layout modes `spread|page|crop`.
-- `booktrans.py` wrapper and `docmodel.py`: one command per TIFF gives `document.json` (layout, typography, blocks, figures, units), cropped figures, debug overlays and the stage JSONs.
+- `versio.py` wrapper and `docmodel.py`: one command per TIFF gives `document.json` (layout, typography, blocks, figures, units), cropped figures, debug overlays and the stage JSONs.
 - `marks.py`: page numbers, printer's mark and rules as image crops.
 - `render.py`: page assembly from the document model and a translations JSON, with optimum-fit justified line breaking, Polish hyphenation, flow across pages, fixed frames for headings/captions/footnotes, paper or scan background, and automatic font fitting (letter-spacing and size fitted to the original line widths; `--tracking`, `--size-scale`, `--word-space`, `--font*`).
 - Hand translations of both sample spreads (`examples/0001.pl.json`, `examples/0002.pl.json`) and their reconstructions (`examples/*_render_compare.jpg`).

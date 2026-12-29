@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every analysis stage on one TIFF and write a self-contained result folder.
 
-    python booktrans.py 0001.tif [-o output_root] [--lang auto] [--ocr-scale 2.0]
+    python versio.py 0001.tif [-o output_root] [--lang auto] [--ocr-scale 2.0]
 
 creates ``<output_root>/<tiff name>/``:
 
@@ -16,7 +16,7 @@ creates ``<output_root>/<tiff name>/``:
     ocr_corrections.json      every automatic OCR correction (before, after, rule, cost)
     ocr_review.json           words flagged for a human; ``ocrreview.py`` asks an LLM about them
 
-Several TIFFs (or a folder of them) are processed as one book: ``python booktrans.py scans/ -o out``
+Several TIFFs (or a folder of them) are processed as one book: ``python versio.py scans/ -o out``
 writes ``<out>/<folder name>/`` with the same layout but one ``document.json`` for all spreads (pages
 numbered consecutively, paragraphs joined across spread boundaries, one list of translation units),
 and the per-spread stage files in ``stages/<tiff name>/``. ``--resume`` skips spreads whose stages 1-3
@@ -290,11 +290,11 @@ def main():
                 raise ValueError
         except ValueError:
             raise SystemExit('--edge-margin must be "auto" or a number of px between 0 and 400')
-    os.environ.setdefault('BOOKTRANS_T0', str(__import__('time').time()))
+    os.environ.setdefault('VERSIO_T0', str(__import__('time').time()))
     if a.verbose:
-        os.environ['BOOKTRANS_VERBOSE'] = '1'
+        os.environ['VERSIO_VERBOSE'] = '1'
     if a.debug_images:
-        os.environ['BOOKTRANS_DEBUG_IMAGES'] = '1'
+        os.environ['VERSIO_DEBUG_IMAGES'] = '1'
     tiffs, folder = expand_inputs(a.inputs)
     try:
         redo = spreads.select(a.redo, tiffs) if a.redo.strip() else []

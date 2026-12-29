@@ -15,7 +15,7 @@ Most scans of a book are alike; a cover, a blank leaf, a colour chart or one cro
 * ``areas``       parts of the scan marked by hand as text or as a picture (``areas.py``)
 * ``leave_out``   the scan is not part of the book (its finished stages are kept)
 
-``booktrans.py --scan-settings FILE`` reads them (``FILE``: a ``project.json`` or any JSON with ``scans``).  The settings a
+``versio.py --scan-settings FILE`` reads them (``FILE``: a ``project.json`` or any JSON with ``scans``).  The settings a
 scan was read with are noted in its ``stages/<scan>/reading.json``; ``changed`` compares, so that a run redoes the scans
 whose settings were changed and no others.
 """

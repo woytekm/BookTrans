@@ -104,7 +104,7 @@ German text is matched against a CSV glossary (normalised, compound- and OCR-tol
 
 **Status:** Proposed (stage A, 2026-11-15; awaiting the owner's confirmation)
 
-The GUI (`gui*.py`) uses Tkinter with Pillow's `ImageTk`. It never imports pipeline stages and never changes pipeline output; `booktrans.py` / `ocrfix.py` run as subprocesses (stage E). Logic that matters is toolkit-free (`project.py`, `envcheck.py`, `pageindex.py`).
+The GUI (`gui*.py`) uses Tkinter with Pillow's `ImageTk`. It never imports pipeline stages and never changes pipeline output; `versio.py` / `ocrfix.py` run as subprocesses (stage E). Logic that matters is toolkit-free (`project.py`, `envcheck.py`, `pageindex.py`).
 
 **Reason:** the central widget is a text editor with programmatic positioning, tags and undo, and the correction window must be a real separate OS window; Tk's `Text` provides this, Dear PyGui's multiline input does not, PyQt was rejected earlier for its MacPorts dependencies. Subprocesses keep the GUI usable without OpenCV/Tesseract and make a crashing stage harmless. **Cost:** Tk is a separate MacPorts package (`py3NN-tkinter`). See `GUI.md` D1, D5, D10.
 
@@ -114,7 +114,7 @@ The GUI (`gui*.py`) uses Tkinter with Pillow's `ImageTk`. It never imports pipel
 
 A project is `project.json` + `pipeline/<book>/` (disposable pipeline output) + `review/` (human decisions). The pipeline never writes to `review/`; the GUI never writes into `pipeline/`. All GUI files are JSON, written atomically.
 
-**Reason:** `booktrans.py` deletes its result folder before a full run, so anything a human typed inside it would be lost. See `GUI.md` D4, D8.
+**Reason:** `versio.py` deletes its result folder before a full run, so anything a human typed inside it would be lost. See `GUI.md` D4, D8.
 
 ## ADR-017 — The editable unit is the translation unit; edits are an overlay applied by `ocrfix.py`
 
@@ -147,7 +147,7 @@ API stay as engines; nothing in the translation contract (ADR-013) changed.
 
 ## ADR-020 — Translation output lives in the project, outside the pipeline folder
 
-**Context.** A full `booktrans.py` run deletes `pipeline/<book>/` (ADR-016); `translate.py` wrote next to
+**Context.** A full `versio.py` run deletes `pipeline/<book>/` (ADR-016); `translate.py` wrote next to
 `document.json` by default, and its cache holds paid-for (or limit-counted) answers.
 **Decision.** A GUI project translates to `<project>/translation/translations.json`, the cache
 `translations.cache.json` beside it; the settings live in `project.json` (schema 1.1). A partial run (`--pages`,
@@ -171,7 +171,7 @@ starts before its original page; size (0.90-1.03x) and letter-spacing (+-0.02 em
 **Consequences.** Rebuilt pages keep the original line positions and the text-figure correspondence; a page may
 end with empty slots when the Polish is shorter (reported, not filled by pulling text back). Size can differ
 slightly between pages (the change cost keeps neighbours together). The plan is the interface for the GUI and for
-quality checks; `render()` keeps its signature for `booktrans.py`.
+quality checks; `render()` keeps its signature for `versio.py`.
 
 ## ADR-022 — The render preview runs in the GUI process; the full render is a subprocess
 

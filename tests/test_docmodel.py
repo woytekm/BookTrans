@@ -85,7 +85,7 @@ def test_book_mode_keeps_ids_unique(tmp_path):
 
 
 def test_expand_inputs(tmp_path):
-    from booktrans import expand_inputs
+    from versio import expand_inputs
     for n in ('0002.tif', '0001.TIF', 'x.txt', '.hidden.tif'):
         (tmp_path / n).write_bytes(b'')
     tiffs, folder = expand_inputs([tmp_path])
@@ -141,12 +141,12 @@ def test_unused_page_images_are_removed(tmp_path):
 
 
 def test_debug_images_only_on_request(tmp_path, monkeypatch):
-    import booktrans as B
+    import versio as B
     (tmp_path / 'st' / 's2').mkdir(parents=True)
     (tmp_path / 'st' / 's2' / 'debug_stage2.png').write_bytes(b'x')
-    monkeypatch.delenv('BOOKTRANS_DEBUG_IMAGES', raising=False)
+    monkeypatch.delenv('VERSIO_DEBUG_IMAGES', raising=False)
     B.collect_debug_images(tmp_path, [(tmp_path / 'st', '0001_')])
     assert not (tmp_path / 'debug').exists()
-    monkeypatch.setenv('BOOKTRANS_DEBUG_IMAGES', '1')
+    monkeypatch.setenv('VERSIO_DEBUG_IMAGES', '1')
     B.collect_debug_images(tmp_path, [(tmp_path / 'st', '0001_')])
     assert [f.name for f in (tmp_path / 'debug').iterdir()] == ['0001_s2_debug_stage2.png']

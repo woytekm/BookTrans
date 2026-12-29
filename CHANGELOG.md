@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.148 — The files are called Versio too
+
+- **Folders and files have the new name**: `src/booktrans/` is `src/versio/`, `booktrans.py` is `versio.py`, the icons and all documents say Versio. Earlier entries of this changelog keep the names of their time.
+- **Make the app again** after the update, with the program closed: `python3.12 macos/make_app.py`. The present Versio.app looks for the earlier folder and will not start.
+- **Your settings, recent books and glossary are kept.** Settings are read from `~/.booktrans_gui.json` once and then saved in `~/.versio_gui.json`. A glossary in `~/BookTrans/glossary` is used on where it is; only new installations use `~/Versio/glossary`.
+- **Environment variables** begin with `VERSIO_` instead of `BOOKTRANS_` (`VERSIO_GLOSSARY`, `VERSIO_CONFIG`, `VERSIO_FONTS`); the earlier ones are no longer read.
+- **What keeps the name BookTrans**: the repository on GitHub, the marks inside project files and the ID of the Mac app, so that every existing project opens as before. Nothing has to be done again in the books.
+
 ## 0.147 — The printed x in the Fraktur primer
 
 - **x as the books print it**: the primer had x only in the typeface of today, where it has a bar through the middle. Now it also shows the x of two of the three books: with a thin straight tail (Landbaukunst) and with a small curled hook (Kunstdenkmäler), both without the bar.

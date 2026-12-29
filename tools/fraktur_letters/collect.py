@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collects the letters of the Fraktur primer (src/booktrans/gui_primer.py) from printed pages.
+"""Collects the letters of the Fraktur primer (src/versio/gui_primer.py) from printed pages.
 
     collect.py read OUT NAME PAGE...     read page pictures with Tesseract (model frak2021, which keeps the long and the round s apart)
     collect.py cut OUT NAME              cut the letters out of the pages read, choose the most typical one of each

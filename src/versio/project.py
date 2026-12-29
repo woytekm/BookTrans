@@ -4,12 +4,12 @@
 A project is one folder, chosen by the user as "output directory" + project name::
 
     <project>/project.json       name, input folder, pipeline parameters (this module)
-    <project>/pipeline/<book>/   output of booktrans.py (-o <project>/pipeline --name <book>); a re-run may wipe it
+    <project>/pipeline/<book>/   output of versio.py (-o <project>/pipeline --name <book>); a re-run may wipe it
     <project>/review/            human decisions made in the GUI; never written or deleted by the pipeline
     <project>/translation/       translations.json (+ its .cache.json) of translate.py; outside pipeline/ for the same reason
     <project>/render/            the rebuilt pages of render.py (page PNGs, compare, layout.json, report.json)
 
-The split is deliberate: ``booktrans.py`` removes its result folder before a full (non ``--resume``) run, so
+The split is deliberate: ``versio.py`` removes its result folder before a full (non ``--resume``) run, so
 nothing a human typed may live inside it (see docs/GUI.md, decision D4).
 """
 import json
@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 
 SCHEMA = '1.2'           # 1.1: "translation" settings; 1.2: "render" settings (older files load with the defaults)
-KIND = 'booktrans-project'
+KIND = 'booktrans-project'                              # stays, as do the names of the schemas: existing projects have them
 FILE = 'project.json'
 LAYOUTS = ('spread', 'page', 'crop')
 OCR_LANGS = ('auto', 'deu', 'deu_latf')      # offered by the GUI; any Tesseract language can be typed
@@ -39,9 +39,9 @@ OCRFIX_MODES = ('strict', 'aggressive', 'off')
 TIFF_SUFFIXES = ('.tif', '.tiff')
 DEFAULT_PARAMS = {
     'lang': 'auto',         # auto: deu, or deu_latf for a book in Fraktur (typeface.py) | Tesseract language(s), e.g. deu+eng
-    'layout': 'spread',     # spread | page | crop  (booktrans.py --layout)
-    'scale': 'auto',        # auto | positive number (booktrans.py --scale)
-    'ocr_scale': 2.0,       # booktrans.py --ocr-scale
+    'layout': 'spread',     # spread | page | crop  (versio.py --layout)
+    'scale': 'auto',        # auto | positive number (versio.py --scale)
+    'ocr_scale': 2.0,       # versio.py --ocr-scale
     'edge_margin': 'auto',  # auto (detect the stacked page edges) | px of the working page ignored at the outer side
     'ocrfix': 'strict',     # strict | aggressive | off  (stage 5, ocrfix.py)
     'ocr_suggest': False,   # ocrfix: slow Hunspell suggestions
@@ -95,7 +95,7 @@ class ProjectError(Exception):
 
 
 def tiffs_in(folder):
-    """The TIFFs of a folder in name order, the same selection ``booktrans.py`` makes."""
+    """The TIFFs of a folder in name order, the same selection ``versio.py`` makes."""
     f = Path(folder)
     if not f.is_dir():
         return []
@@ -438,7 +438,7 @@ class Project:
         return self.root / 'review'
 
     def book_dir(self):
-        """Where ``booktrans.py`` puts the result: ``pipeline/<name>``, or ``pipeline/<tiff stem>`` when the
+        """Where ``versio.py`` puts the result: ``pipeline/<name>``, or ``pipeline/<tiff stem>`` when the
         input holds a single TIFF (the wrapper only builds a "book" from several files).  When the expected
         folder does not exist but there is exactly one result folder, that one is used."""
         t = tiffs_in(self.input_dir)
@@ -601,10 +601,10 @@ class Project:
         return spreads.with_new_settings(self.book_dir(), [x.stem for x in t], self.scans, self.params['layout'])
 
     def command(self, resume=False, redo=''):
-        """The ``booktrans.py`` command line for this project (argument list).  ``redo``: a spec of spreads to redo
-        completely (``booktrans.py --redo``, which implies ``--resume`` for the others)."""
+        """The ``versio.py`` command line for this project (argument list).  ``redo``: a spec of spreads to redo
+        completely (``versio.py --redo``, which implies ``--resume`` for the others)."""
         p = self.params
-        cmd = [sys.executable, str(HERE / 'booktrans.py'), self.input_dir, '-o', str(self.pipeline_root),
+        cmd = [sys.executable, str(HERE / 'versio.py'), self.input_dir, '-o', str(self.pipeline_root),
                '--name', self.name, '--lang', p['lang'], '--layout', p['layout'], '--scale', str(p['scale']),
                '--ocr-scale', str(p['ocr_scale']), '--edge-margin', str(p.get('edge_margin', 'auto'))]
         if self.scans:
@@ -630,7 +630,7 @@ class Project:
 
     def ocrfix_command(self):
         """Stage 5 alone: ``ocrfix.py run <book>/document.json`` with the project's OCR-correction mode and the GUI's
-        edits and decisions, as ``booktrans.py`` runs it -> a new ``document.corrected.json`` in seconds, without
+        edits and decisions, as ``versio.py`` runs it -> a new ``document.corrected.json`` in seconds, without
         stage 4.  Raises ProjectError when there is nothing to correct or the correction is switched off."""
         p = self.params
         if p['ocrfix'] == 'off':
@@ -850,10 +850,10 @@ def expected_book_dir(input_dir, output_root, name):
 
 
 class PipelineRun:
-    """``booktrans.py`` as a subprocess whose combined output is collected line by line (toolkit-free).
+    """``versio.py`` as a subprocess whose combined output is collected line by line (toolkit-free).
 
     ``drain()`` returns the lines that arrived since the last call, ``running`` / ``returncode`` tell the state and
-    ``stop()`` ends the whole process group (booktrans.py starts the stages as child processes)."""
+    ``stop()`` ends the whole process group (versio.py starts the stages as child processes)."""
 
     def __init__(self, cmd, cwd=None):
         import queue

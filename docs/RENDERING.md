@@ -431,10 +431,10 @@ print. The ink is also stored in `layout.json`, so `draw_page` from a saved plan
 
 **Default font** (owner's decision 2026-11-18: Crimson Text Regular, configurable): named in **`config/fonts.json`**
 (`regular`, optional `bold`, `italic`; paths relative to the repository, absolute or `~`; `path@weight` for a variable
-font). `BOOKTRANS_FONTS=/path/to/other.json` points to another file (paths relative to that file). Used whenever no
-font is given: `render.py` / `booktrans.py` without `--font`, a project whose `render.font` is empty, `fontcheck.py`'s
+font). `VERSIO_FONTS=/path/to/other.json` points to another file (paths relative to that file). Used whenever no
+font is given: `render.py` / `versio.py` without `--font`, a project whose `render.font` is empty, `fontcheck.py`'s
 reference. `python envcheck.py` checks that its files exist. Precedence: `--font` / project `render.font` >
-`$BOOKTRANS_FONTS` > `config/fonts.json` > built-in Crimson Text.
+`$VERSIO_FONTS` > `config/fonts.json` > built-in Crimson Text.
 
 Since 0.69 the file has a second set, `fraktur` (Grenze Gotisch, weights 350 / 550, 450 in place of an italic, which it lacks).
 `typeset.font_set` chooses the set: `--font-set` / project `render.font_set` `antiqua` or `fraktur`, or `auto` (default): by

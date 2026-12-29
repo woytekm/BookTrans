@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import booktrans as B
+import versio as B
 import envcheck as E
 import project as PR
 import typeface as T
@@ -138,7 +138,7 @@ def test_a_finding_is_kept_for_resume_but_a_chosen_language_is_none(tmp_path, mo
 
 
 def test_the_default_font_follows_the_typeface(tmp_path, monkeypatch):
-    monkeypatch.delenv('BOOKTRANS_FONTS', raising=False)
+    monkeypatch.delenv('VERSIO_FONTS', raising=False)
     assert TS.font_set('auto', {'typeface': 'fraktur'}) == 'fraktur' and TS.font_set('antiqua', {'typeface': 'fraktur'}) == 'antiqua'
     assert TS.font_set('auto', {}) == TS.font_set(None) == 'antiqua'
     f = TS.Fonts(face='fraktur')
@@ -148,7 +148,7 @@ def test_the_default_font_follows_the_typeface(tmp_path, monkeypatch):
     assert all('CrimsonPro' in own.paths[k] for k in ('regular', 'bold', 'italic'))
     cfg = tmp_path / 'fonts.json'
     cfg.write_text(json.dumps({'regular': str(TS.ROOT / 'fonts' / 'CrimsonPro-Regular.ttf')}), encoding='utf-8')
-    monkeypatch.setenv('BOOKTRANS_FONTS', str(cfg))
+    monkeypatch.setenv('VERSIO_FONTS', str(cfg))
     assert 'CrimsonPro' in TS.Fonts(face='fraktur').paths['regular']                             # a file without a Fraktur set
 
 

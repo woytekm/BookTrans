@@ -8,7 +8,7 @@ and ``document.json`` is written again with it, so that every later stage - OCR 
 paragraph and needs to know nothing about joins.  Pieces on one page become one block (the lines of both, the id of the
 first); pieces on two pages stay two blocks of one unit, like a paragraph the pipeline itself found to go on overleaf.
 The document as the pipeline made it is kept beside it (``BASE``): a join is taken back by leaving it out and applying the others
-again.  ``booktrans.py --joins`` applies them to every new document.  A join is tied to the page and the text of its two pieces: when
+again.  ``versio.py --joins`` applies them to every new document.  A join is tied to the page and the text of its two pieces: when
 the page is read again and the pieces are not there any more, it is *stale* and left out.
 
 ``change`` does all that follows a join in a project: the human texts of the pieces are put together, OCR correction runs again, the

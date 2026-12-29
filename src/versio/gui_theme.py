@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageTk
 import gui_macos
 import gui_widgets as gw
 
-THEME = 'booktrans'
+THEME = 'versio'
 HERE = Path(__file__).resolve().parent
 K = gw.K
 PER_ROW = 4                                          # small pictures beside each other in the settings

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Draws assets/booktrans_icon.png (the GUI's window / Dock icon): the logo of the program on a dark tile: an open book in light grey,
+"""Draws assets/versio_icon.png (the GUI's window / Dock icon): the logo of the program on a dark tile: an open book in light grey,
 a Fraktur A at the left in light yellow, an A of today at the right in light blue, a glowing arrow from one to the other.  The same drawing is
 in the foot of the window (its shapes are in make_icon_font.py; needs fontTools and shapely).
-booktrans_icon_busy.png is the same with a stopwatch, shown while something is running.
+versio_icon_busy.png is the same with a stopwatch, shown while something is running.
 Run again after changing it: python3 assets/make_icon.py"""
 import shutil
 import subprocess
@@ -16,7 +16,7 @@ from shapely.ops import unary_union
 from make_icon_font import LOGO
 
 S = 1024                                   # drawn at 2x, saved at 512
-OUT = Path(__file__).with_name('booktrans_icon.png')
+OUT = Path(__file__).with_name('versio_icon.png')
 
 
 GREY, YELLOW, BLUE, INDIGO = (206, 207, 210), (240, 222, 158), (146, 204, 242), (112, 112, 250)
@@ -89,7 +89,7 @@ def main():
     img.resize((512, 512), Image.LANCZOS).save(OUT)
     print('wrote', OUT)
     make_icns(img, m)
-    busy = OUT.with_name('booktrans_icon_busy.png')
+    busy = OUT.with_name('versio_icon_busy.png')
     stopwatch(img.copy()).resize((512, 512), Image.LANCZOS).save(busy)
     print('wrote', busy)
 

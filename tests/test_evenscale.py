@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src' / 'booktrans'))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src' / 'versio'))
 import evenscale as E  # noqa: E402
 import render_overrides as RO  # noqa: E402
 

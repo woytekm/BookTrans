@@ -345,7 +345,7 @@ def main():
     p.add_argument('--replace-only', action='store_true', help='accept only replacements, not "keep"')
     p.set_defaults(fn=cmd_accept)
     a = ap.parse_args()
-    os.environ.setdefault('BOOKTRANS_T0', str(time.time()))
+    os.environ.setdefault('VERSIO_T0', str(time.time()))
     a.fn(a)
 
 

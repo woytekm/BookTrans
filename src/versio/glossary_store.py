@@ -3,8 +3,8 @@
 Where things are:
 
 * **central glossary**: every ``*.csv`` in one folder outside the repository, the same for all projects.  The folder is
-  set in the user configuration ``~/.booktrans/config.json`` (``{"glossary_dir": "..."}``; ``$BOOKTRANS_CONFIG`` names
-  another file) or by ``$BOOKTRANS_GLOSSARY``; default ``~/BookTrans/glossary``.  On first use it is created and seeded
+  set in the user configuration ``~/.versio/config.json`` (``{"glossary_dir": "..."}``; ``$VERSIO_CONFIG`` names
+  another file) or by ``$VERSIO_GLOSSARY``; default ``~/Versio/glossary``, or ``~/BookTrans/glossary`` where that is in use already.  On first use it is created and seeded
   with the repository's ``glossary/*.csv`` (the repository copy is only the seed from then on).
 * **project layer**: ``review/glossary.csv`` of a GUI project: choices for this book only.  It is read first, so its
   entries win over central ones with the same German word and kind (``glossary.load``: first definition wins).
@@ -23,7 +23,9 @@ import glossary as G
 
 HERE = Path(__file__).resolve().parent
 REPO_GLOSSARY = HERE.parent.parent / 'glossary'
-DEFAULT_DIR = Path.home() / 'BookTrans' / 'glossary'
+DEFAULT_DIR = Path.home() / 'Versio' / 'glossary'
+EARLIER_DIR = Path.home() / 'BookTrans' / 'glossary'                    # before 0.148: used on where it is
+EARLIER_CONFIG = Path.home() / '.booktrans' / 'config.json'            # read until the new one is written
 MAIN_FILE = 'terms.csv'                  # where new central entries go
 PLACES_FILE = 'places.csv'               # where imported name lists go
 REJECTED_FILE = 'rejected.csv'
@@ -34,12 +36,15 @@ STATUSES = ('confirmed', 'proposed', 'disputed', 'ambiguous')
 
 # ---------------------------------------------------------------- configuration
 def config_file():
-    return Path(os.environ.get('BOOKTRANS_CONFIG') or Path.home() / '.booktrans' / 'config.json')
+    return Path(os.environ.get('VERSIO_CONFIG') or Path.home() / '.versio' / 'config.json')
 
 
 def read_config():
+    f = config_file()
+    if not f.exists() and not os.environ.get('VERSIO_CONFIG'):
+        f = EARLIER_CONFIG
     try:
-        d = json.loads(config_file().read_text(encoding='utf-8'))
+        d = json.loads(f.read_text(encoding='utf-8'))
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -55,8 +60,10 @@ def write_config(d):
 
 def central_dir():
     """The central glossary folder (not created here)."""
-    v = os.environ.get('BOOKTRANS_GLOSSARY') or read_config().get('glossary_dir')
-    return Path(os.path.expanduser(v)) if v else DEFAULT_DIR
+    v = os.environ.get('VERSIO_GLOSSARY') or read_config().get('glossary_dir')
+    if v:
+        return Path(os.path.expanduser(v))
+    return EARLIER_DIR if any(EARLIER_DIR.glob('*.csv')) and not any(DEFAULT_DIR.glob('*.csv')) else DEFAULT_DIR
 
 
 def set_central_dir(path):

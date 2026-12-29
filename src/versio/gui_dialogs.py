@@ -55,7 +55,7 @@ class NewProjectDialog(tk.Toplevel):
         r += 1
         ttk.Separator(f).grid(row=r, column=0, columnspan=3, sticky='ew', pady=10)
         r += 1
-        ttk.Label(f, text='Pipeline parameters (booktrans.py)', font=('TkDefaultFont', 11, 'bold')).grid(row=r, column=0, columnspan=3, sticky='w')
+        ttk.Label(f, text='Pipeline parameters (versio.py)', font=('TkDefaultFont', 11, 'bold')).grid(row=r, column=0, columnspan=3, sticky='w')
         r += 1
         grid = ttk.Frame(f)
         grid.grid(row=r, column=0, columnspan=3, sticky='ew', pady=(4, 0))
@@ -231,7 +231,7 @@ class EnvWindow(tk.Toplevel):
 
 
 class CommandDialog(tk.Toplevel):
-    """Shows the booktrans.py command line of the project (running it from the GUI is a later stage)."""
+    """Shows the versio.py command line of the project (running it from the GUI is a later stage)."""
 
     def __init__(self, master, project):
         super().__init__(master)

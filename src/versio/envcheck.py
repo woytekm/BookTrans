@@ -219,7 +219,7 @@ def _fix_status(need_ocrfix, missing_status):
 
 def check_dictionaries(root=ROOT, need_ocrfix=True):
     d = Path(root) / 'dictionaries'
-    hint = 'cd src/booktrans && python ocrfix.py fetch'
+    hint = 'cd src/versio && python ocrfix.py fetch'
     out = []
     p = d / 'de-100k.txt'
     if not p.is_file() or p.stat().st_size == 0:
@@ -326,7 +326,7 @@ def check_project(project):
     out.append(Check(G_PROJECT, 'input folder', OK, '%d TIFF files, %.2f GB  (%s)' % (len(t), total / 1e9, inp), ''))
     if len(t) == 1 and project.params['layout'] == 'spread':
         out.append(Check(G_PROJECT, 'single TIFF', INFO,
-                         'booktrans.py writes a single input to pipeline/%s/ (not pipeline/%s/)' % (t[0].stem, project.name), ''))
+                         'versio.py writes a single input to pipeline/%s/ (not pipeline/%s/)' % (t[0].stem, project.name), ''))
     try:
         from PIL import Image
         with Image.open(t[0]) as im:

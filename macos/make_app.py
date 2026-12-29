@@ -4,7 +4,7 @@
     python3.12 macos/make_app.py                 # -> ~/Applications/Versio.app
     python3.12 macos/make_app.py --to /Applications
 
-The app runs ``src/booktrans/gui.py`` of this folder with the Python this script is started with.  It holds no copy of the
+The app runs ``src/versio/gui.py`` of this folder with the Python this script is started with.  It holds no copy of the
 program: after ``git pull`` it is up to date.  Run the script again when the folder was moved or Python was replaced.
 Needs the command line tools (``xcode-select --install``) for the small starter (``launcher.c``).
 """
@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / 'src' / 'booktrans'
+SRC = ROOT / 'src' / 'versio'
 ICNS = ROOT / 'assets' / 'Versio.icns'
 ID = 'io.github.woytekm.booktrans'                        # stays: macOS knows the program by it
 EARLIER = 'BookTrans.app'                                # its name before 0.145
@@ -79,7 +79,7 @@ def make(folder, gui=SRC / 'gui.py'):
     if not shutil.which('clang'):
         raise SystemExit('clang is missing; install the command line tools:  xcode-select --install')
     app.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=str(app.parent), prefix='.booktrans-') as tmp:
+    with tempfile.TemporaryDirectory(dir=str(app.parent), prefix='.versio-') as tmp:
         new = Path(tmp) / 'Versio.app'
         (new / 'Contents' / 'MacOS').mkdir(parents=True)
         (new / 'Contents' / 'Resources').mkdir()

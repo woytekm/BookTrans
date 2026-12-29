@@ -119,18 +119,18 @@ def test_ocrfix_applies_human_edits_after_the_correction(tmp_path):
     assert ocrfix.apply_human_edits({'units': [_unit('u0002', 'Der Spitzbogen fin')]}, tmp_path / 'missing.json')['applied'] == []
 
 
-def test_booktrans_passes_edits_and_the_aggressive_flag_to_ocrfix(monkeypatch, tmp_path):
+def test_versio_passes_edits_and_the_aggressive_flag_to_ocrfix(monkeypatch, tmp_path):
     import importlib.util
-    import booktrans
+    import versio
     calls = []
-    monkeypatch.setattr(booktrans, 'run', lambda cmd: calls.append([str(c) for c in cmd]))
+    monkeypatch.setattr(versio, 'run', lambda cmd: calls.append([str(c) for c in cmd]))
     monkeypatch.setattr(importlib.util, 'find_spec', lambda name: object())
-    monkeypatch.setattr(booktrans.Path, 'exists', lambda self: True)
-    assert booktrans.ocr_correct(tmp_path, suggest=False, aggressive=True, edits=tmp_path / 'e.json', decisions=tmp_path / 'd.json')
+    monkeypatch.setattr(versio.Path, 'exists', lambda self: True)
+    assert versio.ocr_correct(tmp_path, suggest=False, aggressive=True, edits=tmp_path / 'e.json', decisions=tmp_path / 'd.json')
     c = calls[0]
     assert c[c.index('--decisions') + 1].endswith('d.json') and '--aggressive' in c and '--no-suggest' in c and c[c.index('--edits') + 1].endswith('e.json')
     calls.clear()
-    booktrans.ocr_correct(tmp_path, suggest=True)
+    versio.ocr_correct(tmp_path, suggest=True)
     assert '--aggressive' not in calls[0] and '--edits' not in calls[0] and '--decisions' not in calls[0] and '--no-suggest' not in calls[0]
 
 

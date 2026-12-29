@@ -33,7 +33,7 @@ real login**. The two samples were translated by hand in a chat session (`exampl
 
 ## 2. Working with the owner (preferences)
 
-- Plain standalone scripts run from `src/booktrans/` (`python booktrans.py ...`). No virtualenvs, no
+- Plain standalone scripts run from `src/versio/` (`python versio.py ...`). No virtualenvs, no
   package install, modules are installed by hand (`requirements.txt`).
 - The owner is on a Mac and uses MacPorts for system packages (`sudo port install tesseract
   tesseract-deu`; the traindata then lives in `/opt/local/share/tessdata`). The development sandbox is a
@@ -48,10 +48,10 @@ real login**. The two samples were translated by hand in a chat session (`exampl
   read as `‘`.
 - Explanations should be precise and technical.
 - GUI toolkit: **Tkinter** (proposed 2026-11-15, ADR-015; the owner has used the GUI on his Mac since 2026-11-17 and switched
-  booktrans to MacPorts Python 3.12 with `py312-tkinter` (Tk 8.6), because the system Python 3.9's Tk 8.5 drew empty windows;
+  versio to MacPorts Python 3.12 with `py312-tkinter` (Tk 8.6), because the system Python 3.9's Tk 8.5 drew empty windows;
   no formal confirmation of the toolkit). It needs a Pillow with `ImageTk`; Dear PyGui (already used for the sound
   meter app) was rejected for the editor part, PyQt earlier because of its dependencies. `python envcheck.py` says what is missing.
-- Machines: the owner works on booktrans from a MacBook Air; LM Studio (when used) runs on another computer on the LAN. The
+- Machines: the owner works on versio from a MacBook Air; LM Studio (when used) runs on another computer on the LAN. The
   local models he can run (16 GB) translate too poorly, so translation goes through Claude Code for now (section 7b).
 - Never type or store tokens or passwords. Pushing works through the attached-repo mechanism of the
   session; if a token is ever needed it must be fine-grained, limited to this repository and revoked
@@ -78,14 +78,14 @@ real login**. The two samples were translated by hand in a chat session (`exampl
 ## 3. Quick start
 
 ```bash
-cd src/booktrans
-python booktrans.py /path/to/0001.tif -o /path/to/output                       # stages 1-4 -> document.json
-python booktrans.py 0001.tif -o output --translations ../../examples/0001.pl.json   # ... and rebuild the pages
+cd src/versio
+python versio.py /path/to/0001.tif -o /path/to/output                       # stages 1-4 -> document.json
+python versio.py 0001.tif -o output --translations ../../examples/0001.pl.json   # ... and rebuild the pages
 python translate.py output/book/document.json -o output/book/translations.json   # LM Studio, glossary, checks
 python translate.py output/book/document.json --provider claude-code             # Claude Code CLI, your subscription (section 7b)
 python render.py output/0001/document.json translations.json -o output/0001/render  # rebuild only (--pages 3,5-7: draw some pages)
-python booktrans.py /scans/mybook/ -o output [--resume]                        # a whole book: one document.json
-python booktrans.py /scans/mybook/ -o output --redo 0010,0012-0014          # redo some spreads, keep the rest
+python versio.py /scans/mybook/ -o output [--resume]                        # a whole book: one document.json
+python versio.py /scans/mybook/ -o output --redo 0010,0012-0014          # redo some spreads, keep the rest
 python -m pytest -q ../../tests                                                # 278 tests, ~40 s (the 41 GUI window tests need tkinter and a display; they skip otherwise)
 python envcheck.py [PROJECT]                                                   # is the environment intact? (Tesseract + deu model, modules, dictionaries, glossary)
 python gui.py --demo /tmp/demo                                                 # the GUI on a synthetic project (no scans, no Tesseract needed)
@@ -108,59 +108,59 @@ write into it.
 
 | Path | Role |
 |---|---|
-| `src/booktrans/booktrans.py` | one-command wrapper: runs stage1-4 as subprocesses, builds `document.json`, optional render |
-| `src/booktrans/stage1.py` | page split (spread/page/crop), scale detection, deskew, illustration detection, coarse text regions |
-| `src/booktrans/stage2.py` | Tesseract OCR lines, classification, caption model, paragraph detection |
-| `src/booktrans/stage3.py` | illustration objects, caption association, translation status |
-| `src/booktrans/stage4.py` | cross-page paragraph links, dehyphenation, translation units (`units.json`) |
-| `src/booktrans/docmodel.py` | builds `document.json` (layout, typography, blocks, figures, units), crops figures |
-| `src/booktrans/contents.py` | tables of contents: finds the column of page numbers, builds entries, reads their lines |
-| `src/booktrans/typeface.py`, `tessdata/` | Fraktur or Antiqua (`--lang auto`), Tesseract data for Fraktur (`fetch`; the folder is git-ignored), cleaned Fraktur text, `image_data`: every OCR call that needs word boxes (Fraktur is read twice: words, numbers) |
-| `src/booktrans/marks.py` | page numbers, printer's marks, rules (kept as image crops) |
-| `src/booktrans/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model). `Fonts.typeset_cache` keeps broken paragraphs from one layout to the next: whatever changes the line breaks must be in the key (`flow.Flow._typeset`) |
-| `src/booktrans/layout.py` | the layout plan of the book: what is a heading, caption, note or text, fixed frames, per-page fit, checks (`RENDERING.md`) |
-| `src/booktrans/flow.py` | where the running text and what stands between it goes, page by page; what a full page does |
-| `src/booktrans/initials.py`, `first_letter.py` | large first letters: found, taken out and joined to their word (stages 1 and 2); set large in the translation |
-| `src/booktrans/view_state.py` | how the render window was left, per project (`view.json`) |
-| `src/booktrans/added.py` | pages added for text without a place: which, how large, their number, drawing them |
-| `src/booktrans/unitmatch.py` | finds the translation of every text by its German when the numbers of the units changed after a new reading |
-| `src/booktrans/render.py` | drawing a page from the plan (canvas, figures, kept text, lines), `render()`, the CLI |
-| `src/booktrans/fontcheck.py` | which font matches the scan: specimens and a score per candidate (`RENDERING.md`) |
-| `src/booktrans/render_session.py`, `gui_render.py` | the render window: toolkit-free session (layout, drawing, adjustments) and the Tk window |
-| `src/booktrans/figure_edits.py` | toolkit-free: illustrations removed or turned into text by hand (`review/figure_edits.json`), one-off OCR of an area |
-| `src/booktrans/block_joins.py` | toolkit-free: text blocks joined by hand (`review/block_joins.json`), written into `document.json`; the document without them is `document.unjoined.json` |
-| `src/booktrans/footnotes.py` | footnotes told by mark, space and leading (stage 2 and layout); the half line above them; the marks of notes in the text; `DIGITS`, the raised digits (letters for Python) |
-| `src/booktrans/note_marks.py`, `note_digits.npz` | finds the raised signs of a text line in the page image and reads the digits (small numpy network); result per scan in `stages/<scan>/notes.json` |
-| `src/booktrans/note_match.py` | footnotes over the whole book (stage 4): series of numbers, note and mark, numbers into the text, a region per note, notes over a page break, open cases |
+| `src/versio/versio.py` | one-command wrapper: runs stage1-4 as subprocesses, builds `document.json`, optional render |
+| `src/versio/stage1.py` | page split (spread/page/crop), scale detection, deskew, illustration detection, coarse text regions |
+| `src/versio/stage2.py` | Tesseract OCR lines, classification, caption model, paragraph detection |
+| `src/versio/stage3.py` | illustration objects, caption association, translation status |
+| `src/versio/stage4.py` | cross-page paragraph links, dehyphenation, translation units (`units.json`) |
+| `src/versio/docmodel.py` | builds `document.json` (layout, typography, blocks, figures, units), crops figures |
+| `src/versio/contents.py` | tables of contents: finds the column of page numbers, builds entries, reads their lines |
+| `src/versio/typeface.py`, `tessdata/` | Fraktur or Antiqua (`--lang auto`), Tesseract data for Fraktur (`fetch`; the folder is git-ignored), cleaned Fraktur text, `image_data`: every OCR call that needs word boxes (Fraktur is read twice: words, numbers) |
+| `src/versio/marks.py` | page numbers, printer's marks, rules (kept as image crops) |
+| `src/versio/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model). `Fonts.typeset_cache` keeps broken paragraphs from one layout to the next: whatever changes the line breaks must be in the key (`flow.Flow._typeset`) |
+| `src/versio/layout.py` | the layout plan of the book: what is a heading, caption, note or text, fixed frames, per-page fit, checks (`RENDERING.md`) |
+| `src/versio/flow.py` | where the running text and what stands between it goes, page by page; what a full page does |
+| `src/versio/initials.py`, `first_letter.py` | large first letters: found, taken out and joined to their word (stages 1 and 2); set large in the translation |
+| `src/versio/view_state.py` | how the render window was left, per project (`view.json`) |
+| `src/versio/added.py` | pages added for text without a place: which, how large, their number, drawing them |
+| `src/versio/unitmatch.py` | finds the translation of every text by its German when the numbers of the units changed after a new reading |
+| `src/versio/render.py` | drawing a page from the plan (canvas, figures, kept text, lines), `render()`, the CLI |
+| `src/versio/fontcheck.py` | which font matches the scan: specimens and a score per candidate (`RENDERING.md`) |
+| `src/versio/render_session.py`, `gui_render.py` | the render window: toolkit-free session (layout, drawing, adjustments) and the Tk window |
+| `src/versio/figure_edits.py` | toolkit-free: illustrations removed or turned into text by hand (`review/figure_edits.json`), one-off OCR of an area |
+| `src/versio/block_joins.py` | toolkit-free: text blocks joined by hand (`review/block_joins.json`), written into `document.json`; the document without them is `document.unjoined.json` |
+| `src/versio/footnotes.py` | footnotes told by mark, space and leading (stage 2 and layout); the half line above them; the marks of notes in the text; `DIGITS`, the raised digits (letters for Python) |
+| `src/versio/note_marks.py`, `note_digits.npz` | finds the raised signs of a text line in the page image and reads the digits (small numpy network); result per scan in `stages/<scan>/notes.json` |
+| `src/versio/note_match.py` | footnotes over the whole book (stage 4): series of numbers, note and mark, numbers into the text, a region per note, notes over a page break, open cases |
 | `tools/note_digits/` | trains `note_digits.npz` from `samples.npz` (`train.py`, `--check`); add samples here for another typeface |
-| `src/booktrans/moves.py`, `gui_move.py` | blocks moved by hand: what can be moved, placing it on a finished layout; the *Move* tab of the render window |
-| `src/booktrans/render_overrides.py` | toolkit-free: human adjustments of blocks and pages (`review/render_overrides.json`), hash-tied; they follow their block when a page is read again |
-| `src/booktrans/wordstore.py` | words the OCR correction has looked up, kept between runs (`ocr_words.json`) |
-| `src/booktrans/areas.py` | areas marked by hand as text or picture: geometry, what each stage does with them, *Read now* |
-| `src/booktrans/second_look.py` | a picture without a caption: its foot is read again (stage 2) |
-| `src/booktrans/picture_numbers.py` | picture numbers over the whole book: misread ones put right, missing captions reported, scans worth a new reading |
-| `src/booktrans/vertical.py` | text that runs up or down the page: turning boxes and pictures, finding it, turning laid-out lines back |
-| `src/booktrans/scan_settings.py`, `gui_scans.py` | settings of single scans (layout, keep as a picture, straighten, page type, areas, leave out): toolkit-free logic and the Tk window (`GUI.md`) |
-| `src/booktrans/scale.py` | resolution detection from the body line pitch |
-| `src/booktrans/evenscale.py` | at rendering: the book's scale for pages without enough lines to measure it |
-| `src/booktrans/ocrfix.py` | stage 5: offline OCR correction of the units (dictionaries, confusions, lost spaces), corrections log and review file (`OCR_CORRECTION.md`) |
+| `src/versio/moves.py`, `gui_move.py` | blocks moved by hand: what can be moved, placing it on a finished layout; the *Move* tab of the render window |
+| `src/versio/render_overrides.py` | toolkit-free: human adjustments of blocks and pages (`review/render_overrides.json`), hash-tied; they follow their block when a page is read again |
+| `src/versio/wordstore.py` | words the OCR correction has looked up, kept between runs (`ocr_words.json`) |
+| `src/versio/areas.py` | areas marked by hand as text or picture: geometry, what each stage does with them, *Read now* |
+| `src/versio/second_look.py` | a picture without a caption: its foot is read again (stage 2) |
+| `src/versio/picture_numbers.py` | picture numbers over the whole book: misread ones put right, missing captions reported, scans worth a new reading |
+| `src/versio/vertical.py` | text that runs up or down the page: turning boxes and pictures, finding it, turning laid-out lines back |
+| `src/versio/scan_settings.py`, `gui_scans.py` | settings of single scans (layout, keep as a picture, straighten, page type, areas, leave out): toolkit-free logic and the Tk window (`GUI.md`) |
+| `src/versio/scale.py` | resolution detection from the body line pitch |
+| `src/versio/evenscale.py` | at rendering: the book's scale for pages without enough lines to measure it |
+| `src/versio/ocrfix.py` | stage 5: offline OCR correction of the units (dictionaries, confusions, lost spaces), corrections log and review file (`OCR_CORRECTION.md`) |
 | `glossary/first_names.txt` | first names; an unknown word beside one is taken for a surname by `ocrfix.py` |
-| `src/booktrans/ocrreview.py` | stage 5b: LLM proposals for the flags `ocrfix.py` left open (`propose` / `show` / `accept`), prompt `prompts/ocr_review_de.txt` |
-| `src/booktrans/translate.py` | translation through the Claude Code CLI, an OpenAI-compatible endpoint (LM Studio) or the Anthropic API: glossary block, checks, retries, cache, `--pages`, `--force`, token usage (`TRANSLATION.md`) |
-| `src/booktrans/glossary.py`, `glossary/` | German -> Polish names and terms: lookup before translation, check after (`TRANSLATION.md`) |
-| `src/booktrans/illustrations.py`, `deskew.py`, `imgutil.py`, `log.py` | helpers |
-| `src/booktrans/gui.py` | **GUI main window**: projects, page list with OCR-correction counts, the page JSON in three views (`GUI.md`) |
-| `src/booktrans/workflow.py` | toolkit-free: which of the five steps of a book are done and which is next (`GUI.md`, section 8) |
-| `src/booktrans/gui_dialogs.py`, `gui_correction.py`, `gui_widgets.py` | new-project / environment / command dialogs; the OCR correction window (page image with marks, zoom, review-JSON editor, decisions); shared Tk widgets, colours, dark theme |
-| `src/booktrans/gui_settings.py` | Tk: the settings window (0.123): every setting of the book, by area; `gui_prompt.py` is its prompt editor |
-| `src/booktrans/gui_run.py` | Tk: run windows: `RunWindow` (Run pipeline; mode `ocrfix`: Apply to text), `TranslateWindow` (Run translation) |
-| `src/booktrans/project.py` | toolkit-free: project folder, `project.json` (pipeline parameters, translation settings), the `booktrans.py`, `ocrfix.py` and `translate.py` commands |
-| `src/booktrans/carry.py` | moves edits and decisions to a new OCR text of the same passage (`review/ocr_texts.json`); used by the GUI on loading and by `ocrfix.py run` |
-| `src/booktrans/unit_edits.py`, `ocr_decisions.py` | the GUI's human work in `review/`: edited unit texts (hash-tied) and decisions on OCR flags; applied by `ocrfix.py run --edits/--decisions` |
-| `src/booktrans/forward.py` | toolkit-free: a word corrected by hand is corrected the same way in the later flags with the same OCR word (`GUI.md` section 6) |
-| `src/booktrans/envcheck.py` | toolkit-free: the environment check (also `python envcheck.py` in a terminal) |
-| `src/booktrans/pageindex.py` | toolkit-free: traces `ocrfix` offsets back to pages/lines (`replay` of stage 4), page rows, the page JSON views, marks |
-| `src/booktrans/gui_demo.py` | a synthetic demo project built with the real stage 4 and `ocrfix.run` |
+| `src/versio/ocrreview.py` | stage 5b: LLM proposals for the flags `ocrfix.py` left open (`propose` / `show` / `accept`), prompt `prompts/ocr_review_de.txt` |
+| `src/versio/translate.py` | translation through the Claude Code CLI, an OpenAI-compatible endpoint (LM Studio) or the Anthropic API: glossary block, checks, retries, cache, `--pages`, `--force`, token usage (`TRANSLATION.md`) |
+| `src/versio/glossary.py`, `glossary/` | German -> Polish names and terms: lookup before translation, check after (`TRANSLATION.md`) |
+| `src/versio/illustrations.py`, `deskew.py`, `imgutil.py`, `log.py` | helpers |
+| `src/versio/gui.py` | **GUI main window**: projects, page list with OCR-correction counts, the page JSON in three views (`GUI.md`) |
+| `src/versio/workflow.py` | toolkit-free: which of the five steps of a book are done and which is next (`GUI.md`, section 8) |
+| `src/versio/gui_dialogs.py`, `gui_correction.py`, `gui_widgets.py` | new-project / environment / command dialogs; the OCR correction window (page image with marks, zoom, review-JSON editor, decisions); shared Tk widgets, colours, dark theme |
+| `src/versio/gui_settings.py` | Tk: the settings window (0.123): every setting of the book, by area; `gui_prompt.py` is its prompt editor |
+| `src/versio/gui_run.py` | Tk: run windows: `RunWindow` (Run pipeline; mode `ocrfix`: Apply to text), `TranslateWindow` (Run translation) |
+| `src/versio/project.py` | toolkit-free: project folder, `project.json` (pipeline parameters, translation settings), the `versio.py`, `ocrfix.py` and `translate.py` commands |
+| `src/versio/carry.py` | moves edits and decisions to a new OCR text of the same passage (`review/ocr_texts.json`); used by the GUI on loading and by `ocrfix.py run` |
+| `src/versio/unit_edits.py`, `ocr_decisions.py` | the GUI's human work in `review/`: edited unit texts (hash-tied) and decisions on OCR flags; applied by `ocrfix.py run --edits/--decisions` |
+| `src/versio/forward.py` | toolkit-free: a word corrected by hand is corrected the same way in the later flags with the same OCR word (`GUI.md` section 6) |
+| `src/versio/envcheck.py` | toolkit-free: the environment check (also `python envcheck.py` in a terminal) |
+| `src/versio/pageindex.py` | toolkit-free: traces `ocrfix` offsets back to pages/lines (`replay` of stage 4), page rows, the page JSON views, marks |
+| `src/versio/gui_demo.py` | a synthetic demo project built with the real stage 4 and `ocrfix.run` |
 | `fonts/` | bundled Crimson Text, Crimson Pro, Grenze Gotisch (default for Fraktur books), Old Standard, Libre Bodoni, Besley, Besley Condensed Bold, Archivo Narrow (alt font 1), Abril Fatface and Rum Raisin (SIL OFL) |
 | `prompts/translate_pl.txt` | the translation prompt |
 | `examples/` | `0001.pl.json`, `0002.pl.json` (hand translations), render comparisons, older stage JSONs |
@@ -213,7 +213,7 @@ Full detail: `PIPELINE.md`, `RENDERING.md`, `DATA_MODEL.md`.
   real data.
 - Tesseract confidence is not a calibrated probability.
 - **Glossary** (2026-11-18, owner's decision): one central glossary for all books in a folder outside the repository
-  (default `~/BookTrans/glossary`), a small per-project layer that wins, harvest of candidates from translations,
+  (default `~/Versio/glossary`), a small per-project layer that wins, harvest of candidates from translations,
   import of name lists, a GUI window (`TRANSLATION.md` → *One central glossary for all books*). The repository's
   `glossary/` is only the seed.
 - The GUI and the Claude Code translation have only been run on the synthetic demo and under Linux/Xvfb (section 11).
@@ -252,7 +252,7 @@ Sonnet on the same units (a different model is a different cache key, so both st
 
 ## 8. Batch mode (books) and units cut at a spread boundary
 
-`booktrans.py` takes a folder of TIFFs (name order) or several files and builds **one** `document.json`:
+`versio.py` takes a folder of TIFFs (name order) or several files and builds **one** `document.json`:
 stages 1-3 run per spread (`stages/<tiff name>/s1..s3`, `--resume` skips finished ones, `--redo` reruns chosen ones), stage 4 runs
 once over all spreads, pages are numbered consecutively (`page`; `spread`, `page_in_spread`,
 `source_tiff` say where they came from), block ids keep Stage 4's `sN-` prefix so they stay unique,
@@ -311,7 +311,7 @@ and, as a *separate* window per page, an OCR correction window: the original pag
 the pipeline command with a warning before a destructive re-run, the page list (sortable; counts of auto-corrected / uncertain / watch /
 human-decided words per page), three read-only JSON tabs per page (page model, review JSON, marks) with search and *Copy JSON*, and
 the per-page correction window as a shell (page image fitted, counts, opens/reuses/closes correctly). The GUI never writes pipeline output;
-the only file it writes is `project.json` (and `~/.booktrans_gui.json` for recent projects; never one in a temporary folder, `gui.is_temporary`).
+the only file it writes is `project.json` (and `~/.versio_gui.json` for recent projects; never one in a temporary folder, `gui.is_temporary`).
 
 **Not verified on real data.** Everything was run on the synthetic demo and under Linux/Xvfb, never on a Mac and never on a real
 book's `document.json`. First things to do: `python envcheck.py`, `python gui.py --demo /tmp/demo`, then a real project. To open an existing
@@ -328,7 +328,7 @@ dark mode gave white on white); **Run pipeline** (Project menu or the button: pa
 `project.PipelineRun`); **stage B done**: `stage2.py` stores `words` per OCR line, document schema 1.1, `pageindex.line_box`; **marks on
 the page image** in the correction window (`gui_correction.compose_marks`, hover, show/hide per class). The TIFF is never changed:
 the marks are drawn over the deskewed page PNG the pipeline made, whose pixels are the coordinates of the model. A book processed
-*before* schema 1.1 has no word boxes: its marks are estimated (outlines only) until stages 1-2 are re-run (`booktrans.py` without
+*before* schema 1.1 has no word boxes: its marks are estimated (outlines only) until stages 1-2 are re-run (`versio.py` without
 `--resume`, which deletes the result folder, see the pitfalls). Not yet verified on a real book: marks on real word boxes.
 
 **Also 2026-11-17: dark theme** (`gui_widgets.apply_dark_theme`, the single palette at the top of `gui_widgets.py`; do not hard-code colours elsewhere, a test fails if you do) and **zoom** in the correction window (buttons, Ctrl/Cmd + wheel, drag, scroll bars; `set_zoom`, `zoom_by`, `zoom_fit`).
@@ -337,7 +337,7 @@ the marks are drawn over the deskewed page PNG the pipeline made, whose pixels a
 review JSON with Save/Revert (`unit_edits.validate_review`, `CorrectionWindow.save`), click a mark to put the cursor on its word
 (`locate`), right-click decisions on flags (`menu_for`, `decide`, `accept_page`; stored by `ocr_decisions.py` in `review/ocr_decisions.json`, applied by `ocrfix.py run --decisions` on the next `--resume` run; `MainWindow.update_decisions`), a find box over the editor text (`find_next`, `_collect`; Cmd/Ctrl+F), unsaved-changes guards. Edits live in `review/unit_edits.json` (`unit_edits.py`: hash of `text_raw`, stale handling,
 `apply_edits`); `MainWindow.commit_edits` writes the file first, then applies in memory and re-marks; `ocrfix.py run --edits` and
-`booktrans.py --edits` reproduce them in `document.corrected.json` (the GUI's Run command always passes `--edits`). To get saved edits
+`versio.py --edits` reproduce them in `document.corrected.json` (the GUI's Run command always passes `--edits`). To get saved edits
 into the file `translate.py` reads: *Re-run OCR correction* (since 2026-11-17 late; before, Run pipeline with `--resume`). Not yet tried
 on a real book.
 
@@ -382,7 +382,7 @@ render window's *Book* tab. A new setting goes into `project.DEFAULT_*` with its
   test suite (thread dump with `pytest -o faulthandler_timeout=5` showed `Variable.__del__` / `PhotoImage.__del__` in the worker). `MainWindow`
   disables the collector and collects from the main loop; images are `SafePhoto`. See `GUI.md` section 11.
 - `ImageTk.PhotoImage(img)` without `master=` binds to tkinter's default root, which may be a destroyed one (`pyimage6 doesn't exist`).
-- `booktrans.py` deletes its result folder before a full run. Until 2026-11-17 the single-TIFF path (`process`) *always* did, ignoring `--resume`
+- `versio.py` deletes its result folder before a full run. Until 2026-11-17 the single-TIFF path (`process`) *always* did, ignoring `--resume`
   (and the GUI showed no warning); it now honours `--resume` like a book (stages 1-3 kept when `stages/s3` is complete).
   Hence `review/` is outside `pipeline/` (ADR-016); `ocr_review.json` inside the book folder is still at risk (stage E backs it up).
 - Unit ids (`u0001` ...) are renumbered on every run; a human edit must be keyed by id *and* a hash of `text_raw` (`GUI.md` section 6).
@@ -416,7 +416,7 @@ engine should be complete before a GUI goes on top. Agreed order (2026-11-18):
 9. ~~Captions~~ **done** (2026-11-18, branch `captions`; `CHANGELOG.md`): renderer (one size, free space, figure alignment, no
    hyphenation, ink-only line drawings, 300 DPI output), pipeline (`captions.py`: mask stops at captions, pieces joined, strips read
    again; `marks.is_rule`; figure crops clipped; `stage2.caption_sized`), correction window *Captions…*. Needs stages 1-2 again
-   (`booktrans.py` without `--resume`) and a re-translation of the changed units. Still open: digit confusions in caption numbers
+   (`versio.py` without `--resume`) and a re-translation of the changed units. Still open: digit confusions in caption numbers
    (page 55 reads 45 for 43: fix by hand in *Captions…*); a translation much longer than its narrow slot (page 52's `59 POLITZ
    SCHAFTRING` -> 4 lines at 9.7 px: shorten the translation or set the block's size / max width by hand); ~~a stage 1 "caption"
    region on blank margin paper (page 58)~~ fixed 2026-11-19 (a crease; `stage1.thin_line`).
@@ -424,14 +424,14 @@ engine should be complete before a GUI goes on top. Agreed order (2026-11-18):
    layout for long books.
 
 Decided by the owner (2026-11-18): **Crimson Text Regular is the default font**, configurable in `config/fonts.json`
-(or `$BOOKTRANS_FONTS`); **adjustments are book-wide plus per block / per page** (as built). First real pipeline output
+(or `$VERSIO_FONTS`); **adjustments are book-wide plus per block / per page** (as built). First real pipeline output
 (14 pages, `test` project, Claude translation) rendered 2026-11-18; findings below.
 
 **Findings on the real book (2026-11-18).** Renderer fixes made: scan noise, stray marks as lines, overlapping blocks,
 even line grid, a whole page of body text classified as a caption, the ink colour (see `RENDERING.md`), a slow line
 breaker for long ragged frames (memo ignored the line number: 23 s -> 8 s for the book). **Upstream problems:** (1)-(3) are now
 repaired in **stage 4** (and the cause of (2), a margin mark taken for an indented first line, in **stage 2**: the stray
-mark no longer takes part in paragraph detection; needs a run of stages 1-2) (2026-11-18, `PIPELINE.md` 8a; rerun with `booktrans.py --resume`, which keeps stages 1-3):
+mark no longer takes part in paragraph detection; needs a run of stages 1-2) (2026-11-18, `PIPELINE.md` 8a; rerun with `versio.py --resume`, which keeps stages 1-3):
 (1) stage 2 made paragraphs of scan noise at page edges (`|`, `N`; page 62) that got units and were translated ->
 excluded as noise; (2) margin marks (`)`, `Ef`, `5`, `L`) became first lines of paragraph blocks and split
 paragraphs: page 62's "Dem als zweischiffige Halle ... neu eingebaut." was 4 units translated as fragments ("w roku

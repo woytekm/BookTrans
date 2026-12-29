@@ -7,13 +7,13 @@ records every change, and flags everything else for a human. Fully offline.
 
 ```bash
 pip install spylls symspellpy              # pure Python, no compiled parts
-cd src/booktrans
+cd src/versio
 python ocrfix.py fetch                     # SymSpell de-100k + LibreOffice de_DE_frami -> ../../dictionaries/ (git-ignored)
 ```
 
 ## Use
 
-`booktrans.py` runs the stage by itself after it has written `document.json` (skipped with a message when
+`versio.py` runs the stage by itself after it has written `document.json` (skipped with a message when
 `symspellpy` or the dictionaries are missing; `--no-ocrfix` switches it off, `--ocr-suggest` adds the slow
 Hunspell suggestions). The files land next to `document.json`. To run it alone:
 
@@ -87,7 +87,7 @@ name reaches the translation unseen while a flag is seen. `BookWords` counts the
 The flag is `name_risk`: severity low (watch) when something says "name", medium when there is no evidence either way. Not every wrong
 change is caught: `Ritschen` (a place) still becomes the glossary's `Pitschen`.
 
-**Aggressive mode** (`ocrfix.py run --aggressive`, or `booktrans.py --aggressive-ocr-fix`): the same candidates, a
+**Aggressive mode** (`ocrfix.py run --aggressive`, or `versio.py --aggressive-ocr-fix`): the same candidates, a
 looser decision (`POLICIES['aggressive']` at the top of `ocrfix.py`): cost up to 1.5 (two substitutions, a
 compound-only result, an edit plus a bit, a lost space between rarer words), the runner-up only needs to be 0.1
 more expensive or 10 times less frequent, words of 4 letters are changed, and the name guard is off (a capitalised
@@ -126,7 +126,7 @@ OCR slip of a much more common one, e.g. `Fin` for `Ein`; low), `stray_letter`, 
 
 ## Human review
 
-The GUI (`python gui.py`, `GUI.md`) shows the corrections and flags per page: counts in the page list, every mark with its line, character range and box in the marks view, and the marks drawn on the page image (blue auto, red uncertain, amber watch, green human, light green forward autocorrect). Flagged words are decided in the window (right-click: accept as it is, replace with a candidate, accept everywhere; or accept all watch / uncertain words of a page); the decisions go to `review/ocr_decisions.json` and `ocrfix.py run --decisions FILE` applies them (same effect as `"resolution": "="` in `ocr_review.json`, but they survive a full re-run). Each decision also keeps a fingerprint of its unit's OCR text (`bases`, since 2026-11-19): when units are renumbered (scans added in front or in between), `ocr_decisions.remap` moves the decision to the unit that now has that text; a decision whose text changed or is no longer unique is set aside (`stale` in the file), never applied to another unit with the same number. Older decisions without a fingerprint keep their keys. The text of each unit can be edited in the window and saved (`review/unit_edits.json`); `ocrfix.py run --edits FILE` applies the edits after the automatic correction (`booktrans.py --edits`, passed by the GUI), so a re-run keeps them. An edit is tied to the hash of the unit's `text_raw` and is reported as stale, and not applied, when the OCR text changed.
+The GUI (`python gui.py`, `GUI.md`) shows the corrections and flags per page: counts in the page list, every mark with its line, character range and box in the marks view, and the marks drawn on the page image (blue auto, red uncertain, amber watch, green human, light green forward autocorrect). Flagged words are decided in the window (right-click: accept as it is, replace with a candidate, accept everywhere; or accept all watch / uncertain words of a page); the decisions go to `review/ocr_decisions.json` and `ocrfix.py run --decisions FILE` applies them (same effect as `"resolution": "="` in `ocr_review.json`, but they survive a full re-run). Each decision also keeps a fingerprint of its unit's OCR text (`bases`, since 2026-11-19): when units are renumbered (scans added in front or in between), `ocr_decisions.remap` moves the decision to the unit that now has that text; a decision whose text changed or is no longer unique is set aside (`stale` in the file), never applied to another unit with the same number. Older decisions without a fingerprint keep their keys. The text of each unit can be edited in the window and saved (`review/unit_edits.json`); `ocrfix.py run --edits FILE` applies the edits after the automatic correction (`versio.py --edits`, passed by the GUI), so a re-run keeps them. An edit is tied to the hash of the unit's `text_raw` and is reported as stale, and not applied, when the OCR text changed.
 
 Edit `ocr_review.json`: set a flag's `resolution` to the right word (or phrase), or `"="` to accept the word
 as it is; add words to `accepted_words` to accept them everywhere. Run `ocrfix.py run` again: the decisions are

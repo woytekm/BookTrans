@@ -317,7 +317,7 @@ def chat_claude_code(claude_bin, model, prompt, timeout, extra_args=None, keep_a
     for k in range(tries):
         t0 = time.time()
         try:
-            with tempfile.TemporaryDirectory(prefix='booktrans-claude-') as cwd:   # an empty folder: no project files, no CLAUDE.md
+            with tempfile.TemporaryDirectory(prefix='versio-claude-') as cwd:   # an empty folder: no project files, no CLAUDE.md
                 p = run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=claude_env(keep_api_key))
         except subprocess.TimeoutExpired:
             raise RuntimeError('Claude Code did not answer within %.0fs (--timeout)' % timeout)
@@ -1028,7 +1028,7 @@ def main():
     else:
         a.endpoint = a.endpoint or os.environ.get('LMSTUDIO_ENDPOINT', 'http://localhost:1234/v1')
         a.api_key = a.api_key or os.environ.get('LMSTUDIO_API_KEY')
-    os.environ.setdefault('BOOKTRANS_T0', str(time.time()))
+    os.environ.setdefault('VERSIO_T0', str(time.time()))
     given = a.document
     doc = load_document(a)
     if a.document != given:

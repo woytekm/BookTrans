@@ -64,13 +64,13 @@ def test_font_families_and_variable_specs():
 def test_default_font_is_configurable(tmp_path, monkeypatch):
     import json
     import typeset as T
-    monkeypatch.delenv('BOOKTRANS_FONTS', raising=False)
+    monkeypatch.delenv('VERSIO_FONTS', raising=False)
     f = Fonts()                                                   # config/fonts.json: Crimson Text
     assert f.paths['regular'].endswith('CrimsonText-Regular.ttf') and f.paths['bold'].endswith('CrimsonText-SemiBold.ttf')
     assert f.name == 'CrimsonText-Regular'
     cfg = tmp_path / 'fonts.json'
     cfg.write_text(json.dumps({'regular': str(FONTS / 'CrimsonPro-Light.ttf')}), encoding='utf-8')
-    monkeypatch.setenv('BOOKTRANS_FONTS', str(cfg))
+    monkeypatch.setenv('VERSIO_FONTS', str(cfg))
     g = Fonts()
     assert g.paths['regular'].endswith('CrimsonPro-Light.ttf')
     assert g.paths['italic'].endswith('CrimsonPro-LightItalic.ttf') and g.paths['bold'].endswith('CrimsonPro-SemiBold.ttf')

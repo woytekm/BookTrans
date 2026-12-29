@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src' / 'booktrans'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src' / 'versio'))
 import forward                                                       # noqa: E402
 import ocr_decisions                                                 # noqa: E402
 import pageindex                                                     # noqa: E402
