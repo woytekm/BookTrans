@@ -35,8 +35,10 @@ except ImportError as e:
 from gui_correction import CorrectionWindow          # noqa: E402
 from gui_dialogs import AboutDialog, ClearDataDialog, CommandDialog, EnvWindow, NewProjectDialog, change_input_dir   # noqa: E402
 from gui_run import RunWindow, TranslateWindow                          # noqa: E402
-from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, apply_dark_theme, InfoBar, Legend, copy_to_clipboard,   # noqa: E402
+from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, InfoBar, Legend, copy_to_clipboard,   # noqa: E402
                          StepButton, human_bytes, redraw_shown, reveal_in_file_manager, run_async)
+import gui_theme                                       # noqa: E402
+import gui_widgets                                     # noqa: E402
 import carry                                           # noqa: E402
 import ocr_decisions                                   # noqa: E402
 import scan_settings                                   # noqa: E402
@@ -146,7 +148,7 @@ class MainWindow(tk.Tk):
 
     # ------------------------------------------------------------------ construction
     def _build_style(self):
-        apply_dark_theme(self)
+        gui_theme.set_scheme(self, self.remembered('scheme', gui_widgets.DEFAULT_SCHEME))
         redraw_shown(self)
 
     def _build_menu(self):
@@ -187,6 +189,11 @@ class MainWindow(tk.Tk):
         g.add_command(label='Settings of its scan…', command=self.open_scans)
         g.add_command(label='Find in JSON', accelerator='%s+F' % MOD_LABEL, command=lambda: (self.find_entry.focus_set(), self.find_entry.selection_range(0, 'end')))
         self.page_menu = g
+        v = tk.Menu(m, tearoff=False)
+        m.add_cascade(label='View', menu=v)
+        self.scheme_var = tk.StringVar(value=gui_widgets.scheme())
+        for name, title in gui_widgets.SCHEME_TITLES.items():
+            v.add_radiobutton(label='Colours: %s' % title, value=name, variable=self.scheme_var, command=lambda n=name: self.choose_scheme(n))
         h = tk.Menu(m, tearoff=False, name='help')
         m.add_cascade(label='Help', menu=h)
         h.add_command(label='About BookTrans', command=self.show_about)
@@ -341,6 +348,24 @@ class MainWindow(tk.Tk):
 
     def remember(self, **values):
         write_json(RECENT_FILE, {**self._remembered(), **values})
+
+    def choose_scheme(self, name):
+        """The colours of the program, chosen in the menu: shown at once, remembered for all projects."""
+        try:
+            self.remember(scheme=name)
+        except OSError as e:
+            self.status('Could not remember this: %s' % e, 'warn')
+        self.show_scheme(name)
+        w = getattr(self, 'settings_window', None)
+        if w is not None and w.winfo_exists():
+            w.vars['program', 'scheme'].set(name)
+
+    def show_scheme(self, name):
+        if name != gui_widgets.scheme():
+            gui_theme.set_scheme(self, name)
+            for b in self.steps.values():
+                b._draw()                                    # its box is an image
+        self.scheme_var.set(gui_widgets.scheme())
 
     def _dont_ask_outdated(self):
         try:
@@ -889,6 +914,8 @@ class MainWindow(tk.Tk):
 
     def _settings_saved(self, groups):
         """``groups``: what was stored in the settings window.  The windows that show it follow."""
+        if 'program' in groups:
+            self.show_scheme(self.remembered('scheme', gui_widgets.DEFAULT_SCHEME))
         self._fill_steps()
         w = getattr(self, 'run_window', None)
         if w is not None and w.winfo_exists():

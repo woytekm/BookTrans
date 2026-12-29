@@ -15,7 +15,8 @@ from tkinter import filedialog, messagebox, ttk
 import glossary_store
 from added import ADDED_PAGES, FITTING
 from gui_prompt import PromptEditor
-from gui_widgets import MOD, MUTED, STATUS_COLORS, reveal_in_file_manager
+from gui_theme import SchemePicker
+from gui_widgets import DEFAULT_SCHEME, MOD, MUTED, STATUS_COLORS, reveal_in_file_manager
 from project import (BACKGROUNDS, FONT_KEYS, FONT_SETS, LAYOUTS, OCR_LANGS, OCRFIX_MODES, PAGE_POSITIONS, PROVIDERS, RESOLUTIONS,
                      TR_SOURCES, ProjectError, check_params, check_render, check_translation, tiffs_in)
 from typeset import DEFAULT_EXTRA, EXTRA_FONTS, LIBRARY, default_fonts, default_fonts_file, font_spec
@@ -38,6 +39,8 @@ AREAS = (('project', 'Project', READ_AGAIN),
          ('fonts', 'Fonts', RENDER), ('text', 'Text', RENDER), ('fit', 'Fitting', RENDER), ('page', 'Page and PDF', RENDER),
          ('program', 'Program', 'Shared by all books.'))
 NAMES = {k: name for k, name, _ in AREAS}
+
+PROGRAM = {'ask_outdated': True, 'scheme': DEFAULT_SCHEME}           # shared by all books: what holds until it is changed
 
 MODEL_HINT = {'claude-code': 'blank = opus (or sonnet, or a full model id)',
               'openai': 'blank = the first model LM Studio reports',
@@ -130,7 +133,7 @@ class SettingsWindow(tk.Toplevel):
             getattr(self, '_build_' + key)(p)
         bar = ttk.Frame(f)
         bar.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(12, 0))
-        self.apply_btn = ttk.Button(bar, text='Apply', command=self.apply)
+        self.apply_btn = ttk.Button(bar, style='Accent.TButton', text='Apply', command=self.apply)
         self.apply_btn.pack(side='right')
         self.revert_btn = ttk.Button(bar, text='Revert', command=self.revert)
         self.revert_btn.pack(side='right', padx=8)
@@ -291,11 +294,13 @@ class SettingsWindow(tk.Toplevel):
         self.central_lbl = self._folder(p, 2, 'Central glossary', ('Change…', self.change_glossary_dir),
                                         ('Show', lambda: reveal_in_file_manager(glossary_store.ensure_central())))
         self._check(p, 4, 'program', 'program', 'ask_outdated', 'Ask when finished scans could be read better by this version')
+        ttk.Label(p, text='Colours').grid(row=5, column=0, sticky='nw', padx=(0, 14), pady=(14, 4))
+        SchemePicker(p, self._var('program', 'program', 'scheme')).grid(row=5, column=1, columnspan=2, sticky='w', pady=(12, 4))
 
     # ------------------------------------------------------------------ what is stored, what is changed
     def _stored(self, group, key):
         if group == 'program':
-            return self.app.remembered(key, True)
+            return self.app.remembered(key, PROGRAM[key])
         return {'params': self.project.params, 'translation': self.project.translation, 'render': self.project.render_settings}[group].get(key, '')
 
     def _entered(self, group, key):

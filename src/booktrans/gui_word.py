@@ -57,7 +57,7 @@ class WordWindow(tk.Toplevel):
         self.next_btn.pack(side='left', padx=6)
         self.close_btn = ttk.Button(bb, text='Close', command=self.destroy)
         self.close_btn.pack(side='right')
-        self.write_btn = ttk.Button(bb, text='Write', command=self.write)
+        self.write_btn = ttk.Button(bb, style='Accent.TButton', text='Write', command=self.write)
         self.write_btn.pack(side='right', padx=6)
         self.correct_btn = ttk.Button(bb, text='Mark as correct', command=self.mark_correct)
         self.correct_btn.pack(side='right', padx=(24, 0))

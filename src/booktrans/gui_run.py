@@ -56,7 +56,7 @@ class ProcessWindow(tk.Toplevel):
 
         bar = ttk.Frame(f)
         bar.pack(fill='x')
-        self.start_btn = ttk.Button(bar, text='Start', command=self.start)
+        self.start_btn = ttk.Button(bar, style='Accent.TButton', text='Start', command=self.start)
         self.start_btn.pack(side='left')
         self._build_start(bar)
         self.stop_btn = ttk.Button(bar, text='Stop', command=self.stop, state='disabled')
@@ -628,7 +628,7 @@ class SpreadChooser(tk.Toplevel):
         ttk.Button(bar, text='All', command=lambda: self.tree.selection_set(stems)).pack(side='left')
         ttk.Button(bar, text='None', command=lambda: self.tree.selection_set(())).pack(side='left', padx=6)
         ttk.Button(bar, text='Cancel', command=self.destroy).pack(side='right')
-        ttk.Button(bar, text='OK', command=self.ok).pack(side='right', padx=6)
+        ttk.Button(bar, style='Accent.TButton', text='OK', command=self.ok).pack(side='right', padx=6)
         self.bind('<Escape>', lambda e: self.destroy())
 
     def ok(self):

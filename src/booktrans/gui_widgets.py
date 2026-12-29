@@ -14,7 +14,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
-from PIL import ImageTk
+from PIL import Image, ImageDraw, ImageTk
 
 MAC = sys.platform == 'darwin'
 MOD = 'Command' if MAC else 'Control'          # key modifier of the shortcuts
@@ -26,16 +26,65 @@ CLASS_COLORS = {'auto': '#1f6fd1', 'uncertain': '#d62f2f', 'watch': '#e69f00', '
 CLASS_LABELS = {'auto': 'corrected automatically', 'uncertain': 'uncertain: please check',
                 'watch': 'watch: probably fine', 'human': 'decided by a human',
                 'forward': 'forward autocorrect: please check'}
-# The whole GUI is dark.  One palette; nothing else in the GUI hard-codes a colour (a test checks that).
-BG, PANEL, FIELD, BORDER = '#1e1f22', '#2b2d30', '#26282b', '#43464b'     # window, buttons/headings, entries/lists/text, lines
-FG, MUTED, SEL_BG, SEL_FG = '#e4e6e8', '#9ea3a8', '#2f5d9a', '#ffffff'    # text, secondary text, selection
-CANVAS_BG = '#141518'                                                      # behind the page image
-STATUS_COLORS = {'ok': '#6fcf7f', 'warn': '#f0b040', 'fail': '#ff7b72', 'info': MUTED}
-ROW_TINT = {'attention': '#4a2528', 'watch': '#4a3e1c'}                    # rows of the page list: uncertain words / watch only
-TREE_BG, TREE_FG, TREE_SEL_BG, TREE_SEL_FG = FIELD, FG, SEL_BG, SEL_FG     # list widgets
-TEXT_BG, TEXT_FG = FIELD, FG
-NOTE_FG = '#f0b040'                                                        # remarks such as "positions estimated"
-FIND_BG, FIND_CUR_BG = '#6b5a12', '#a35d10'                                # search matches in a JSON view
+# Colour schemes.  Nothing else in the GUI hard-codes a colour (a test checks that).  gui_theme.set_scheme changes the scheme while
+# the program runs by replacing colours, so within a scheme each name needs a colour of its own.
+SCHEMES = {
+    'ink': dict(
+        BG='#0c0c0c', PANEL='#242424', HOVER='#303030', OFF='#121212', FIELD='#171717', BORDER='#2d2d2d', LINE='#5a5956',
+        FG='#ececea', MUTED='#9a9993', SEL_BG='#4a3228', SEL_FG='#fff8f4', CANVAS_BG='#050505',
+        ACCENT='#d97757', ACCENT_HOVER='#e58b6d', ON_ACCENT='#1a0d07',
+        OK='#7fb685', WARN='#e0a94a', FAIL='#ef7d74', TINT_ATTENTION='#3b1c1a', TINT_WATCH='#33290f', FIND_BG='#5d4e12', FIND_CUR_BG='#94530f',
+        INFO_BG='#141414', STEP_BG='#1a1a1a', STEP_HOVER='#262626', STEP_NEXT='#da7858',
+        JSON_KEY='#7fb4e6', JSON_STR='#90c997', JSON_NUM='#e5a663', JSON_LIT='#bd96dc'),
+    'graphite': dict(
+        BG='#1f1f1f', PANEL='#333334', HOVER='#3e3e40', OFF='#252525', FIELD='#282829', BORDER='#3a3a3b', LINE='#6a6a6c',
+        FG='#e2e2e2', MUTED='#a3a3a3', SEL_BG='#1d4a75', SEL_FG='#ffffff', CANVAS_BG='#161616',
+        ACCENT='#4ea1f3', ACCENT_HOVER='#6fb4f7', ON_ACCENT='#04182b',
+        OK='#73c08a', WARN='#e2b04f', FAIL='#f58078', TINT_ATTENTION='#4a2528', TINT_WATCH='#453a1c', FIND_BG='#6b5a12', FIND_CUR_BG='#8f4f0c',
+        INFO_BG='#262627', STEP_BG='#2c2c2d', STEP_HOVER='#373738', STEP_NEXT='#4fa2f4',
+        JSON_KEY='#6db7fe', JSON_STR='#8fd694', JSON_NUM='#f0a860', JSON_LIT='#c893eb'),
+    'paper': dict(
+        BG='#faf8f3', PANEL='#e9e4d9', HOVER='#dfd9cb', OFF='#f3f0e8', FIELD='#fffefc', BORDER='#d8d2c4', LINE='#a39d8f',
+        FG='#23221f', MUTED='#65625a', SEL_BG='#8f4427', SEL_FG='#fffffd', CANVAS_BG='#e4dfd3',
+        ACCENT='#b5532f', ACCENT_HOVER='#9c4425', ON_ACCENT='#fffffe',
+        OK='#2f7d46', WARN='#8a5b00', FAIL='#b83a30', TINT_ATTENTION='#f8dcd6', TINT_WATCH='#f7eac6', FIND_BG='#f6e27a', FIND_CUR_BG='#f3b45c',
+        INFO_BG='#f1ede3', STEP_BG='#efebe1', STEP_HOVER='#e6e0d3', STEP_NEXT='#b6542f',
+        JSON_KEY='#1f5f9e', JSON_STR='#2e7541', JSON_NUM='#96540f', JSON_LIT='#7a3fa3')}
+SCHEME_TITLES = {'ink': 'Ink', 'graphite': 'Graphite', 'paper': 'Paper'}
+DEFAULT_SCHEME = 'ink'
+STATUS_COLORS, ROW_TINT, JSON_COLORS = {}, {}, {}        # remarks; rows of the page list with uncertain words / watch only; JSON view
+_scheme = None
+
+
+def use_scheme(name):
+    """Set the colours below to those of a scheme (an unknown name: the default).  For widgets that exist: gui_theme.set_scheme."""
+    global _scheme
+    _scheme = name if name in SCHEMES else DEFAULT_SCHEME
+    c, g = SCHEMES[_scheme], globals()
+    g.update(c)
+    # other names for some of them: list widgets, text fields, remarks such as "positions estimated"
+    g.update(TREE_BG=c['FIELD'], TREE_FG=c['FG'], TREE_SEL_BG=c['SEL_BG'], TREE_SEL_FG=c['SEL_FG'], TEXT_BG=c['FIELD'], TEXT_FG=c['FG'],
+             NOTE_FG=c['WARN'])
+    STATUS_COLORS.update(ok=c['OK'], warn=c['WARN'], fail=c['FAIL'], info=c['MUTED'])
+    ROW_TINT.update(attention=c['TINT_ATTENTION'], watch=c['TINT_WATCH'])
+    JSON_COLORS.update(key=c['JSON_KEY'], str=c['JSON_STR'], num=c['JSON_NUM'], lit=c['JSON_LIT'])
+
+
+def scheme():
+    return _scheme
+
+
+def scheme_colours():
+    return list(SCHEMES[_scheme].values())
+
+
+def is_dark():
+    return SCHEMES[_scheme]['BG'] < SCHEMES[_scheme]['FG']
+
+
+use_scheme(DEFAULT_SCHEME)
+SCHEME_NAMES = [*SCHEMES[DEFAULT_SCHEME], 'TREE_BG', 'TREE_FG', 'TREE_SEL_BG', 'TREE_SEL_FG', 'TEXT_BG', 'TEXT_FG', 'NOTE_FG']
+# The colours from here on are the same in every scheme: they are seen on the page image.
 # render window: outlines over the page image
 CHECK_COLORS = {'collision': '#ff4d4d', 'overflow': '#ff8c1a', 'drift': '#c792ea', 'blank': '#6cb6ff',
                 'loose': '#e6c229', 'tight': '#e6c229'}
@@ -43,13 +92,10 @@ AREA_COLORS = {'text': '#ffb02e', 'picture': '#c792ea'}                    # sca
 # scan settings, strong markings: what the program found, by kind (areas.CLASSES); solid lines on paper, so darker than the others
 FOUND_COLORS = {'text': '#1f6fd1', 'heading': '#d62f2f', 'caption': '#00897b', 'footnote': '#8d5524', 'entry': '#5b3fd6',
                 'picture': '#d4149c', 'out': '#7d8288'}
-INFO_BG = '#35383c'                                                        # main window: the bar with the facts of the project
-STEP_BG, STEP_HOVER, STEP_NEXT = '#35383c', '#41454a', '#6ea8fe'           # main window: a step, mouse over it, frame of the next one
 BLOCK_OUTLINE, SELECT_OUTLINE, ADJUSTED_OUTLINE = '#5a6f8a', '#33d17a', '#2fa8d6'
 
 JSON_TOKEN = re.compile(r'(?P<key>"(?:[^"\\]|\\.)*"(?=\s*:))|(?P<str>"(?:[^"\\]|\\.)*")'
                         r'|(?P<num>-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(?P<lit>\btrue\b|\bfalse\b|\bnull\b)')
-JSON_COLORS = {'key': '#6cb6ff', 'str': '#8fd694', 'num': '#f0a860', 'lit': '#c792ea'}
 
 
 def mono_font(delta=0):
@@ -151,6 +197,18 @@ def reveal_in_file_manager(path):
             subprocess.Popen(['xdg-open', path])
     except OSError:
         pass
+
+
+K = 4                                   # drawn this many times larger, then reduced: smooth corners
+
+
+def rounded_box(size, fill, line=None, width=1, radius=6, inset=0):
+    """Image of a rounded box; what is outside its corners stays transparent."""
+    w, h = size
+    im = Image.new('RGBA', (w * K, h * K), (0, 0, 0, 0))
+    ImageDraw.Draw(im).rounded_rectangle((inset * K, inset * K, (w - inset) * K - 1, (h - inset) * K - 1), radius * K,
+                                         fill=fill, outline=line, width=width * K if line else 0)
+    return im.resize(size, Image.LANCZOS)
 
 
 def copy_to_clipboard(widget, text):
@@ -329,55 +387,6 @@ class Legend(ttk.Frame):
             ttk.Label(self, text=self.SHORT[c] if short else CLASS_LABELS[c]).pack(side='left', padx=(0, 12))
 
 
-def apply_dark_theme(root):
-    """Dark ttk and Tk styling for the whole application (call once, right after the root window exists).
-
-    The 'clam' theme is used on every platform: the native macOS theme ignores most colour settings, which is how a
-    light list with light text came about.  Tk widgets that are created later (Text, Canvas, Toplevel, Listbox and the
-    drop-down list of a Combobox) take their colours from the option database set here."""
-    st = ttk.Style(root)
-    if 'clam' in st.theme_names():
-        st.theme_use('clam')
-    root.configure(background=BG)
-    for pat, val in (('*Background', BG), ('*Foreground', FG), ('*selectBackground', SEL_BG), ('*selectForeground', SEL_FG),
-                     ('*insertBackground', FG), ('*highlightBackground', BG), ('*activeBackground', PANEL),
-                     ('*activeForeground', FG), ('*disabledForeground', MUTED), ('*Text.background', FIELD),
-                     ('*Text.foreground', FG), ('*Canvas.background', CANVAS_BG), ('*Listbox.background', FIELD),
-                     ('*TCombobox*Listbox.background', FIELD), ('*TCombobox*Listbox.foreground', FG),
-                     ('*TCombobox*Listbox.selectBackground', SEL_BG), ('*TCombobox*Listbox.selectForeground', SEL_FG)):
-        root.option_add(pat, val)
-    st.configure('.', background=BG, foreground=FG, fieldbackground=FIELD, bordercolor=BORDER, darkcolor=BG,
-                 lightcolor=BG, troughcolor=BG, insertcolor=FG, selectbackground=SEL_BG, selectforeground=SEL_FG,
-                 focuscolor=BORDER)
-    st.map('.', foreground=[('disabled', MUTED)])
-    st.configure('TButton', background=PANEL, foreground=FG, bordercolor=BORDER, padding=(10, 3))
-    st.map('TButton', background=[('pressed', SEL_BG), ('active', '#383b40'), ('disabled', BG)],
-           foreground=[('disabled', MUTED)])
-    for w in ('TCheckbutton', 'TRadiobutton'):
-        st.configure(w, background=BG, foreground=FG, indicatorbackground=FIELD, indicatorforeground=FG)
-        st.map(w, background=[('active', BG)], indicatorbackground=[('selected', SEL_BG), ('pressed', PANEL)])
-    st.configure('TEntry', fieldbackground=FIELD, foreground=FG, insertcolor=FG, bordercolor=BORDER)
-    st.configure('TCombobox', fieldbackground=FIELD, background=PANEL, foreground=FG, arrowcolor=FG, bordercolor=BORDER,
-                 selectbackground=FIELD, selectforeground=FG)
-    st.map('TCombobox', fieldbackground=[('readonly', FIELD)], foreground=[('readonly', FG)],
-           background=[('active', '#383b40')], selectbackground=[('readonly', FIELD)], selectforeground=[('readonly', FG)])
-    st.configure('TNotebook', background=BG, bordercolor=BORDER)
-    st.configure('TNotebook.Tab', background=PANEL, foreground=MUTED, padding=(12, 4), bordercolor=BORDER)
-    st.map('TNotebook.Tab', background=[('selected', FIELD)], foreground=[('selected', FG)])
-    st.configure('Treeview', rowheight=22, background=TREE_BG, fieldbackground=TREE_BG, foreground=TREE_FG, bordercolor=BORDER)
-    st.configure('Treeview.Heading', background=PANEL, foreground=FG, bordercolor=BORDER, relief='flat')
-    st.map('Treeview', background=[('selected', TREE_SEL_BG)], foreground=[('selected', TREE_SEL_FG)])
-    st.map('Treeview.Heading', background=[('active', '#383b40')])
-    st.configure('TScrollbar', background=PANEL, troughcolor=BG, arrowcolor=FG, bordercolor=BORDER)
-    st.map('TScrollbar', background=[('active', '#4a4d52')])
-    st.configure('TPanedwindow', background=BG)
-    st.configure('Sash', sashthickness=6, background=BORDER)
-    st.configure('TSeparator', background=BORDER)
-    st.configure('TLabelframe', background=BG, bordercolor=BORDER)
-    st.configure('TLabelframe.Label', background=BG, foreground=FG)
-    return st
-
-
 def shorten_middle(text, width, measure):
     """``text`` cut in the middle (…) to at most ``width`` pixels; the end, which tells folders apart, gets the larger part."""
     if measure(text) <= width:
@@ -446,12 +455,12 @@ class StepButton(tk.Canvas):
     """One step of the workflow row: its number and name, below them a mark and a short note.  The size never depends on the
     texts, so that a row of them (equal columns) looks even.  Works like a button: click, Tab with Return or space,
     ``invoke``, ``state``.  A canvas, for the rounded corners."""
-    RADIUS = 5
+    RADIUS = 8
     MARKS = {'done': '\u2713', 'todo': '\u25cf'}
 
     def __init__(self, master, number, text, command):
         super().__init__(master, background=BG, highlightthickness=0, borderwidth=0, takefocus=1, height=54, width=150)
-        self.command, self._state, self._step, self._over = command, 'normal', '', False
+        self.command, self._state, self._step, self._over, self._look = command, 'normal', '', False, None
         self.grid_propagate(False)
         small = tkfont.nametofont('TkDefaultFont').copy()
         small.configure(size=11 if MAC else 9)
@@ -502,16 +511,14 @@ class StepButton(tk.Canvas):
         return BG if self._state == 'disabled' else STEP_HOVER if self._over else STEP_BG
 
     def _draw(self):
-        """The rounded frame, as large as the widget is now."""
-        self.delete('frame')
-        framed = self._step == 'todo'
-        line = 2 if framed or self.focus_get() is self else 1
-        x, r = line / 2, self.RADIUS
-        X, Y = self.winfo_width() - 1 - x, self.winfo_height() - 1 - x
-        pts = [x + r, x, X - r, x, X, x, X, x + r, X, Y - r, X, Y, X - r, Y, x + r, Y, x, Y, x, Y - r, x, x + r, x, x]
-        pts = [v for k in range(0, len(pts), 2) for v in pts[k:k + 2] * (1 if (pts[k] in (x, X) and pts[k + 1] in (x, Y)) else 2)]
-        self.create_polygon(pts, smooth=True, fill=self._colour(), width=line, tags='frame',
-                            outline=FG if self.focus_get() is self else STEP_NEXT if framed else BORDER)
+        """The rounded box, as large as the widget is now."""
+        framed, focus = self._step == 'todo', self.focus_get() is self
+        size = max(self.winfo_width(), 2 * self.RADIUS), max(self.winfo_height(), 2 * self.RADIUS)
+        look = size, self._colour(), STEP_NEXT if framed else LINE if focus else None, 2 if framed and focus else 1
+        if look != self._look:
+            self._look, self._box = look, SafePhoto(rounded_box(*look, radius=self.RADIUS), master=self)
+            self.delete('frame')
+            self.create_image(0, 0, image=self._box, anchor='nw', tags='frame')
 
     def _paint(self, over):
         self._over = over

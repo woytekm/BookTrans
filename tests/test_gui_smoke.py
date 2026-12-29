@@ -70,12 +70,12 @@ def test_page_list_shows_the_demo_pages(app):
     assert app.source_lbl.cget('text') == 'showing document.corrected.json'
 
 
-def test_the_whole_gui_is_dark_and_the_list_colours_are_explicit(app):
+def test_the_whole_gui_has_one_look_and_the_list_colours_are_explicit(app):
     import gui_widgets as gw
     st = gui.ttk.Style(app)
     assert st.lookup('Treeview', 'foreground') == gw.TREE_FG and st.lookup('Treeview', 'fieldbackground') == gw.TREE_BG
     assert st.lookup('TLabel', 'background') == gw.BG and st.lookup('TLabel', 'foreground') == gw.FG
-    assert st.lookup('TButton', 'background') == gw.PANEL
+    assert st.theme_use() == 'booktrans' and gw.scheme() == gw.DEFAULT_SCHEME and gw.is_dark()
     for tag in ('attention', 'watch'):
         assert str(app.tree.tag_configure(tag, 'foreground')) == gw.TREE_FG
     assert str(app.cget('background')) == gw.BG
@@ -86,17 +86,85 @@ def _luminance(hexcol):        # WCAG relative luminance
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
-def test_text_is_readable_on_every_background_it_is_drawn_on():
+@pytest.mark.parametrize('name', ['ink', 'graphite', 'paper'])
+def test_text_is_readable_on_every_background_it_is_drawn_on(name):
+    from types import SimpleNamespace
     import gui_widgets as gw
+    c = SimpleNamespace(**gw.SCHEMES[name])
     def contrast(a, b):
         la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
         return (la + 0.05) / (lb + 0.05)
-    for bg in (gw.BG, gw.PANEL, gw.FIELD, gw.ROW_TINT['attention'], gw.ROW_TINT['watch']):
-        assert contrast(gw.FG, bg) >= 7, bg
-    assert contrast(gw.SEL_FG, gw.SEL_BG) >= 5
-    for bg in (gw.BG, gw.FIELD):
-        assert contrast(gw.MUTED, bg) >= 4.5 and all(contrast(c, bg) >= 4.5 for c in gw.STATUS_COLORS.values())
-        assert all(contrast(c, bg) >= 4.5 for c in gw.JSON_COLORS.values())
+    for bg in (c.BG, c.PANEL, c.HOVER, c.FIELD, c.STEP_BG, c.INFO_BG, c.TINT_ATTENTION, c.TINT_WATCH):
+        assert contrast(c.FG, bg) >= 7, bg
+    for bg in (c.FIND_BG, c.FIND_CUR_BG):
+        assert contrast(c.FG, bg) >= 4.5, bg
+    assert contrast(c.SEL_FG, c.SEL_BG) >= 5 and contrast(c.ON_ACCENT, c.ACCENT) >= 4.5
+    for bg in (c.BG, c.FIELD):
+        for fg in (c.MUTED, c.OK, c.WARN, c.FAIL, c.JSON_KEY, c.JSON_STR, c.JSON_NUM, c.JSON_LIT):
+            assert contrast(fg, bg) >= 4.5, (fg, bg)
+
+
+def test_the_colours_of_a_scheme_can_be_told_apart():
+    """The scheme is changed by replacing colours: one name, one colour, and none that is also used on the page image."""
+    import gui_widgets as gw
+    fixed = {gw.BLOCK_OUTLINE, gw.SELECT_OUTLINE, gw.ADJUSTED_OUTLINE}
+    for d in (gw.CLASS_COLORS, gw.CHECK_COLORS, gw.AREA_COLORS, gw.FOUND_COLORS):
+        fixed |= set(d.values())
+    names = list(gw.SCHEMES[gw.DEFAULT_SCHEME])
+    for name, s in gw.SCHEMES.items():
+        assert list(s) == names, name
+        assert len(set(s.values())) == len(names) and not fixed & set(s.values()), name
+
+
+def test_the_colours_change_while_the_program_runs(app, tmp_path, monkeypatch):
+    import gui_correction
+    import gui_widgets as gw
+    monkeypatch.setattr(gui, 'RECENT_FILE', tmp_path / 'recent.json')
+    ink, paper = gw.SCHEMES['ink'], gw.SCHEMES['paper']
+    mark = app.canvas_probe = gui.tk.Canvas(app)
+    line = mark.create_line(0, 0, 5, 5, fill=gw.SELECT_OUTLINE)
+    text = mark.create_text(5, 5, text='x', fill=gw.FG)
+    try:
+        app.choose_scheme('paper')
+        pump(app)
+        st = gui.ttk.Style(app)
+        assert gw.scheme() == 'paper' and not gw.is_dark() and app.scheme_var.get() == 'paper'
+        assert app.remembered('scheme') == 'paper'
+        assert str(app.cget('background')) == paper['BG'] == st.lookup('TLabel', 'background')
+        assert str(app.path_lbl.cget('foreground')) == paper['MUTED'] == gui.MUTED == gui_correction.MUTED
+        assert str(app.tree.tag_configure('watch', 'background')) == paper['TINT_WATCH'] == gw.ROW_TINT['watch']
+        v = next(iter(app.views.values())).text
+        assert str(v.cget('background')) == paper['FIELD'] and str(v.tag_cget('key', 'foreground')) == paper['JSON_KEY']
+        assert app.steps['pipeline']._look[1] == paper['STEP_BG']
+        assert mark.itemcget(line, 'fill') == gw.SELECT_OUTLINE and mark.itemcget(text, 'fill') == paper['FG']
+    finally:
+        app.choose_scheme('ink')
+        mark.destroy()
+    assert str(app.path_lbl.cget('foreground')) == ink['MUTED'] == gui.MUTED and app.tk.call(v._w, 'cget', '-background') == ink['FIELD']
+
+
+def test_the_colours_are_chosen_in_the_settings_too(app, tmp_path, monkeypatch):
+    import gui_widgets as gw
+    monkeypatch.setattr(gui, 'RECENT_FILE', tmp_path / 'recent.json')
+    app.open_settings('program')
+    w = app.settings_window
+    try:
+        v = w.vars['program', 'scheme']
+        assert v.get() == 'ink' and not w.dirty_areas()
+        v.set('graphite')
+        assert w.dirty_areas() == ['program'] and gw.scheme() == 'ink'          # not before Apply
+        assert w.apply() and gw.scheme() == 'graphite' == app.scheme_var.get()
+        app.choose_scheme('ink')                                                # from the menu: the open window follows
+        assert v.get() == 'ink' and not w.dirty_areas()
+    finally:
+        app.choose_scheme('ink')
+        w.destroy()
+
+
+def test_an_unknown_scheme_is_the_default_one():
+    import gui_widgets as gw
+    gw.use_scheme('no such')
+    assert gw.scheme() == gw.DEFAULT_SCHEME
 
 
 def test_colours_are_defined_in_one_place():

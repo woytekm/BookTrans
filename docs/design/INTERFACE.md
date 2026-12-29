@@ -1,0 +1,52 @@
+# New interface: design
+
+Draft to click through: `interface_draft.html` (local only: it contains pages of a scanned book). Decided by the owner: a black, flat
+interface without a visible title bar, two or three colour schemes, the steps as line icons in a bar on the left, **one window**.
+
+## One window
+
+- The bar on the left switches the screen: *Pages*, the five steps, *Scan settings*, *Glossary*, *Settings*.
+- Marks on a step: a number (scans to read again, uncertain words), a dot (the next step), a ring (running), a tick (done), dimmed (waits
+  for an earlier step). The name and the reason appear on hover. What a mark means comes from `workflow.steps`, as now.
+- *Apply to text* has no screen of its own: it starts at once and shows its progress on the run screen.
+- A screen keeps its state while another one is shown: page, zoom, selection, unsaved changes. Leaving it asks nothing; closing the
+  project or the program asks about unsaved changes, and so does starting a step that would not see them.
+- A run goes on while other screens are used.
+- Small questions stay dialogs: new project, a glossary entry, scans to choose, clear project data.
+- One page is corrected at a time (now several correction windows can be open).
+- Menus and shortcuts stay. New: Cmd+1 ... Cmd+9 for the entries of the bar.
+
+## Screens
+
+| Screen | What changes |
+|---|---|
+| Pages | the page itself first, the JSON views as tabs; zeros as faint dots; a warning in one line at the foot |
+| Run pipeline, Translate | what to do on the left, progress and log on the right |
+| Correct words | the word window becomes a panel beside the page: the word in the scan, the correction, the words of the page |
+| Scan settings | settings in a panel on the right, tools in a small bar under the scan, the block colours as legend |
+| Render | as now, with the tabs in a panel on the right |
+| Glossary, Settings | as now, inside the window; Settings > Program chooses the colours |
+
+Nothing that can be done now may be lost: before a window is removed, its controls are ticked off one by one against its screen.
+
+## Look
+
+- Schemes: *Ink* (black, clay; the default), *Graphite* (dark grey, blue), *Paper* (light, warm). All colours stay in `gui_widgets.py`, one table per scheme.
+- Colours with a meaning on the page image (marks, blocks, checks) are the same in all schemes.
+- Flat: areas differ by tone, not by frames. One filled button per screen; the rest are quiet.
+- Icons: 24 px, one line width, one colour, drawn from paths by the program, so that they are sharp and take the scheme's colour.
+
+## How it is built (Tk 8.6)
+
+- Title bar (`gui_macos.py`): it stays, in the colour of the window and without a title in the main window. Content up to the top edge was
+  tried and left out: Tk 8.6 goes on counting from below the bar, so its screen positions (clicks, drop-down lists) are off by its height.
+- The look (`gui_theme.py`): one ttk theme, its controls drawn as images; `set_scheme` repaints them and replaces colour by colour in all widgets.
+- Each window class becomes a frame with a common base (`Screen`): show, hide, unsaved changes, keys that work only while it is shown.
+
+## Order of work: one pull request each, the program is usable after every one
+
+1. Colour schemes, flat controls, title bar, choice in the settings. Windows as now. (0.139)
+2. The bar on the left instead of the row of steps; the new *Pages* screen.
+3. Settings, Glossary, Run pipeline and Translate as screens.
+4. Scan settings and Correct words as screens, with the word panel.
+5. Render as a screen; the old window code goes.
