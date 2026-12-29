@@ -67,7 +67,7 @@ def test_page_list_shows_the_demo_pages(app):
     assert vals['uncertain'] == '1' and vals['watch'] == '2'
     assert 'tinted' not in app.tree.item('2', 'tags') and 'attention' in app.tree.item('2', 'tags')
     assert 'corrected automatically 7' in app.totals.cget('text')
-    assert app.source_lbl.cget('text') == 'showing document.corrected.json'
+    assert app.source_lbl.cget('text') == 'Corrected text'
 
 
 def test_the_whole_gui_has_one_look_and_the_list_colours_are_explicit(app):
@@ -94,7 +94,7 @@ def test_text_is_readable_on_every_background_it_is_drawn_on(name):
     def contrast(a, b):
         la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
         return (la + 0.05) / (lb + 0.05)
-    for bg in (c.BG, c.PANEL, c.HOVER, c.FIELD, c.STEP_BG, c.INFO_BG, c.TINT_ATTENTION, c.TINT_WATCH):
+    for bg in (c.BG, c.PANEL, c.HOVER, c.FIELD, c.INFO_BG, c.TINT_ATTENTION, c.TINT_WATCH):
         assert contrast(c.FG, bg) >= 7, bg
     for bg in (c.FIND_BG, c.FIND_CUR_BG):
         assert contrast(c.FG, bg) >= 4.5, bg
@@ -135,7 +135,7 @@ def test_the_colours_change_while_the_program_runs(app, tmp_path, monkeypatch):
         assert str(app.tree.tag_configure('watch', 'background')) == paper['TINT_WATCH'] == gw.ROW_TINT['watch']
         v = next(iter(app.views.values())).text
         assert str(v.cget('background')) == paper['FIELD'] and str(v.tag_cget('key', 'foreground')) == paper['JSON_KEY']
-        assert app.steps['pipeline']._look[1] == paper['STEP_BG']
+        assert str(app.rail.cget('background')) == paper['RAIL'] == str(app.steps['pipeline'].cget('background'))
         assert mark.itemcget(line, 'fill') == gw.SELECT_OUTLINE and mark.itemcget(text, 'fill') == paper['FG']
     finally:
         app.choose_scheme('ink')
@@ -190,7 +190,7 @@ def test_selecting_a_page_fills_the_three_json_tabs(app):
 
 def test_find_counts_and_highlights_matches(app):
     app.tree.selection_set('2')
-    app.nb.select(2)
+    app.nb.select(3)
     pump(app)
     app.find_var.set('"cls"')
     pump(app)
@@ -275,7 +275,10 @@ def test_project_without_pipeline_result_explains_what_to_do(tmp_path, demo_dir)
     try:
         pump(a, lambda: 'not read yet' == a.info.value('text') and 'No document.json' in a.views['model'].get_text())
         assert [a.tree.item(i, 'values')[2] for i in a.tree.get_children()] == ['demo_0001.tif', 'demo_0002.tif']
-        assert str(a.open_btn.cget('state')) == 'disabled'
+        assert str(a.open_btn.cget('state')) == 'disabled' and 'No document.json' in a.picture._text
+        a.tree.selection_set('scan:demo_0002')                          # the scan itself, before the first run
+        pump(a, lambda: a.picture._img is not None)
+        assert a.picture._have[0].endswith('demo_0002.tif') and a.page_lbl.cget('text') == 'demo_0002.tif'
     finally:
         a.quit_app()
 
@@ -1762,22 +1765,69 @@ def test_the_icon_keeps_its_size_in_the_mac_app(app, monkeypatch):
     assert im.size == (512, 512) and im.getpixel((45, 256))[3] == 0 and im.getpixel((56, 256))[3] == 255     # 100 of 1024 px free
 
 
-def test_the_step_buttons_are_even_and_show_the_next_step(app):
-    tiles = list(app.steps.values())
-    assert [t.title.cget('text') for t in tiles] == [t for _k, t in gui.workflow.TITLES]
-    assert app.steps['translate'].note.cget('text') and [t._step for t in tiles].count('todo') == 1
-    app.geometry('960x540')
-    app.deiconify()
-    pump(app, lambda: app.winfo_width() == 960)
-    pump(app, lambda: tiles[0].winfo_width() > 100)
-    assert max(t.winfo_width() for t in tiles) - min(t.winfo_width() for t in tiles) <= 1
-    assert len({(t.winfo_height(), t.winfo_y()) for t in tiles}) == 1
-    assert len({(t.title.winfo_x(), t.title.winfo_y(), t.note.winfo_x(), t.note.winfo_y()) for t in tiles}) == 1
-    for t in tiles:                                                        # the names and the longest notes fit
-        t.show('todo', '107 scans to redo')
-        assert t.title.winfo_reqwidth() <= t.winfo_width() - t.title.winfo_x()
-        assert t.note.winfo_reqwidth() <= t.winfo_width() - t.note.winfo_x()
-    app.withdraw()
+def test_the_bar_at_the_left_shows_how_the_steps_stand(app):
+    from gui_rail import count_in
+    assert list(app.rail.buttons) == ['pages', *(k for k, _t in gui.workflow.TITLES), 'scans', 'glossary', 'settings']
+    assert app.rail.buttons['pages'].current and app.rail.icons is not None                 # the font with the icons is there
+    steps = list(app.steps.values())
+    assert app.steps['translate'].note and [t._step for t in steps].count('todo') == 1
+    b = app.steps['pipeline']
+    for state, note, mark in (('done', '21 scans', 'tick'), ('todo', '3 scans to redo', '3'), ('todo', '107 scans to redo', '99+'),
+                              ('todo', 'new corrections', 'dot'), ('', '33 uncertain', '33'), ('wait', 'after step 3', ''), ('', '', '')):
+        b.show(state, note)
+        assert b.mark() == mark, (state, note)
+    b.turn(30)
+    assert b.mark() == 'run'
+    b.turn(None)
+    assert count_in('none uncertain') == count_in('0 texts') == ''
+
+
+def test_the_icon_of_a_running_step_turns(app):
+    from types import SimpleNamespace
+    w = SimpleNamespace(winfo_exists=lambda: True, run=SimpleNamespace(running=True, stop=lambda: None), mode='ocrfix', stages=[('', None)], stage=0,
+                        destroy=lambda: None)
+    app.run_window = w
+    try:
+        assert app._running_step() == 'apply'
+        pump(app, lambda: app.steps['apply'].mark() == 'run')
+        w.mode, w.stages, w.stage = 'pipeline', [('1/2 Pipeline', None), ('2/2 Translation', None)], 0
+        assert app._running_step() == 'pipeline'
+        w.stage = 1
+        assert app._running_step() == 'translate'
+        w.run.running = False
+        pump(app, lambda: all(b.mark() != 'run' for b in app.steps.values()))
+    finally:
+        app.run_window = None
+
+
+def test_an_icon_tells_its_name_and_state(app):
+    b = app.steps['correct']
+    b._point(True)
+    pump(app, lambda: app.rail._hint is not None)
+    assert [w.cget('text') for w in app.rail._hint.winfo_children()] == ['Correct words\u2026', b.note]
+    b._point(False)
+    assert app.rail._hint is None
+
+
+def test_the_page_itself_is_shown_first(app):
+    assert app._current_key() == 'page' and not app.json_bar.winfo_manager()
+    app.tree.selection_set('2')
+    pump(app, lambda: app.picture._have and app.picture._img is not None)
+    assert app.picture._have[0] == str(app.index.image_path(2)) and app.picture._marks == app.index.page_marks(2)
+    app.find_in_json()                                                  # Cmd+F: the first JSON tab with its search
+    pump(app)
+    assert app._current_key() == 'model' and app.json_bar.winfo_manager() == 'pack'
+    app.nb.select(0)
+    pump(app)
+    assert not app.json_bar.winfo_manager()
+
+
+def test_details_are_shown_on_request_and_remembered(app):
+    assert not app.details.winfo_manager() and '3 pages' in app.facts_lbl.cget('text')
+    app.details_btn.invoke()
+    assert app.details.winfo_manager() == 'pack' and app.remembered('details') is True
+    app.details_btn.invoke()
+    assert not app.details.winfo_manager() and app.remembered('details') is False
 
 
 def test_the_correct_words_step_opens_a_page_with_uncertain_words(app):
@@ -1788,15 +1838,16 @@ def test_the_correct_words_step_opens_a_page_with_uncertain_words(app):
     assert list(app.windows) == [want]
     app.windows[want].withdraw()
     app.close_project()
-    assert all(t.state == 'disabled' and not t.note.cget('text') for t in app.steps.values())
+    assert all(t.state == 'disabled' and not t.note for t in app.steps.values())
 
 
 def test_the_info_bar_has_one_value_per_field_and_never_wraps(app):
     pump(app, lambda: app.info.value('data') == gui.human_bytes(app.project.data_bytes()))     # measured again after loading
     assert app.info.value('files') == '2' and app.info.value('text') == 'OCR corrected'
-    app.geometry('960x540')
+    app.details_btn.invoke()
+    app.geometry('1020x540')
     app.deiconify()
-    pump(app, lambda: app.winfo_width() == 960)
+    pump(app, lambda: app.winfo_width() == 1020)
     long = '~/Documents/' + 'a very long folder name/' * 12 + 'Oberschlesien'
     app.info.show([('folder', 'Scans', long, None), ('files', 'TIFF files', '107', None), ('size', 'Size', '6.0 GB', None),
                    ('data', 'Project data', '12.0 GB', None), ('text', 'Text', 'OCR corrected', None),

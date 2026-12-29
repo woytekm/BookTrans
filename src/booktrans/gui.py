@@ -35,10 +35,12 @@ except ImportError as e:
 from gui_correction import CorrectionWindow          # noqa: E402
 from gui_dialogs import AboutDialog, ClearDataDialog, CommandDialog, EnvWindow, NewProjectDialog, change_input_dir   # noqa: E402
 from gui_run import RunWindow, TranslateWindow                          # noqa: E402
-from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, InfoBar, Legend, copy_to_clipboard,   # noqa: E402
-                         StepButton, human_bytes, redraw_shown, reveal_in_file_manager, run_async)
+from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, InfoBar, copy_to_clipboard,   # noqa: E402
+                         CLASS_COLORS, SafePhoto, human_bytes, redraw_shown, reveal_in_file_manager, run_async)
 import gui_theme                                       # noqa: E402
 import gui_widgets                                     # noqa: E402
+from gui_pages import PagePicture                       # noqa: E402
+from gui_rail import Rail                              # noqa: E402
 import carry                                           # noqa: E402
 import ocr_decisions                                   # noqa: E402
 import scan_settings                                   # noqa: E402
@@ -50,13 +52,14 @@ from project import Project, ProjectError, tiffs_in, write_json   # noqa: E402
 
 RECENT_FILE = HOME_RECENT = Path.home() / '.booktrans_gui.json'
 # (tree column id, heading, width, anchor, key in the page row)
-COLUMNS = [('page', 'Page', 58, 'e', 'page'), ('side', 'Side', 48, 'center', 'side'), ('source', 'Source', 120, 'w', 'source'),
-           ('blocks', 'Blocks', 62, 'e', 'text_blocks'), ('figs', 'Figs', 50, 'e', 'figures'), ('auto', 'Auto', 54, 'e', 'auto'),
-           ('uncertain', 'Uncertain', 86, 'e', 'uncertain'), ('watch', 'Watch', 62, 'e', 'watch'), ('human', 'Human', 66, 'e', 'human'),
+COLUMNS = [('page', 'Page', 44, 'e', 'page'), ('side', '', 26, 'center', 'side'), ('source', 'Scan', 84, 'w', 'source'),
+           ('blocks', 'Texts', 46, 'e', 'text_blocks'), ('figs', 'Pictures', 60, 'e', 'figures'), ('auto', 'Auto', 52, 'e', 'auto'),
+           ('uncertain', 'Uncertain', 84, 'e', 'uncertain'), ('watch', 'Watch', 60, 'e', 'watch'), ('human', 'Human', 64, 'e', 'human'),
            ('forward', 'Forward', 70, 'e', 'forward')]
 SCAN = 'scan:'                  # row ids of scans not processed yet (pages have their number)
-TABS = [('model', 'Page model'), ('review', 'Review JSON'), ('marks', 'Marks')]
+TABS = [('page', 'Page'), ('model', 'Page model'), ('review', 'Review JSON'), ('marks', 'Marks')]
 TAB_HELP = {
+    'page': '',
     'model': 'The page as stored in document.json: geometry, typography, blocks and OCR lines (raw OCR, never edited).',
     'review': 'What the OCR correction window will let you edit: the units on this page; change "text", keep "text_raw" as the OCR evidence.',
     'marks': 'Every automatic correction and open flag on this page, with the line and character range it was found at.',
@@ -122,7 +125,7 @@ class MainWindow(tk.Tk):
         set_app_icon(self)
         self.title('BookTrans %s' % version.__version__)
         self.geometry('1280x780')
-        self.minsize(960, 540)
+        self.minsize(1020, 540)
         self.project = None
         self.index = None
         self.rows = []
@@ -187,10 +190,17 @@ class MainWindow(tk.Tk):
         m.add_cascade(label='Page', menu=g)
         g.add_command(label='OCR correction for the selected page', accelerator='Return', command=self.open_correction)
         g.add_command(label='Settings of its scan…', command=self.open_scans)
-        g.add_command(label='Find in JSON', accelerator='%s+F' % MOD_LABEL, command=lambda: (self.find_entry.focus_set(), self.find_entry.selection_range(0, 'end')))
+        g.add_command(label='Find in JSON', accelerator='%s+F' % MOD_LABEL, command=self.find_in_json)
         self.page_menu = g
         v = tk.Menu(m, tearoff=False)
         m.add_cascade(label='View', menu=v)
+        for k, (_name, title, command) in enumerate(self._places()):
+            v.add_command(label=title.rstrip('\u2026'), accelerator='%s+%d' % (MOD_LABEL, k + 1), command=command)
+            self.bind_all('<%s-Key-%d>' % (MOD, k + 1), lambda _e, c=command: c())
+        v.add_separator()
+        self.details_var = tk.BooleanVar(value=bool(self.remembered('details', False)))
+        v.add_checkbutton(label='Details of the project', variable=self.details_var, command=self._show_details)
+        v.add_separator()
         self.scheme_var = tk.StringVar(value=gui_widgets.scheme())
         for name, title in gui_widgets.SCHEME_TITLES.items():
             v.add_radiobutton(label='Colours: %s' % title, value=name, variable=self.scheme_var, command=lambda n=name: self.choose_scheme(n))
@@ -203,54 +213,76 @@ class MainWindow(tk.Tk):
         self.bind_all('<%s-P>' % MOD, lambda _e: self.open_render())
         self.bind_all('<%s-G>' % MOD, lambda _e: self.open_glossary())
         for key, fn in (('n', self.new_project), ('o', self.open_dialog), ('e', self.check_env), ('r', self.reload),
-                        ('comma', self.open_settings), ('f', lambda: (self.find_entry.focus_set(), self.find_entry.selection_range(0, 'end')))):
+                        ('comma', self.open_settings), ('f', self.find_in_json)):
             self.bind_all('<%s-%s>' % (MOD, key), lambda _e, fn=fn: fn())
         if not MAC:
             self.bind_all('<Control-q>', lambda _e: self.quit_app())
 
-    def _build_ui(self):
-        head = ttk.Frame(self, padding=(14, 10, 14, 6))
-        head.pack(fill='x')
-        left = ttk.Frame(head)
-        left.pack(side='left', fill='x', expand=True)
-        self.name_lbl = ttk.Label(left, text='', font=('TkDefaultFont', 16, 'bold'))
-        self.name_lbl.pack(anchor='w')
-        self.path_lbl = ttk.Label(left, text='', foreground=MUTED)
-        self.path_lbl.pack(anchor='w')
-        self.info_lbl = ttk.Label(left, text='', justify='left')         # without a project: what to do
-        Legend(head, short=True).pack(side='right', anchor='ne')
-        self.info_box = ttk.Frame(self, padding=(14, 2, 14, 8))
-        self.info_box.pack(fill='x')
-        self.info = InfoBar(self.info_box, on_first=lambda: self.project and os.path.isdir(self.project.input_dir)
-                            and reveal_in_file_manager(self.project.input_dir))
-        row = ttk.Frame(self, padding=(14, 2, 14, 10))
-        row.pack(fill='x')
-        commands = {'pipeline': self.run_pipeline, 'correct': self.correct_words, 'apply': self.rerun_ocrfix,
-                    'translate': self.run_translation, 'render': self.open_render}
-        self.steps = {}
-        for k, (key, title) in enumerate(workflow.TITLES):
-            if k:
-                ttk.Label(row, text='\u2192', foreground=MUTED).grid(row=0, column=2 * k - 1, padx=5)
-            self.steps[key] = StepButton(row, k + 1, title, commands[key])
-            self.steps[key].grid(row=0, column=2 * k, sticky='nsew')
-            row.columnconfigure(2 * k, weight=1, uniform='step')          # all five equally wide at any window width
-        self.bind('<FocusIn>', lambda e: e.widget is self and self._fill_steps())     # back from another window
-        ttk.Separator(self).pack(fill='x')
+    def _places(self):
+        """The entries of the bar at the left, in their order: (name, title, what it does)."""
+        do = {'pipeline': self.run_pipeline, 'correct': self.correct_words, 'apply': self.rerun_ocrfix,
+              'translate': self.run_translation, 'render': self.open_render}
+        return [('pages', 'Pages', lambda: self.tree.focus_set()), *((k, t, do[k]) for k, t in workflow.TITLES),
+                ('scans', 'Scan settings\u2026', self.open_scans), ('glossary', 'Glossary\u2026', self.open_glossary),
+                ('settings', 'Settings\u2026', self.open_settings)]
 
-        pan = ttk.PanedWindow(self, orient='horizontal')
-        pan.pack(fill='both', expand=True)
+    def _build_ui(self):
+        places = self._places()
+        self.rail = Rail(self, places[:1], places[1:6], places[6:8], places[8:])
+        self.rail.pack(side='left', fill='y')
+        self.rail.select('pages')
+        self.steps = {k: self.rail.buttons[k] for k, _t in workflow.TITLES}
+        self.bind('<FocusIn>', lambda e: e.widget is self and self._fill_steps())     # back from another window
+        main = ttk.Frame(self)
+        main.pack(side='left', fill='both', expand=True)
+
+        head = ttk.Frame(main, padding=(18, 4, 14, 10))
+        head.pack(fill='x')
+        self.name_lbl = ttk.Label(head, text='', font=('TkDefaultFont', 16, 'bold'))
+        self.name_lbl.pack(side='left')
+        self.details_btn = ttk.Button(head, text='Details', command=lambda: (self.details_var.set(not self.details_var.get()), self._show_details()))
+        self.details_btn.pack(side='right')
+        self.facts_lbl = ttk.Label(head, text='', foreground=MUTED)
+        self.facts_lbl.pack(side='left', padx=(12, 8), pady=(3, 0))
+
+        self.details = ttk.Frame(main, padding=(18, 0, 14, 10))              # shown on request
+        self.info = InfoBar(self.details, on_first=lambda: self.project and os.path.isdir(self.project.input_dir)
+                            and reveal_in_file_manager(self.project.input_dir))
+        self.info.pack(fill='x')
+        self.path_lbl = ttk.Label(self.details, text='', foreground=MUTED)
+        self.path_lbl.pack(anchor='w', pady=(6, 0))
+
+        sb = ttk.Frame(main, padding=(18, 4, 14, 6))
+        sb.pack(fill='x', side='bottom')
+        self.source_lbl = ttk.Label(sb, text='', foreground=MUTED)
+        self.source_lbl.pack(side='right')
+        self.status_lbl = ttk.Label(sb, text='', foreground=MUTED)
+        self.status_lbl.pack(side='left')
+
+        self.welcome = ttk.Frame(main, padding=(18, 10))                      # instead of the pages while no project is open
+        self.info_lbl = ttk.Label(self.welcome, text='', justify='left', wraplength=700)
+        self.info_lbl.pack(anchor='w')
+        wb = ttk.Frame(self.welcome)
+        wb.pack(anchor='w', pady=16)
+        ttk.Button(wb, text='New project\u2026', style='Accent.TButton', command=self.new_project).pack(side='left')
+        ttk.Button(wb, text='Open project\u2026', command=self.open_dialog).pack(side='left', padx=8)
+
+        pan = self.body = ttk.PanedWindow(main, orient='horizontal')
         lf = ttk.Frame(pan)
         pan.add(lf, weight=0)
-        cols = [c[0] for c in COLUMNS]
+        cols, self._dots = [c[0] for c in COLUMNS], {}
         self.tree = ttk.Treeview(lf, columns=cols, show='headings', selectmode='browse')
         for cid, label, width, anchor, _k in COLUMNS:
             self.tree.heading(cid, text=label, command=lambda c=cid: self._sort_by(c))
+            if cid in CLASS_COLORS:                                          # the dot is the colour of the mark on the page
+                self._dots[cid] = SafePhoto(gui_widgets.rounded_box((8, 8), CLASS_COLORS[cid], radius=4).crop((-4, 0, 8, 8)), master=self)
+                self.tree.heading(cid, image=self._dots[cid])
             self.tree.column(cid, width=width, anchor=anchor, stretch=(cid == 'source'))
         ys = ttk.Scrollbar(lf, orient='vertical', command=self.tree.yview)
         self.tree.configure(yscrollcommand=ys.set)
         self.tree.grid(row=0, column=0, sticky='nsew')
         ys.grid(row=0, column=1, sticky='ns')
-        self.totals = ttk.Label(lf, text='', padding=(6, 4), wraplength=600, justify='left')
+        self.totals = ttk.Label(lf, text='', foreground=MUTED, padding=(18, 6, 6, 2), wraplength=580, justify='left')
         self.totals.grid(row=1, column=0, columnspan=2, sticky='ew')
         lf.rowconfigure(0, weight=1)
         lf.columnconfigure(0, weight=1)
@@ -264,43 +296,72 @@ class MainWindow(tk.Tk):
 
         rf = ttk.Frame(pan)
         pan.add(rf, weight=1)
-        bar = ttk.Frame(rf, padding=(8, 6, 8, 2))
+        bar = ttk.Frame(rf, padding=(12, 0, 8, 4))
         bar.pack(fill='x')
-        # the buttons are packed first: when the window is narrow it is the page title that gets cut, not a button
-        self.open_btn = ttk.Button(bar, text='OCR correction\u2026', command=self.open_correction)
+        # the button is packed first: when the window is narrow it is the page title that gets cut, not the button
+        self.open_btn = ttk.Button(bar, text='Correct this page\u2026', command=self.open_correction)
         self.open_btn.pack(side='right')
-        ttk.Button(bar, text='Copy JSON', command=self.copy_json).pack(side='right', padx=6)
         self.page_lbl = ttk.Label(bar, text='', font=('TkDefaultFont', 12, 'bold'))
         self.page_lbl.pack(side='left')
-        bar2 = ttk.Frame(rf, padding=(8, 2, 8, 2))
-        bar2.pack(fill='x')
-        ttk.Label(bar2, text='Find').pack(side='left', padx=(0, 4))
-        self.find_var = tk.StringVar()
-        self.find_entry = ttk.Entry(bar2, textvariable=self.find_var, width=26)
-        self.find_entry.pack(side='left')
-        self.find_count = ttk.Label(bar2, text='', foreground=MUTED)
-        self.find_count.pack(side='left', padx=8)
-        self.find_var.trace_add('write', lambda *_a: self._find(True, keep=True))
-        self.find_entry.bind('<Return>', lambda _e: self._find(True))
-        self.find_entry.bind('<Shift-Return>', lambda _e: self._find(False))
-        self.help_lbl = ttk.Label(rf, text='', foreground=MUTED, padding=(10, 2, 10, 4), wraplength=700, justify='left')
-        self.help_lbl.pack(fill='x')
-        rf.bind('<Configure>', lambda e: self.help_lbl.configure(wraplength=max(200, e.width - 30)))
         self.nb = ttk.Notebook(rf)
-        self.nb.pack(fill='both', expand=True, padx=6, pady=(0, 6))
+        self.nb.pack(fill='both', expand=True, padx=(8, 8), pady=(0, 2))
+        self.picture = PagePicture(self.nb, self.open_row)
+        self.nb.add(self.picture, text='Page')
         self.views = {}
-        for key, label in TABS:
+        for key, label in TABS[1:]:
             v = JsonView(self.nb)
             self.views[key] = v
             self.nb.add(v, text=label)
         self.nb.bind('<<NotebookTabChanged>>', lambda _e: self._tab_changed())
 
-        sb = ttk.Frame(self, padding=(10, 3))
-        sb.pack(fill='x', side='bottom')
-        self.status_lbl = ttk.Label(sb, text='', foreground=MUTED)
-        self.status_lbl.pack(side='left')
-        self.source_lbl = ttk.Label(sb, text='', foreground=MUTED)
-        self.source_lbl.pack(side='right')
+        # below the JSON tabs only: search, copy, what the tab is
+        self.json_bar = ttk.Frame(rf, padding=(8, 4, 8, 0))
+        row = ttk.Frame(self.json_bar)
+        row.pack(fill='x')
+        ttk.Button(row, text='Copy JSON', command=self.copy_json).pack(side='right')
+        ttk.Label(row, text='Find').pack(side='left', padx=(0, 6))
+        self.find_var = tk.StringVar()
+        self.find_entry = ttk.Entry(row, textvariable=self.find_var, width=22)
+        self.find_entry.pack(side='left')
+        self.find_count = ttk.Label(row, text='', foreground=MUTED)
+        self.find_count.pack(side='left', padx=8)
+        self.find_var.trace_add('write', lambda *_a: self._find(True, keep=True))
+        self.find_entry.bind('<Return>', lambda _e: self._find(True))
+        self.find_entry.bind('<Shift-Return>', lambda _e: self._find(False))
+        self.help_lbl = ttk.Label(self.json_bar, text='', foreground=MUTED, wraplength=500, justify='left')
+        self.help_lbl.pack(fill='x', pady=(4, 0))
+        self.json_bar.bind('<Configure>', lambda e: self.help_lbl.configure(wraplength=max(200, e.width - 20)))
+        self._watch_runs()
+
+    def _show_details(self):
+        """The bar with the facts of the project, on request; remembered."""
+        on = self.details_var.get()
+        if on and self.project:
+            self.details.pack(fill='x', before=self.body)
+        else:
+            self.details.pack_forget()
+        self.details_btn.configure(text='Hide details' if on else 'Details')
+        if on != bool(self.remembered('details', False)):
+            try:
+                self.remember(details=on)
+            except OSError as e:
+                self.status('Could not remember this: %s' % e, 'warn')
+
+    def _running_step(self):
+        """The step a program is working on now, or None."""
+        w = getattr(self, 'run_window', None)
+        if w is not None and w.winfo_exists() and w.run is not None and w.run.running:
+            now = w.stages[w.stage][0] if 0 <= w.stage < len(w.stages) else ''
+            return 'translate' if 'transl' in (now or '').lower() else {'ocrfix': 'apply'}.get(w.mode, w.mode)
+        w = getattr(getattr(self, 'render_window', None), 'run_window', None)
+        return 'render' if w is not None and w.winfo_exists() and w.run is not None and w.run.running else None
+
+    def _watch_runs(self, angle=90):
+        """The arc on the icon of a running step turns; without a run this only looks twice a second."""
+        now = self._running_step()
+        for key, b in self.steps.items():
+            b.turn(angle if key == now else None)
+        self.after(80 if now else 500, self._watch_runs, (angle - 12) % 360)
 
     # ------------------------------------------------------------------ small helpers
     def status(self, text, level=None):
@@ -316,6 +377,8 @@ class MainWindow(tk.Tk):
         self.open_btn.configure(state='normal' if self.project and self.index else 'disabled')
         for key, b in self.steps.items():
             b.set_state(on if key != 'correct' or self.index else 'disabled')
+        for key in ('scans', 'glossary', 'settings'):
+            self.rail.buttons[key].set_state(on)
         self._fill_steps()
 
     def _fill_steps(self):
@@ -363,8 +426,7 @@ class MainWindow(tk.Tk):
     def show_scheme(self, name):
         if name != gui_widgets.scheme():
             gui_theme.set_scheme(self, name)
-            for b in self.steps.values():
-                b._draw()                                    # its box is an image
+            self.rail.draw()
         self.scheme_var.set(gui_widgets.scheme())
 
     def _dont_ask_outdated(self):
@@ -396,12 +458,15 @@ class MainWindow(tk.Tk):
     # ------------------------------------------------------------------ projects
     def show_welcome(self):
         self.name_lbl.configure(text='BookTrans')
-        self.path_lbl.configure(text='No project open')
-        self.info_lbl.configure(text='File › New project… sets up a book (input folder, output directory, parameters) and checks the environment.\n'
-                                     'File › Open project… opens an existing one; the page list then shows what the pipeline produced.')
-        self.info_lbl.pack(anchor='w', pady=(4, 0))
-        self.info.pack_forget()
-        self.info_box.configure(height=1)                    # an emptied frame keeps its old height
+        self.facts_lbl.configure(text='No project open', foreground=MUTED)
+        self.path_lbl.configure(text='')
+        self.info_lbl.configure(text='A new project sets up a book: the folder with the scans, the folder for the result and the settings.\n'
+                                     'An open project shows its pages here.')
+        self.details.pack_forget()
+        self.details_btn.pack_forget()
+        self.body.pack_forget()
+        self.welcome.pack(fill='both', expand=True)
+        self.picture.show_text('')
         for v in self.views.values():
             v.set_text('')
         self.help_lbl.configure(text='')
@@ -455,8 +520,10 @@ class MainWindow(tk.Tk):
         st = p.status()
         self.name_lbl.configure(text=p.name)
         self.path_lbl.configure(text=str(p.root))
-        self.info_lbl.pack_forget()
-        self.info.pack(fill='x')
+        self.welcome.pack_forget()
+        self.details_btn.pack(side='right', before=self.name_lbl)
+        self.body.pack(fill='both', expand=True, padx=(8, 0))
+        self._show_details()
         folder, home = p.input_dir, str(Path.home())
         fields = [('folder', 'Scans', '~' + folder[len(home):] if folder.startswith(home + os.sep) else folder, None)]
         if os.path.isdir(folder):
@@ -467,14 +534,25 @@ class MainWindow(tk.Tk):
                    ('text', 'Text', ('OCR corrected' if st['corrected'] else 'raw OCR') if st['processed'] else 'not read yet', None)]
         tr = p.load_translations()
         if tr:
-            done = sum(1 for u in tr.values() if str(u.get('pl', '')).strip())
+            want = self._translatable()                     # translations of texts that are gone do not count
+            done = sum(1 for k, u in tr.items() if (not want or k in want) and str(u.get('pl', '')).strip())
             flagged = sum(1 for u in tr.values() if u.get('flags'))
-            total = self._translatable()
+            total = len(want)
             fields.append(('translated', 'Translated', '%d%s' % (done, ' of %d' % total if total else ''), None))
             if flagged:
                 fields.append(('flagged', 'Flagged', str(flagged), STATUS_COLORS['warn']))
         else:
             fields.append(('translated', 'Translated', 'none yet', None))
+
+        val = {f[0]: f[2] for f in fields}
+        facts = ['scans folder not found'] if val.get('files') == 'not found' else ['%s scan%s' % (val['files'], '' if val['files'] == '1' else 's')]
+        if self.rows:
+            facts.append('%d pages' % len(self.rows))
+        if tr:
+            facts.append('%s texts translated' % val['translated'])
+        if 'flagged' in val:
+            facts.append('%s flagged' % val['flagged'])
+        self.facts_lbl.configure(text=' \u00b7 '.join(facts), foreground=STATUS_COLORS['fail'] if val.get('files') == 'not found' else MUTED)
 
         def show(size):
             self.info.show([f[:2] + (human_bytes(size), None) if f[0] == 'data' and size is not None else f for f in fields])
@@ -490,12 +568,12 @@ class MainWindow(tk.Tk):
         self._fill_steps()
 
     def _translatable(self):
-        """Units translate.py would translate (translation_status translate), from the loaded document; 0 = unknown."""
+        """Units translate.py would translate (translation_status translate), from the loaded document; empty = unknown."""
         ix = getattr(self, 'index', None)
         if not ix:
-            return 0
+            return set()
         import translate
-        return sum(1 for u in translate.collect(ix.doc) if u[4] == 'translate')
+        return {u[0] for u in translate.collect(ix.doc) if u[4] == 'translate'}
 
     def reload(self):
         """Read document.json / document.corrected.json and ocr_review.json again (also after the pipeline ran)."""
@@ -548,6 +626,7 @@ class MainWindow(tk.Tk):
                 self.status('Cannot load the result: %s' % err, 'fail')
                 for v in self.views.values():
                     v.set_text('Cannot load the result:\n%s' % err)
+                self.picture.show_text('Cannot load the result:\n%s' % err)
                 self._menu_state()
                 return
             if res is None:
@@ -558,6 +637,7 @@ class MainWindow(tk.Tk):
                        'crooked scan? Double-click it in the list to set it up first (Project › Scan settings…).' % proj.book_dir())
                 for v in self.views.values():
                     v.set_text(msg)
+                self.picture.show_text(msg)
                 self.page_lbl.configure(text='')
                 self.help_lbl.configure(text='')
                 self.status(*getattr(self, '_pending_status', None) or ('Nothing to show yet.',))
@@ -566,7 +646,7 @@ class MainWindow(tk.Tk):
                 return
             which, self.index, self.rows, self.edits, self.stale_edits, self.decisions = res
             self._header()                       # again: the translation summary needs the loaded document
-            self.source_lbl.configure(text='showing document.%sjson' % ('corrected.' if which == 'corrected' else ''))
+            self.source_lbl.configure(text='Corrected text' if which == 'corrected' else 'Raw OCR text')
             self._fill_tree(self.rows, keep)
             for w in list(self.windows.values()):
                 w.load()
@@ -718,10 +798,10 @@ class MainWindow(tk.Tk):
         key = next(c[4] for c in COLUMNS if c[0] == col)
         for r in sorted(rows, key=lambda r: (r[key] if not isinstance(r[key], str) else r[key].lower()), reverse=rev):
             tag = ('attention',) if r['uncertain'] else (('watch',) if r['watch'] else ())
-            self.tree.insert('', 'end', iid=str(r['page']), tags=tag, values=[r[c[4]] for c in COLUMNS])
+            self.tree.insert('', 'end', iid=str(r['page']), tags=tag, values=[r[c[4]] if r[c[4]] != 0 else '\u00b7' for c in COLUMNS])
         tot = {k: sum(r[k] for r in rows) for k in ('auto', 'uncertain', 'watch', 'human', 'forward', 'unaligned')}
-        self.totals.configure(text=('%d pages · corrected automatically %d · uncertain %d · watch %d · decided by a human %d · forward %d' %
-                                    (len(rows), tot['auto'], tot['uncertain'], tot['watch'], tot['human'], tot['forward'])) if rows else '')
+        self.totals.configure(text=('corrected automatically %d · uncertain %d · watch %d · decided by a human %d · forward %d' %
+                                    (tot['auto'], tot['uncertain'], tot['watch'], tot['human'], tot['forward'])) if rows else '')
         if tot['unaligned']:
             self.totals.configure(text=self.totals.cget('text') + '\n%d units could not be traced to their lines (shown on their first page without positions).' % tot['unaligned'])
         want = str(keep) if keep and self.tree.exists(str(keep)) else (self.tree.get_children() or [None])[0]
@@ -772,6 +852,7 @@ class MainWindow(tk.Tk):
         n = self._selected_page()
         if n is None or self.index is None:
             self.page_lbl.configure(text='')
+            self._show_scan()
             return
         ix = self.index
         page = ix.page_by_no[n]
@@ -780,20 +861,43 @@ class MainWindow(tk.Tk):
         self.views['review'].set_json(ix.page_review(n))
         self.views['marks'].set_json(ix.page_marks_json(n))
         self.find_count.configure(text='')
+        self.picture.show_page(ix.image_path(n) or '', ix.page_marks(n), (page.get('width'), page.get('height')) if page.get('width') else None)
         self._tab_changed()
         if self.find_var.get():
             self._find(True, keep=True)
+
+    def _show_scan(self):
+        """The selected scan itself, while it is not processed yet."""
+        name = self._selected_scan() if self.project and self.index is None else ''
+        path = next((t for t in tiffs_in(self.project.input_dir) if t.stem == name), None) if name else None
+        if path is not None:
+            self.page_lbl.configure(text=path.name)
+            self.picture.show_page(path)
 
     # ------------------------------------------------------------------ JSON tabs
     def _current_key(self):
         return TABS[self.nb.index(self.nb.select())][0]
 
     def _tab_changed(self):
-        self.help_lbl.configure(text=TAB_HELP[self._current_key()] if self.index else '')
+        key = self._current_key()
+        self.help_lbl.configure(text=TAB_HELP[key] if self.index else '')
+        if key == 'page':
+            self.json_bar.pack_forget()
+        else:
+            self.json_bar.pack(fill='x', side='bottom', before=self.nb)
+
+    def find_in_json(self):
+        if not self.project:
+            return
+        if self._current_key() == 'page':
+            self.nb.select(1)
+            self.update_idletasks()
+        self.find_entry.focus_set()
+        self.find_entry.selection_range(0, 'end')
 
     def _find(self, forward, keep=False):
         needle = self.find_var.get()
-        if not self.index:
+        if not self.index or self._current_key() == 'page':
             return
         n = self.views[self._current_key()].find(needle, forward)
         self.find_count.configure(text=('%d matches' % n if n != 1 else '1 match') if needle and n else ('no match' if needle else ''))

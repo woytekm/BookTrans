@@ -34,7 +34,8 @@ Nothing that can be done now may be lost: before a window is removed, its contro
 - Schemes: *Ink* (black, clay; the default), *Graphite* (dark grey, blue), *Paper* (light, warm). All colours stay in `gui_widgets.py`, one table per scheme.
 - Colours with a meaning on the page image (marks, blocks, checks) are the same in all schemes.
 - Flat: areas differ by tone, not by frames. One filled button per screen; the rest are quiet.
-- Icons: 24 px, one line width, one colour, drawn from paths by the program, so that they are sharp and take the scheme's colour.
+- Icons: 24 px, one line width, one colour: a small font (`assets/booktrans_icons.ttf`, made by `assets/make_icon_font.py`). Tk draws images at one
+  pixel per point, so drawn icons would be soft; text is sharp.
 
 ## How it is built (Tk 8.6)
 
@@ -46,7 +47,12 @@ Nothing that can be done now may be lost: before a window is removed, its contro
 ## Order of work: one pull request each, the program is usable after every one
 
 1. Colour schemes, flat controls, title bar, choice in the settings. Windows as now. (0.139)
-2. The bar on the left instead of the row of steps; the new *Pages* screen.
+2. The bar on the left instead of the row of steps; the new *Pages* screen. (0.140)
 3. Settings, Glossary, Run pipeline and Translate as screens.
 4. Scan settings and Correct words as screens, with the word panel.
 5. Render as a screen; the old window code goes.
+
+## Wanted later
+
+- More colour schemes, asked for by the owner (2026-12-29), after the interface is finished: calm, not strong, in the manner of "Blue Dolphin" and
+  "Sujan Blue": blue, indigo, blue-green and blue-purple.

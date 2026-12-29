@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.140 — A new look, second part: the bar at the left
+
+- **A bar with icons at the left** instead of the row of steps: *Pages*, the five steps, *Scan settings*, *Glossary* and *Settings*. The name of an icon and how the step stands are shown while the pointer is on it. A **number** says how much there is to do, a **dot** is the next step, a **tick** is done, a dimmed icon waits for an earlier step, and an **arc turns** around a step that is running.
+- **The page first**: beside the list you see the selected page with its marks; the JSON views are tabs behind it. A double click on the page opens the correction. Before the first run the scan itself is shown.
+- **Less noise in the list**: no zeros, and the colours of the marks are in the headings. The folder, the sizes and the other facts are under *Details* (remembered).
+- **Cmd+1 to Cmd+9** for the entries of the bar (menu *View*).
+- *Translated* no longer counts translations of texts that are gone ("65 of 60").
+- The steps still open their own windows; they move into the main window with the next parts. Nothing has to be done again.
+
 ## 0.139 — A new look, first part
 
 - **Three colour schemes**: *Ink* (black, the new default), *Graphite* (dark grey) and *Paper* (light). Choose in *View › Colours* or in *Settings › Program*; the open windows change at once and the choice holds for all books.
