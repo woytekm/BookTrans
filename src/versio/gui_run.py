@@ -3,7 +3,7 @@
 The settings of the book are not here but in the settings screen (``gui_settings.py``): each screen shows its part of them in
 a line, with a button that opens them, and asks about changes there that are not stored before it starts.
 
-``RunScreen`` runs ``booktrans.py``; its mode ``ocrfix`` runs only stage 5
+``RunScreen`` runs ``versio.py``; its mode ``ocrfix`` runs only stage 5
 (``ocrfix.py run``, ``project.ocrfix_command``): the saved edits and decisions of the GUI go into
 ``document.corrected.json`` in seconds, without redoing stage 4.
 
@@ -322,7 +322,7 @@ class ProcessScreen(Screen):
 
 
 class RunScreen(ProcessScreen):
-    """The pipeline (``mode='pipeline'``, booktrans.py) or stage 5 alone (``mode='ocrfix'``)."""
+    """The pipeline (``mode='pipeline'``, versio.py) or stage 5 alone (``mode='ocrfix'``)."""
 
     def __init__(self, master, app, project, on_done=None, mode='pipeline', unsaved=None, redo='', dont_ask=None):
         self.mode = mode

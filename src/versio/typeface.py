@@ -4,7 +4,7 @@
     python typeface.py fetch                # download the Fraktur data of Tesseract into ../../tessdata/ (18 MB, once)
     python typeface.py detect scans/        # what the pipeline would decide for these scans
 
-``booktrans.py --lang auto`` asks once per book: from a few scans spread over the book the two densest text areas are read
+``versio.py --lang auto`` asks once per book: from a few scans spread over the book the two densest text areas are read
 with both models (``deu``: Antiqua, ``deu_latf``: Fraktur), and the model that reads clearly more words with confidence wins.
 On the wrong typeface a model still returns text, but it is unsure of it.  Scans without text (plates, blank pages) have
 no vote.  The answer is kept in ``stages/typeface.json`` of the book, so that ``--resume`` never mixes the two.
@@ -38,7 +38,7 @@ SHA256 = '429b8c33d37e1a4823a2bb082a644ff13e252f735b7945e08a518d22ddcc459e'
 WORDS = 'frak2021'
 WORDS_SOURCE = 'https://ub-backup.bib.uni-mannheim.de/~stweil/tesstrain/frak2021/tessdata_fast/frak2021_1.069.traineddata'
 WORDS_SHA256 = '51ce57d0fb7c8cdd7a511f9a1cc0e502841308320466ad925398cdcafcf6ca2b'
-FETCH_HINT = 'cd src/booktrans && python typeface.py fetch'
+FETCH_HINT = 'cd src/versio && python typeface.py fetch'
 
 PATCH = (560, 230)       # a text area, in px of the working page (about ten lines)
 PATCHES = 2              # areas read per scan
@@ -386,7 +386,7 @@ def main():
                 else:
                     fetch(url, sha, name)
         else:
-            from booktrans import expand_inputs
+            from versio import expand_inputs
             print(json.dumps(detect(expand_inputs(a.inputs)[0]), ensure_ascii=False, indent=1))
     except (TypefaceError, OSError) as e:
         raise SystemExit(str(e))

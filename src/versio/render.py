@@ -585,7 +585,7 @@ def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolutio
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('document', type=Path, help='document.json written by booktrans.py')
+    ap.add_argument('document', type=Path, help='document.json written by versio.py')
     ap.add_argument('translations', type=Path, help='JSON with {"units": {unit_id: {"pl": text}}}')
     ap.add_argument('-o', '--output', type=Path, default=None, help='default: <document dir>/render')
     ap.add_argument('--font', type=Path, help='regular serif TTF with Polish letters, or path@weight for a variable font, or the name of a bundled font, e.g. "Old Standard" (default: config/fonts.json, Crimson Text)')

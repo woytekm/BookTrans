@@ -1,8 +1,8 @@
-"""booktrans.process (single TIFF) honours --resume like a book: stages 1-3 kept, stage 4 and document.json redone."""
+"""versio.process (single TIFF) honours --resume like a book: stages 1-3 kept, stage 4 and document.json redone."""
 import json
 from pathlib import Path
 
-import booktrans as B
+import versio as B
 
 
 def _fake(monkeypatch):
@@ -79,7 +79,7 @@ def test_redo_with_an_unknown_scan_stops_before_anything_is_deleted(tmp_path, mo
     t = tmp_path / 'scans'
     t.mkdir()
     (t / '0010.tif').write_bytes(b'')
-    monkeypatch.setattr(sys, 'argv', ['booktrans.py', str(t), '-o', str(tmp_path / 'o'), '--redo', '0011'])
+    monkeypatch.setattr(sys, 'argv', ['versio.py', str(t), '-o', str(tmp_path / 'o'), '--redo', '0011'])
     monkeypatch.setattr(B, 'process', lambda *a, **k: pytest.fail('nothing may run'))
     with pytest.raises(SystemExit, match='no scan matches 0011'):
         B.main()

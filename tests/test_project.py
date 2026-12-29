@@ -33,7 +33,7 @@ def test_create_load_roundtrip(tmp_path, scans):
         assert x.input_dir == str(scans)
 
 
-def test_tiffs_in_matches_booktrans_selection(scans):
+def test_tiffs_in_matches_versio_selection(scans):
     assert [t.name for t in PR.tiffs_in(scans)] == ['a_0001.TIF', 'b_0002.tif']    # name order, no dotfiles, no other files
     assert PR.tiffs_in(scans / 'missing') == []
 
@@ -75,7 +75,7 @@ def test_command_line_maps_every_parameter(tmp_path, scans):
     p = PR.Project.create(tmp_path / 'p', 'my book', scans, {'lang': 'deu+eng', 'layout': 'page', 'scale': '2', 'ocr_scale': 3,
                                                            'ocrfix': 'aggressive', 'ocr_suggest': True})
     c = p.command()
-    assert c[0] == sys.executable and c[1].endswith('booktrans.py') and c[2] == str(scans)
+    assert c[0] == sys.executable and c[1].endswith('versio.py') and c[2] == str(scans)
     assert c[c.index('-o') + 1] == str(tmp_path / 'p' / 'pipeline') and c[c.index('--name') + 1] == 'my book'
     assert c[c.index('--lang') + 1] == 'deu+eng' and c[c.index('--layout') + 1] == 'page'
     assert c[c.index('--scale') + 1] == '2' and c[c.index('--ocr-scale') + 1] == '3'
@@ -373,7 +373,7 @@ def test_change_input_folder_and_its_warnings(tmp_path, scans):
         p.set_input_dir(tmp_path / 'missing')
     assert [t.name for t in p.set_input_dir(other)] == ['a.tif']
     assert PR.Project.load(p.root).input_dir == str(other)
-    assert p.command()[2] == str(other)                                       # booktrans.py reads the new folder
+    assert p.command()[2] == str(other)                                       # versio.py reads the new folder
 
 
 def test_page_position_setting_is_checked_and_passed_to_render(tmp_path):

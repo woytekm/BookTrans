@@ -18,7 +18,7 @@ def test_versions_compare_by_number_not_as_decimals():
 def test_changelog_opens_with_the_current_version():
     first = next(l for l in (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8').splitlines() if l.startswith('## '))
     assert first.startswith('## %s ' % version.__version__), \
-        'bump __version__ in src/booktrans/version.py and head the CHANGELOG entry "## %s — ..."' % version.__version__
+        'bump __version__ in src/versio/version.py and head the CHANGELOG entry "## %s — ..."' % version.__version__
 
 
 def test_version_string():

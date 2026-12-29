@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trains the reader of raised footnote numbers -> ``src/booktrans/note_digits.npz`` (about 10 s, numpy only).
+"""Trains the reader of raised footnote numbers -> ``src/versio/note_digits.npz`` (about 10 s, numpy only).
 
 ``samples.npz`` holds the signs it learns from: raised numbers of two printed books (Antiqua and Fraktur), what stands above the
 line there without being a number (quotation marks, parts of letters, specks), and digits and marks drawn with many fonts.
@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-SRC = HERE.parent.parent / 'src' / 'booktrans'
+SRC = HERE.parent.parent / 'src' / 'versio'
 sys.path.insert(0, str(SRC))
 from note_marks import classify, features, place   # noqa: E402
 

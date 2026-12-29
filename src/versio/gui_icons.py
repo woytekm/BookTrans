@@ -1,4 +1,4 @@
-"""The line icons of the program: a small font (``assets/booktrans_icons.ttf``, made by ``assets/make_icon_font.py``).
+"""The line icons of the program: a small font (``assets/versio_icons.ttf``, made by ``assets/make_icon_font.py``).
 
 As text they are sharp on every screen and take the colour of their widget.  The font is only registered for this program.
 Where that is not possible, ``icon_font`` gives None and the bar shows letters instead.
@@ -8,8 +8,8 @@ import sys
 import tkinter.font as tkfont
 from pathlib import Path
 
-FILE = Path(__file__).resolve().parent.parent.parent / 'assets' / 'booktrans_icons.ttf'
-FAMILY = 'BookTrans Icons'
+FILE = Path(__file__).resolve().parent.parent.parent / 'assets' / 'versio_icons.ttf'
+FAMILY = 'Versio Icons'
 ARCS = 6                                             # pieces of the logo's arrow, so that a light can go along it
 LOGO = ('logo_book', 'logo_left', 'logo_right', *('logo_arc%d' % k for k in range(1, ARCS + 1)), 'logo_head')
 ICONS = {n: chr(0xE001 + k) for k, n in enumerate(

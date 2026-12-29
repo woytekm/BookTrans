@@ -5,7 +5,7 @@ import json
 import pytest
 
 import block_joins as B
-import booktrans
+import versio
 import carry
 import gui_demo
 import ocr_decisions
@@ -106,7 +106,7 @@ def test_the_noted_joins_are_applied_again_to_a_new_document(tmp_path):
     for u, bid in zip(new['units'], 'xyz'):
         u['source_block_ids'] = [bid]
     new['pages'][0]['blocks'][1]['lines'][0]['text'] = 'und sein zweiter Tell'
-    booktrans.write_document(new, {'typeface': 'antiqua', 'lang': 'deu'}, _out(tmp_path), tmp_path / 'j.json')
+    versio.write_document(new, {'typeface': 'antiqua', 'lang': 'deu'}, _out(tmp_path), tmp_path / 'j.json')
     got = json.loads((tmp_path / 'out' / 'document.json').read_text(encoding='utf-8'))
     assert [u['text'] for u in got['units']] == ['Der erste Teil des Absatzes und sein zweiter Tell und noch das Ende.'] and got['joined_blocks'] == 2
     assert len(json.loads((tmp_path / 'out' / B.BASE).read_text(encoding='utf-8'))['units']) == 3

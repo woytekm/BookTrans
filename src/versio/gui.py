@@ -54,7 +54,8 @@ import workflow                                        # noqa: E402
 from pageindex import DocIndex                       # noqa: E402
 from project import Project, ProjectError, tiffs_in, write_json   # noqa: E402
 
-RECENT_FILE = HOME_RECENT = Path.home() / '.booktrans_gui.json'
+RECENT_FILE = HOME_RECENT = Path.home() / '.versio_gui.json'
+EARLIER_RECENT = Path.home() / '.booktrans_gui.json'      # its name before 0.148: read until the new one is written, never changed
 # (tree column id, heading, width, anchor, key in the page row)
 COLUMNS = [('page', 'Page', 44, 'e', 'page'), ('side', '', 26, 'center', 'side'), ('source', 'Scan', 84, 'w', 'source'),
            ('blocks', 'Texts', 46, 'e', 'text_blocks'), ('figs', 'Pictures', 60, 'e', 'figures'), ('auto', 'Auto', 52, 'e', 'auto'),
@@ -73,8 +74,8 @@ TAB_HELP = {
 }
 
 
-ICON = HERE.parent.parent / 'assets' / 'booktrans_icon.png'
-ICON_BUSY = ICON.with_name('booktrans_icon_busy.png')
+ICON = HERE.parent.parent / 'assets' / 'versio_icon.png'
+ICON_BUSY = ICON.with_name('versio_icon_busy.png')
 
 
 def _mac_app_name(name='Versio'):
@@ -94,7 +95,7 @@ def _mac_app_name(name='Versio'):
 def _icon_image(root, path):
     """Tk 8.6 reads the PNG.  In Versio.app the tile is brought to the size it has in Versio.icns (make_icon.make_icns),
     or the icon would grow in the Dock when it changes."""
-    if not os.environ.get('BOOKTRANS_APP'):
+    if not os.environ.get('VERSIO_APP'):
         return tk.PhotoImage(master=root, file=str(path))
     from PIL import Image, ImageTk
     with Image.open(path) as f:
@@ -111,7 +112,7 @@ def set_app_icon(root):
     ``gui_widgets.show_busy``.  -> the image or None."""
     try:
         icons = _icon_image(root, ICON), _icon_image(root, ICON_BUSY)
-        if not os.environ.get('BOOKTRANS_APP'):       # Versio.app has its icon already, drawn by macOS
+        if not os.environ.get('VERSIO_APP'):       # Versio.app has its icon already, drawn by macOS
             root.iconphoto(True, icons[0])
         root._app_icon, root._app_icons = icons[0], icons     # keep a reference: Tk forgets an image Python dropped
         return icons[0]
@@ -478,8 +479,9 @@ class MainWindow(tk.Tk):
     @staticmethod
     def _remembered():
         """What the program remembers between starts, for all projects: ``recent``, ``ask_outdated``."""
+        f = EARLIER_RECENT if RECENT_FILE == HOME_RECENT and not RECENT_FILE.exists() else RECENT_FILE
         try:
-            d = json.loads(RECENT_FILE.read_text(encoding='utf-8'))
+            d = json.loads(f.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return {}
         return d if isinstance(d, dict) else {}

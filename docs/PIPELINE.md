@@ -234,7 +234,7 @@ OCR-line translation eligibility.
 Example:
 
 ```bash
-python src/booktrans/stage3.py output/stage2/page_structure_stage2.json \\
+python src/versio/stage3.py output/stage2/page_structure_stage2.json \\
   --stage1-json output/stage1/page_structure.json \\
   -o output/stage3
 ```

@@ -1,7 +1,7 @@
-The Fraktur A in booktrans_icons.ttf and the row of letters of today in fraktur_letters.png are taken from STIX Two Math:
+The Fraktur A in versio_icons.ttf and the row of letters of today in fraktur_letters.png are taken from STIX Two Math:
 Copyright 2001-2021 The STIX Fonts Project Authors (https://github.com/stipub/stixfonts)
 
-booktrans_icons.ttf is therefore licensed under the same licence:
+versio_icons.ttf is therefore licensed under the same licence:
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://scripts.sil.org/OFL

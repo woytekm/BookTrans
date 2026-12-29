@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-import booktrans as B
+import versio as B
 import deskew
 import docmodel
 import render as R
@@ -193,7 +193,7 @@ def test_bad_settings_stop_a_run_before_anything_is_deleted(tmp_path, monkeypatc
     (tmp_path / 'a.tif').write_bytes(b'')
     f = tmp_path / 'project.json'
     f.write_text('{"scans": {"a": {"layout": "sideways"}}}')
-    monkeypatch.setattr('sys.argv', ['booktrans.py', str(tmp_path / 'a.tif'), '--scan-settings', str(f)])
+    monkeypatch.setattr('sys.argv', ['versio.py', str(tmp_path / 'a.tif'), '--scan-settings', str(f)])
     monkeypatch.setattr(B, 'process', lambda *a, **k: pytest.fail('nothing may run'))
     with pytest.raises(SystemExit, match='a: layout must be'):
         B.main()

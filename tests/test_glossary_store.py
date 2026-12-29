@@ -18,10 +18,29 @@ def test_central_folder_is_seeded_once_and_configurable(tmp_path, monkeypatch):
     GS.add_central({'de': 'Kalkau', 'pl': 'Kałków', 'kind': 'place', 'status': 'confirmed'})
     GS.ensure_central()                                                        # not seeded again
     assert len(GS.read_file(d / 'terms.csv')) == n + 1
-    monkeypatch.delenv('BOOKTRANS_GLOSSARY')
+    monkeypatch.delenv('VERSIO_GLOSSARY')
     other = GS.set_central_dir(tmp_path / 'elsewhere')
     assert GS.central_dir() == other == (tmp_path / 'elsewhere').resolve() and (other / 'terms.csv').exists()
     assert json.loads(GS.config_file().read_text())['glossary_dir'] == str(other)
+
+
+def test_a_glossary_and_a_setting_from_before_the_new_name_are_used(tmp_path, monkeypatch):
+    monkeypatch.delenv('VERSIO_GLOSSARY')
+    monkeypatch.delenv('VERSIO_CONFIG')
+    monkeypatch.setattr(GS.Path, 'home', lambda: tmp_path)
+    old, new = tmp_path / 'BookTrans' / 'glossary', tmp_path / 'Versio' / 'glossary'
+    for k, v in (('DEFAULT_DIR', new), ('EARLIER_DIR', old), ('EARLIER_CONFIG', tmp_path / '.booktrans' / 'config.json')):
+        monkeypatch.setattr(GS, k, v)
+    assert GS.central_dir() == new                                             # nothing there: the new place
+    old.mkdir(parents=True)
+    (old / 'terms.csv').write_text('de,pl\n')
+    assert GS.central_dir() == old
+    GS.EARLIER_CONFIG.parent.mkdir()
+    GS.EARLIER_CONFIG.write_text(json.dumps({'glossary_dir': str(tmp_path / 'mine')}))
+    assert GS.central_dir() == tmp_path / 'mine'
+    GS.set_central_dir(tmp_path / 'other')
+    assert GS.config_file() == tmp_path / '.versio' / 'config.json' and GS.central_dir() == (tmp_path / 'other').resolve()
+    assert json.loads(GS.EARLIER_CONFIG.read_text()) == {'glossary_dir': str(tmp_path / 'mine')}
 
 
 def test_project_layer_wins_and_promote_moves_it(tmp_path):

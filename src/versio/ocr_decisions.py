@@ -2,7 +2,7 @@
 """Human decisions about OCR flags, kept outside the pipeline output (no GUI toolkit, testable alone).
 
 ``ocrfix.py`` flags words it cannot decide.  A human answers in the GUI; the answer is stored in
-``review/ocr_decisions.json`` of the project (``booktrans.py`` deletes its result folder on a full run, ``review/`` is not touched)::
+``review/ocr_decisions.json`` of the project (``versio.py`` deletes its result folder on a full run, ``review/`` is not touched)::
 
     {"schema": "1.0",
      "resolutions": {"u0007|vesten|1": "=", "u0009|Hamann|1": "Hamann"},      # flag key -> "=" (accept as it is) or the right word

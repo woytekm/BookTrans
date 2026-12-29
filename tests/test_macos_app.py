@@ -29,7 +29,7 @@ def _run(app, home, *args):
     (home / 'Library' / 'Logs').mkdir(parents=True, exist_ok=True)
     r = subprocess.run([str(app / 'Contents' / 'MacOS' / 'Versio')] + list(args), stdin=subprocess.DEVNULL,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       env={'HOME': str(home), 'PATH': '/usr/bin:/bin', 'BOOKTRANS_NO_ALERT': '1'})
+                       env={'HOME': str(home), 'PATH': '/usr/bin:/bin', 'VERSIO_NO_ALERT': '1'})
     return r.returncode, (home / 'Library' / 'Logs' / 'Versio.log').read_text(encoding='utf-8')
 
 

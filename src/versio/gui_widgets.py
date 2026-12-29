@@ -163,9 +163,9 @@ def bind_wheel(widget, handler):
 
 
 def debug_events(widget, name):
-    """With ``BOOKTRANS_DEBUG_EVENTS=1`` in the environment: print every mouse button and wheel event ``widget`` gets
+    """With ``VERSIO_DEBUG_EVENTS=1`` in the environment: print every mouse button and wheel event ``widget`` gets
     (type, button number, modifier state, wheel delta, position) and the Tk version, for diagnosing a platform."""
-    if not os.environ.get('BOOKTRANS_DEBUG_EVENTS'):
+    if not os.environ.get('VERSIO_DEBUG_EVENTS'):
         return
     print('[events] %s: Tk %s, windowing system %s' % (name, widget.tk.call('info', 'patchlevel'),
                                                         widget.tk.call('tk', 'windowingsystem')), flush=True)

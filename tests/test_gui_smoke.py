@@ -37,7 +37,7 @@ def pump(app, until=None, timeout=8.0):
 
 @pytest.fixture(autouse=True)
 def _no_real_home(monkeypatch, tmp_path):
-    """Opening a project remembers it in ~/.booktrans_gui.json: the tests must not touch the real one."""
+    """Opening a project remembers it in ~/.versio_gui.json: the tests must not touch the real one."""
     monkeypatch.setattr(gui, 'RECENT_FILE', tmp_path / 'recent.json')
 
 
@@ -74,7 +74,7 @@ def test_the_whole_gui_has_one_look_and_the_list_colours_are_explicit(app):
     st = gui.ttk.Style(app)
     assert st.lookup('Treeview', 'foreground') == gw.TREE_FG and st.lookup('Treeview', 'fieldbackground') == gw.TREE_BG
     assert st.lookup('TLabel', 'background') == gw.BG and st.lookup('TLabel', 'foreground') == gw.FG
-    assert st.theme_use() == 'booktrans' and gw.scheme() == gw.DEFAULT_SCHEME and gw.is_dark()
+    assert st.theme_use() == 'versio' and gw.scheme() == gw.DEFAULT_SCHEME and gw.is_dark()
     for tag in ('attention', 'watch'):
         assert str(app.tree.tag_configure(tag, 'foreground')) == gw.TREE_FG
     assert str(app.cget('background')) == gw.BG
@@ -288,6 +288,19 @@ def test_temporary_projects_never_reach_the_real_recent_list(app, tmp_path, monk
     monkeypatch.setattr(gui, 'is_temporary', lambda p: False)               # any other project is remembered
     app._remember(app.project.root)
     assert app._recent() == [str(app.project.root)]
+
+
+def test_settings_from_before_the_new_name_are_taken_over(app, tmp_path, monkeypatch):
+    old, new = tmp_path / 'old.json', tmp_path / 'new.json'
+    old.write_text('{"recent": ["/books/mine"], "scheme": "ink"}')
+    for k, v in (('HOME_RECENT', new), ('RECENT_FILE', new), ('EARLIER_RECENT', old)):
+        monkeypatch.setattr(gui, k, v)
+    assert app.remembered('scheme') == 'ink'
+    app.remember(ask_outdated=False)
+    assert json.loads(new.read_text()) == {'recent': ['/books/mine'], 'scheme': 'ink', 'ask_outdated': False}
+    assert json.loads(old.read_text()) == {'recent': ['/books/mine'], 'scheme': 'ink'}
+    new.write_text('{}')
+    assert app.remembered('scheme') is None                                    # from now on only the new one
 
 
 def test_closing_the_project_clears_everything(app):
@@ -1774,7 +1787,7 @@ def test_a_run_shows_on_the_icon_and_a_failed_one_ends_it(app, monkeypatch):
 
 
 def test_the_icon_keeps_its_size_in_the_mac_app(app, monkeypatch):
-    monkeypatch.setenv('BOOKTRANS_APP', '1')
+    monkeypatch.setenv('VERSIO_APP', '1')
     from PIL import ImageTk
     im = ImageTk.getimage(gui._icon_image(app, gui.ICON_BUSY))
     assert im.size == (512, 512) and im.getpixel((45, 256))[3] == 0 and im.getpixel((56, 256))[3] == 255     # 100 of 1024 px free
@@ -2104,8 +2117,8 @@ def test_settings_of_a_running_stage_are_not_changed_under_it(app, monkeypatch):
 
 def test_the_programs_own_settings(app, monkeypatch, tmp_path):
     import glossary_store as GS
-    monkeypatch.delenv('BOOKTRANS_GLOSSARY', raising=False)
-    monkeypatch.setenv('BOOKTRANS_CONFIG', str(tmp_path / 'config.json'))
+    monkeypatch.delenv('VERSIO_GLOSSARY', raising=False)
+    monkeypatch.setenv('VERSIO_CONFIG', str(tmp_path / 'config.json'))
     d = _settings(app, 'program')
     v = d.vars['program', 'ask_outdated']
     assert v.get() is True

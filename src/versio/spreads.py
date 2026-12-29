@@ -1,4 +1,4 @@
-"""Choosing spreads (scans) to redo, shared by ``booktrans.py --redo`` and the run window.
+"""Choosing spreads (scans) to redo, shared by ``versio.py --redo`` and the run window.
 
 A spec is a comma-separated list of scan names or numbers: ``0010``, ``10``, ``0012-0014``, ``12-14``,
 ``0010.tif``, ``scan_0012-scan_0014``.  A name matches the scan's file stem; a number matches the number at the end of the stem

@@ -6,7 +6,7 @@ Studio). Two spreads were translated by hand in a chat session following exactly
 
 ## Input
 
-`document.json` (written by `booktrans.py`), in particular:
+`document.json` (written by `versio.py`), in particular:
 
 - `units[]`: `unit_id`, `type`, `text` (dehyphenated source text), `source_block_ids`, `dehyphenated`,
   `joins`. One unit = one paragraph, caption, heading, byline or footnote, possibly spanning pages.
@@ -69,13 +69,13 @@ report carries a warning. `source` and `notes` are for review.
 - **Do not add or drop sentences.** The renderer fits the text to the original frame, and the Polish
   text is about 3 % shorter than the German on the samples (3423 vs 3544 characters on spread 1).
 
-## The translation script (`src/booktrans/translate.py`)
+## The translation script (`src/versio/translate.py`)
 
 **Status:** written and tested against a mock endpoint and a dry run on the sample book; **not yet run
 against a real LM Studio model** (first thing to do on the Mac).
 
 ```bash
-cd src/booktrans
+cd src/versio
 python translate.py output/book/document.json -o output/book/translations.json            # LM Studio on localhost:1234
 python translate.py output/book/document.json --endpoint http://192.168.1.20:1234/v1 --model gemma-3-12b-it
 python translate.py output/book/document.json --dry-run                                     # only write the prompts (translations.prompts.txt)
@@ -249,7 +249,7 @@ streaming; the source stored in the output is the raw OCR text, not the correcte
 ignores "answer only with the translation" is only partly caught by `clean()`; the length check cannot
 tell a bad translation of the right length from a good one, so spot checks stay necessary.
 
-## Glossary (`src/booktrans/glossary.py`, `glossary/`)
+## Glossary (`src/versio/glossary.py`, `glossary/`)
 
 Thousands of place names plus an art-history vocabulary do **not** need RAG, embeddings or a bigger
 model. The glossary is a plain lookup applied *before* the request and a check applied *after*:
@@ -287,9 +287,9 @@ text, not the unit number; when the German changes, the correction is listed as 
 
 The glossary is shared by every book the owner processes (`glossary_store.py`):
 
-- **Central glossary**: every `*.csv` in one folder outside the repository, default `~/BookTrans/glossary`, set in
-  `~/.booktrans/config.json` (`{"glossary_dir": "..."}`; `$BOOKTRANS_CONFIG` names another config file,
-  `$BOOKTRANS_GLOSSARY` overrides the folder) or in the GUI (*Glossary…* -> *Change…*). On first use the folder is
+- **Central glossary**: every `*.csv` in one folder outside the repository, default `~/Versio/glossary` (or `~/BookTrans/glossary` where that is in use already), set in
+  `~/.versio/config.json` (`{"glossary_dir": "..."}`; `$VERSIO_CONFIG` names another config file,
+  `$VERSIO_GLOSSARY` overrides the folder) or in the GUI (*Glossary…* -> *Change…*). On first use the folder is
   created and seeded with the repository's `glossary/*.csv`; from then on the repository copy is only that seed. New
   entries go into `terms.csv`, imported name lists into `places.csv`; `terms.csv` is read first.
 - **Project layer**: `review/glossary.csv` of a GUI project, choices for one book only. It is read before the central
@@ -327,7 +327,7 @@ verified by a specialist**: `Rundstab` and `Hohlkehle` are `disputed`).
 ### Commands
 
 ```bash
-cd src/booktrans
+cd src/versio
 python glossary.py match      output/book/document.json ../../glossary/terms.csv        # hits per unit + capitalised names not in the glossary
 python glossary.py check      output/book/document.json translations.json ../../glossary/terms.csv   # exit 1 if a term is missing in the Polish
 python glossary.py candidates output/book/document.json ../../glossary/terms.csv        # capitalised nouns not in the glossary, by frequency

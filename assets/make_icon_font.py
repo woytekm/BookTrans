@@ -1,7 +1,7 @@
-"""Makes assets/booktrans_icons.ttf: the line icons of the program as a font (needs fontTools and shapely, only for this script).
+"""Makes assets/versio_icons.ttf: the line icons of the program as a font (needs fontTools and shapely, only for this script).
 
 A font, because Tk draws images at one pixel per point: on a high-resolution screen they are soft, while text is sharp.
-Each icon is drawn on a field of 24 x 24 with lines of one width; its letter is in ``ICONS`` of ``src/booktrans/gui_icons.py``.
+Each icon is drawn on a field of 24 x 24 with lines of one width; its letter is in ``ICONS`` of ``src/versio/gui_icons.py``.
 
     python3 assets/make_icon_font.py
 """
@@ -20,10 +20,10 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / 'src' / 'booktrans'))
+sys.path.insert(0, str(ROOT / 'src' / 'versio'))
 from gui_icons import ARCS, ICONS                          # noqa: E402
 
-OUT = ROOT / 'assets' / 'booktrans_icons.ttf'
+OUT = ROOT / 'assets' / 'versio_icons.ttf'
 UNIT = 1000                                          # font units for the field of 24
 WIDTH = 1.5                                          # of the lines, on the field of 24
 PATHS = {                                            # lines; an icon can also have a letter (LETTERS) and thinner lines (FINE)
@@ -164,7 +164,7 @@ def main():
     glyphs = fb.font['glyf']                         # the margin at the left is part of the drawing
     fb.setupHorizontalMetrics({n: (UNIT, getattr(glyphs[n], 'xMin', 0)) for n in names})
     fb.setupHorizontalHeader(ascent=UNIT, descent=0)
-    fb.setupNameTable({'familyName': 'BookTrans Icons', 'styleName': 'Regular', 'psName': 'BookTransIcons-Regular', 'uniqueFontIdentifier': 'BookTransIcons'})
+    fb.setupNameTable({'familyName': 'Versio Icons', 'styleName': 'Regular', 'psName': 'VersioIcons-Regular', 'uniqueFontIdentifier': 'VersioIcons'})
     fb.setupOS2(sTypoAscender=UNIT, sTypoDescender=0, usWinAscent=UNIT, usWinDescent=0)
     fb.setupPost()
     fb.font['head'].created = fb.font['head'].modified = 0           # the same file each time

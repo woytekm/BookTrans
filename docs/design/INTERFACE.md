@@ -50,7 +50,7 @@ Everything that reports is at the bottom of the window, in two rows; a screen ha
   greys, green or sand), *Ocean*, *Indigo*, *Lagoon*, *Dusk* (calm blues). All colours stay in `gui_widgets.py`, one table per scheme.
 - Colours with a meaning on the page image (marks, blocks, checks) are the same in all schemes.
 - Flat: areas differ by tone, not by frames. One filled button per screen; the rest are quiet.
-- Icons: 24 px, one line width, one colour: a small font (`assets/booktrans_icons.ttf`, made by `assets/make_icon_font.py`). Tk draws images at one
+- Icons: 24 px, one line width, one colour: a small font (`assets/versio_icons.ttf`, made by `assets/make_icon_font.py`). Tk draws images at one
   pixel per point, so drawn icons would be soft; text is sharp.
 
 ## How it is built (Tk 8.6)

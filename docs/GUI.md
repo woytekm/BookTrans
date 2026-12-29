@@ -43,14 +43,14 @@ continues on the next page appears, whole, on both pages; one stored text per un
 by a human) and, since 0.69, `forward` (light green: corrected like the same word before it, not checked yet; section 6).
 
 **D4. Human work lives outside the pipeline's output folder.**
-`booktrans.py` deletes its result folder before a full (non `--resume`) run. Therefore a project is a folder with
+`versio.py` deletes its result folder before a full (non `--resume`) run. Therefore a project is a folder with
 `project.json`, `pipeline/<book>/` (what the pipeline writes; disposable) and `review/` (what a human decided; never touched
 by the pipeline). Edits of unit texts go to `review/unit_edits.json` (section 6). Existing hazard, not new: the human
 decisions in `pipeline/<book>/ocr_review.json` die with a full re-run; the GUI warns before such a run (stage A) and will back
 the file up (stage E).
 
 **D5. The GUI is a viewer/editor over files; it never imports pipeline stages and never changes pipeline output.**
-Pipeline runs are subprocesses (`booktrans.py`, `ocrfix.py`), so the GUI starts without OpenCV or Tesseract (you can review a
+Pipeline runs are subprocesses (`versio.py`, `ocrfix.py`), so the GUI starts without OpenCV or Tesseract (you can review a
 book on a machine that cannot run the pipeline) and a crash in a stage cannot take the window down. Stage A writes only
 `project.json`.
 
@@ -73,12 +73,12 @@ Loading a big book, the environment check and (later) pipeline runs run in threa
 `after()` (`gui_widgets.run_async`).
 
 **D10. Scripts, not a package; no virtual environment.**
-Like the rest of the project: flat modules in `src/booktrans/`, started with `python gui.py` from that folder; modules installed
+Like the rest of the project: flat modules in `src/versio/`, started with `python gui.py` from that folder; modules installed
 by hand (`requirements.txt`). GUI modules are prefixed `gui_`.
 
 **D11. Colours and fonts are set explicitly**, so a system dark mode cannot recolour half of a widget. Nine colour schemes (0.139, 0.144;
 `gui_widgets.SCHEMES`: *Ink*, *Graphite*, *Sage*, *Sand*, *Ocean*, *Indigo*, *Lagoon*, *Dusk*, *Paper*), chosen in *View › Colours* or *Settings › Program* and stored as `scheme` in
-`~/.booktrans_gui.json`. `gui_theme.set_scheme` makes the ttk theme (controls drawn as images) and later changes the scheme by replacing
+`~/.versio_gui.json`. `gui_theme.set_scheme` makes the ttk theme (controls drawn as images) and later changes the scheme by replacing
 colour by colour in all widgets; so every name of a scheme needs a colour of its own, which no colour of the page image may be (a test
 checks both, and the contrast). Import colours by name as usual: `set_scheme` renews them in all `gui*` modules. The main button of a
 window has `style='Accent.TButton'`. On macOS the title bar has the colour of the window (`gui_macos.py`). Mark colours are in
@@ -92,7 +92,7 @@ another page changes it, after asking about unsaved text.
 ```
 <output directory>/<project name>/
     project.json                      GUI: name, input folder, pipeline parameters           (written by the GUI)
-    pipeline/<book>/                  booktrans.py -o <project>/pipeline --name <book>      (written by the pipeline; disposable)
+    pipeline/<book>/                  versio.py -o <project>/pipeline --name <book>      (written by the pipeline; disposable)
         document.json  document.corrected.json  ocr_corrections.json  ocr_review.json  pages/  figures/  stages/ ...
     review/                           human decisions                                          (written by the GUI, stage C onwards)
         unit_edits.json               edited unit texts (section 6)
@@ -110,7 +110,7 @@ another page changes it, after asking about unsaved text.
     render/                           render.py -o <project>/render (Render book: page PNGs, comparisons, layout, report, book.pdf)
 ```
 
-`<book>` is the project name, except when the input folder holds a single TIFF: `booktrans.py` then names the folder after the
+`<book>` is the project name, except when the input folder holds a single TIFF: `versio.py` then names the folder after the
 file (`Project.book_dir` knows). The GUI shows `document.corrected.json` when it exists (it carries `text_raw` and
 `ocr_corrections`), else `document.json`; `ocr_review.json` supplies the open flags.
 
@@ -127,7 +127,7 @@ file (`Project.book_dir` knows). The GUI shows `document.corrected.json` when it
 `scans` (since 0.75) holds the settings of single scans by file stem, only what was set: `{"0005": {"layout": "page", "picture": "all"},
 "0018": {"straighten": {"R": 1.3}}, "0111": {"leave_out": true}}` (`scan_settings.py`, section 8, *Scan settings*).
 
-`Project.command()` turns the parameters into the exact `booktrans.py` command line (shown by Project > Pipeline command).
+`Project.command()` turns the parameters into the exact `versio.py` command line (shown by Project > Pipeline command).
 Schema 1.1 (2026-11-18) adds `translation`, 1.2 (2026-11-18) adds `render` (book render settings, `project.DEFAULT_RENDER`); older
 files load with the defaults. `Project.translate_command(pages, dry_run)` turns
 the translation settings into the `translate.py` command: `<book>/document.json` (translate.py takes `document.corrected.json`
@@ -235,7 +235,7 @@ keyboard. macOS does not do that for a start from a terminal, nor when another p
 Apply to text, Translate, Render*, then *Scan settings, Glossary, Settings*; also Cmd+1 … Cmd+9. Each can be pressed at any time. A mark
 says what the files show: a number of things to do, a dot for the next step without a number, a tick for a finished one, dimmed when it
 waits for another step, a turning arc while its program runs (`MainWindow._running_step`); name and remark appear on hover. The icons are
-a font (`gui_icons.py`, `assets/booktrans_icons.ttf`); without it the bar shows numbers.
+a font (`gui_icons.py`, `assets/versio_icons.ttf`); without it the bar shows numbers.
 **The page** (`gui_pages.PagePicture`) is the first tab beside the list, with the marks of the correction; before the first run
 it shows the selected scan. Search, *Copy JSON* and the explanation stand below the JSON tabs only.
 
@@ -306,7 +306,7 @@ of *Run pipeline*; changed in *Settings › Project* (`gui_dialogs.change_input_
 pipeline result, that the result came from the old folder: run without `--resume` (the screen switches to *Everything from scratch*) or clear the
 project data first, since `--resume` keeps spreads by TIFF name (`Project.input_change_warnings`).
 
-**Edge margin** (*Settings › Reading*, `params.edge_margin`, `booktrans.py --edge-margin`; since
+**Edge margin** (*Settings › Reading*, `params.edge_margin`, `versio.py --edge-margin`; since
 2026-11-19): how much of the outer side of each page is ignored as the book's edge. `auto` (default) detects the band of
 stacked page edges (`illustrations.book_edge`, at least 65 px); a number of px of the working page image (about 4.7 px per
 mm; the coordinates of the debug images) is used instead, on the outer side(s) only - for a book where the detection
@@ -373,7 +373,7 @@ German text comes out different it is translated again, its corrections are carr
 (keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
 `stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there; or, since 0.127, a scan with a picture without a caption that was read before `version.LOOKS_AGAIN`, or, since 0.136, one with a "photograph" that is paper in shade, read before `version.SEES_SHADE`: `outdated_why`) the window opens with a question
 (`gui_run.OutdatedDialog`): *Redo them* selects *Redo changed pages*, *Cancel* changes
-nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.booktrans_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
+nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.versio_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
 
 **Start all stages** (*Run pipeline*, since 0.96; `RunScreen.start_all`): the pipeline as chosen there, which ends with the OCR
 correction, then `translate.py` for the whole book with the translation settings (cached and unchanged texts are not sent again).
@@ -504,13 +504,13 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 
 | File | Toolkit-free | Role |
 |---|---|---|
-| `project.py` | yes | project folder, `project.json`, parameter and translation-setting validation, `book_dir`, the `booktrans.py`, `ocrfix.py` and `translate.py` commands, atomic JSON writes |
+| `project.py` | yes | project folder, `project.json`, parameter and translation-setting validation, `book_dir`, the `versio.py`, `ocrfix.py` and `translate.py` commands, atomic JSON writes |
 | `envcheck.py` | yes | the environment check (also a terminal command) |
 | `pageindex.py` | yes | `replay`, `UnitMap`, `DocIndex`: page rows, the three JSON views, marks with their lines |
-| `macos/make_app.py`, `macos/launcher.c` | - | makes Versio.app; the starter loads Python into its own process (a started `python3.12` would be Python.app, with Python's name and icon) and runs `gui.py`; sets `PATH`, the log file and `BOOKTRANS_APP` |
+| `macos/make_app.py`, `macos/launcher.c` | - | makes Versio.app; the starter loads Python into its own process (a started `python3.12` would be Python.app, with Python's name and icon) and runs `gui.py`; sets `PATH`, the log file and `VERSIO_APP` |
 | `assets/Versio.icns` | - | the icon of Versio.app (`assets/make_icon.py`, needs `iconutil`) |
-| `assets/booktrans_icon_busy.png` | - | the same with a stopwatch, while something is running (`gui_widgets.show_busy`; also for work of a window's thread, `run_async`, that takes over 0.8 s) |
-| `assets/booktrans_icon.png` | - | the window / Dock icon (`assets/make_icon.py` draws it from the paths in `make_icon_font.py`, needs `fontTools` and `shapely`; `gui.set_app_icon`) |
+| `assets/versio_icon_busy.png` | - | the same with a stopwatch, while something is running (`gui_widgets.show_busy`; also for work of a window's thread, `run_async`, that takes over 0.8 s) |
+| `assets/versio_icon.png` | - | the window / Dock icon (`assets/make_icon.py` draws it from the paths in `make_icon_font.py`, needs `fontTools` and `shapely`; `gui.set_app_icon`) |
 | `glossary_store.py`, `glossary_harvest.py` | yes | the central glossary (user folder, project layer, rejections, import) and the harvest of candidates from a translation |
 | `gui_glossary.py` | no | `GlossaryScreen` |
 | `text_edits.py` | yes | human corrections of the translation, keyed by the German text, set over `translations.json` |
@@ -558,7 +558,7 @@ without a real book.
 | **A** | this document; project and environment check; page list with counts; page JSON in three views; correction window as a shell; demo project; tests | **done** |
 | **B** | word boxes: stage 2 keeps `words` per line, `docmodel.py` passes them on (document schema 1.1), `pageindex.line_box` maps a mark to word boxes, with the estimate as fallback; the demo gets words | **done** 2026-11-17 |
 | **C** | the correction window: image with marks (**done**), prev/next page (**done**), JSON editor with validation and save to `review/unit_edits.json` (**done**), click a mark to find the word (**done**), find box in the editor (**done**), accept / replace / accept everywhere for a flag and accept-all on a page (**done**, `ocr_decisions.py`); next/previous mark (**done** 0.61); mark list (**done** 0.142); open: accept a candidate with one key, page status (todo / reviewed) | mostly done |
-| **D** | `unit_edits.apply_edits` in `ocrfix.py run --edits` (**done**; staleness by hash; `booktrans.py --edits`, passed by the GUI); open: accept-a-candidate writes a `resolution` into `ocr_review.json`, the **Re-run OCR correction** button (**done** 2026-11-17: header button, Project menu, Cmd/Ctrl+Shift+O; the run window in mode `ocrfix` runs `project.ocrfix_command()` = `ocrfix.py run <book>/document.json [--aggressive] [--no-suggest] --edits … --decisions …`, seconds instead of a stage-4-onwards run; asks first when a correction window has unsaved changes) | partly done |
+| **D** | `unit_edits.apply_edits` in `ocrfix.py run --edits` (**done**; staleness by hash; `versio.py --edits`, passed by the GUI); open: accept-a-candidate writes a `resolution` into `ocr_review.json`, the **Re-run OCR correction** button (**done** 2026-11-17: header button, Project menu, Cmd/Ctrl+Shift+O; the run window in mode `ocrfix` runs `project.ocrfix_command()` = `ocrfix.py run <book>/document.json [--aggressive] [--no-suggest] --edits … --decisions …`, seconds instead of a stage-4-onwards run; asks first when a correction window has unsaved changes) | partly done |
 | **E** | run the pipeline from the GUI (**done** 2026-11-17: `gui_run.RunScreen`, `project.PipelineRun`; parameters edited in the window and saved to `project.json`, live log, Stop, `--resume`, reloads the result when done); open: progress per stage, backup of `ocr_review.json` before a destructive run | partly done |
 | **F** | run the translation from the GUI (**done** 2026-11-18: translation settings in `project.json`, `TranslateScreen`, pages and dry run per run, stale-correction warning, summary in the header); open: translation review (German and Polish side by side, flags), anything the first real use shows is missing | started |
 | **G** | render from the GUI (**done** 2026-11-18: render window with the rebuilt page beside the scan, checks, book settings, page and block adjustments, Render book with PDF; ADR-022); open: editing the translation of a block from the render window, a preview of one block's alternatives, keyboard shortcuts for the tabs | done |
@@ -588,7 +588,7 @@ survives `ocrfix.py run`, and the page re-marks itself.
 ## 12. Run it
 
 ```bash
-cd src/booktrans
+cd src/versio
 python envcheck.py                  # what is missing?
 python gui.py --demo /tmp/demo      # synthetic project: no scans, no Tesseract needed
 python gui.py /path/to/project      # a project made by File > New project

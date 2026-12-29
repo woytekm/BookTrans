@@ -130,8 +130,8 @@ def _resolve(spec, base=ROOT):
 
 
 def default_fonts_file():
-    """The file that names the default font: ``$BOOKTRANS_FONTS`` or ``config/fonts.json``."""
-    env = os.environ.get('BOOKTRANS_FONTS', '').strip()
+    """The file that names the default font: ``$VERSIO_FONTS`` or ``config/fonts.json``."""
+    env = os.environ.get('VERSIO_FONTS', '').strip()
     return Path(os.path.expanduser(env)) if env else DEFAULT_FONTS_FILE
 
 
@@ -150,8 +150,8 @@ def default_fonts(face='antiqua'):
     ``ValueError`` for a file that cannot be read or names no regular font."""
     f = default_fonts_file()
     if not f.exists():
-        if os.environ.get('BOOKTRANS_FONTS', '').strip():
-            raise ValueError('BOOKTRANS_FONTS: %s does not exist' % f)
+        if os.environ.get('VERSIO_FONTS', '').strip():
+            raise ValueError('VERSIO_FONTS: %s does not exist' % f)
         data = BUILTIN_FONTS['fraktur'] if face == 'fraktur' else BUILTIN_FONTS
         return {k: _resolve(data[k]) for k in ('regular', 'bold', 'italic')}
     try:
@@ -171,7 +171,7 @@ def default_fonts(face='antiqua'):
 
 class Fonts:
     """The regular, bold and italic font of the rebuilt text.  Without a regular font: the configured default
-    for ``face`` (``config/fonts.json`` or ``$BOOKTRANS_FONTS``, see ``default_fonts``).  A font is a TTF/OTF path, or ``path@weight`` for a
+    for ``face`` (``config/fonts.json`` or ``$VERSIO_FONTS``, see ``default_fonts``).  A font is a TTF/OTF path, or ``path@weight`` for a
     variable font, or the name of a bundled one (``LIBRARY``).  Without bold / italic, siblings of the regular file are used (``X-Regular.ttf`` ->
     ``X-SemiBold.ttf``, ``X-Italic.ttf``), else the regular font itself; nothing is mixed in from another family."""
 
