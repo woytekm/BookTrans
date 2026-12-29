@@ -99,7 +99,7 @@ def test_text_is_readable_on_every_background_it_is_drawn_on(name):
         assert contrast(c.FG, bg) >= 4.5, bg
     assert contrast(c.SEL_FG, c.SEL_BG) >= 5 and contrast(c.ON_ACCENT, c.ACCENT) >= 4.5
     for bg in (c.BG, c.FIELD):
-        for fg in (c.MUTED, c.OK, c.WARN, c.FAIL, c.JSON_KEY, c.JSON_STR, c.JSON_NUM, c.JSON_LIT):
+        for fg in (c.MUTED, c.TITLE, c.OK, c.WARN, c.FAIL, c.JSON_KEY, c.JSON_STR, c.JSON_NUM, c.JSON_LIT):
             assert contrast(fg, bg) >= 4.5, (fg, bg)
 
 
@@ -288,6 +288,24 @@ def test_temporary_projects_never_reach_the_real_recent_list(app, tmp_path, monk
     monkeypatch.setattr(gui, 'is_temporary', lambda p: False)               # any other project is remembered
     app._remember(app.project.root)
     assert app._recent() == [str(app.project.root)]
+
+
+def test_the_project_name_has_its_label_and_a_colour_of_its_own(app, tmp_path, monkeypatch):
+    import colorsys
+    import gui_widgets as gw
+    monkeypatch.setattr(gui, 'RECENT_FILE', tmp_path / 'recent.json')
+    hue = lambda c: colorsys.rgb_to_hsv(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))[0]
+    assert app.name_lbl.cget('text') == 'Project: ' + app.project.name
+    try:
+        for name, s in gw.SCHEMES.items():
+            app.show_scheme(name)
+            assert str(app.name_lbl.cget('foreground')) == s['TITLE'], name
+            off = abs(hue(s['TITLE']) - hue(s['ACCENT']))
+            assert min(off, 1 - off) > 0.2, name                              # clearly another colour than the lead colour
+    finally:
+        app.show_scheme(gw.DEFAULT_SCHEME)
+    app.close_project()
+    assert app.name_lbl.cget('text') == 'Versio' and str(app.name_lbl.cget('foreground')) == gw.FG
 
 
 def test_settings_from_before_the_new_name_are_taken_over(app, tmp_path, monkeypatch):
@@ -535,8 +553,8 @@ def test_rerun_ocr_correction_runs_stage_5_alone(app, monkeypatch):
     w.on_done = lambda: done.append(1)
     real = app.project.ocrfix_command()
     assert real[1].endswith('ocrfix.py') and '--edits' in real and '--decisions' in real
-    monkeypatch.setattr(app.project, 'ocrfix_command', lambda: [sys.executable, '-c', 'print("ocrfix: 3 units")'])
-    asked = []
+    monkeypatch.setattr(app.project, 'ocrfix_command', lambda: [sys.executable, '-c', 'import time; print("ocrfix: 3 units"); time.sleep(1)'])
+    asked = []                                                     # it still runs while the other screen is looked at
     monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a), True)[1])
     w.unsaved = lambda: [7]
     w.start()

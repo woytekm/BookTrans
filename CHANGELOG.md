@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.149 — The project name stands out
+
+- **The name of the project at the top of the window** now begins with *Project:* and has a colour of its own in each colour scheme: one that goes with the lead colour of the scheme but is not the same. It is shown so on every screen. Nothing has to be done again.
+
 ## 0.148 — The files are called Versio too
 
 - **Folders and files have the new name**: `src/booktrans/` is `src/versio/`, `booktrans.py` is `versio.py`, the icons and all documents say Versio. Earlier entries of this changelog keep the names of their time.
