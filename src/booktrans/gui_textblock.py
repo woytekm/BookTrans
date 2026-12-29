@@ -47,7 +47,7 @@ class TextBlockWindow(tk.Toplevel):
         self.text.grid(row=4, column=0, sticky='nsew', pady=(8, 0))
         bb = ttk.Frame(body)
         bb.grid(row=5, column=0, sticky='we', pady=(8, 0))
-        self.save_btn = ttk.Button(bb, text='Save text', command=self.save)
+        self.save_btn = ttk.Button(bb, style='Accent.TButton', text='Save text', command=self.save)
         self.save_btn.pack(side='left')
         self.revert_btn = ttk.Button(bb, text='Machine translation', width=18, command=self.revert)
         self.revert_btn.pack(side='left', padx=6)

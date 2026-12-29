@@ -138,7 +138,7 @@ class ScanSettingsWindow(tk.Toplevel):
         self.note = ttk.Label(bar, text='', foreground=MUTED, wraplength=820, justify='left')
         self.note.pack(side='left')
         ttk.Button(bar, text='Cancel', command=self.close).pack(side='right')
-        self.ok_btn = ttk.Button(bar, text='OK', command=self.ok)
+        self.ok_btn = ttk.Button(bar, style='Accent.TButton', text='OK', command=self.ok)
         self.ok_btn.pack(side='right', padx=6)
 
         pan = ttk.PanedWindow(self, orient='horizontal')

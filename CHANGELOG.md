@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.139 — A new look, first part
+
+- **Three colour schemes**: *Ink* (black, the new default), *Graphite* (dark grey) and *Paper* (light). Choose in *View › Colours* or in *Settings › Program*; the open windows change at once and the choice holds for all books.
+- **Flat controls**: rounded buttons, fields, boxes and tabs without 3D edges, thin scroll bars, no frames around lists. The button that does the main thing of a window has the colour of the scheme.
+- **No title bar to be seen** on the Mac: it has the colour of the window. The main window shows no title there, because the name of the book is below it.
+- The colours on the page image (marks, blocks, checks) are the same in every scheme.
+- Nothing has to be done again. This is the first of five parts; the plan is in `docs/design/INTERFACE.md`.
+
 ## 0.138 — The font of a marked text area
 
 - A **text area marked by hand** can be read in another font than the rest of the book (*Scan settings*, the third list beside the area): *Antiqua* on the title page of a book in Fraktur, or the other way round. *Read now* shows at once which one reads better.

@@ -76,8 +76,13 @@ Loading a big book, the environment check and (later) pipeline runs run in threa
 Like the rest of the project: flat modules in `src/booktrans/`, started with `python gui.py` from that folder; modules installed
 by hand (`requirements.txt`). GUI modules are prefixed `gui_`.
 
-**D11. Colours and fonts are set explicitly** for the text areas (light editor colours, system fixed font), so a system dark mode
-cannot recolour half of a widget; mark colours are in `gui_widgets.CLASS_COLORS`.
+**D11. Colours and fonts are set explicitly**, so a system dark mode cannot recolour half of a widget. Three colour schemes (0.139,
+`gui_widgets.SCHEMES`: *Ink*, *Graphite*, *Paper*), chosen in *View › Colours* or *Settings › Program* and stored as `scheme` in
+`~/.booktrans_gui.json`. `gui_theme.set_scheme` makes the ttk theme (controls drawn as images) and later changes the scheme by replacing
+colour by colour in all widgets; so every name of a scheme needs a colour of its own, which no colour of the page image may be (a test
+checks both, and the contrast). Import colours by name as usual: `set_scheme` renews them in all `gui*` modules. The main button of a
+window has `style='Accent.TButton'`. On macOS the title bar has the colour of the window (`gui_macos.py`). Mark colours are in
+`gui_widgets.CLASS_COLORS`, the same in every scheme.
 
 **D12. Windows are per page and reused.** The main window keeps at most one correction window per page; selecting the same page
 again raises it; closing the project closes them.
@@ -500,6 +505,8 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui_render.py` | no | the render window (page list, page view, Book / Page / Block tabs) |
 | `gui_textblock.py` | no | the text window: the translation of one block, its formatting, the German original |
 | `gui_widgets.py` | no | colours, `JsonView` (read-only JSON with colouring and search), `run_async`, helpers |
+| `gui_theme.py` | no | the look: ttk theme with drawn controls, change of the colour scheme, `SchemePicker` |
+| `gui_macos.py` | no | the title bar in the colour of the window (macOS) |
 
 Tests: `test_project.py` (32), `test_envcheck.py` (14), `test_pageindex.py` (22), `test_gui_demo.py` (6), `test_render_session.py` (5),
 `test_gui_smoke.py` (41) and `test_gui_render.py` (6; both need `tkinter` and a display, skipped otherwise, windows are kept withdrawn).

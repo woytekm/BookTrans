@@ -123,7 +123,7 @@ class CorrectionWindow(tk.Toplevel):
             ttk.Checkbutton(bar, text=c, variable=self.show[c], command=self._show_changed).pack(side='left', padx=(0, 10))
         self.note = ttk.Label(bar, text='', foreground=NOTE_FG)
         self.note.pack(side='right')
-        self.accept_btn = ttk.Menubutton(bar, text='Accept as is \u25be')
+        self.accept_btn = ttk.Menubutton(bar, text='Accept as is')
         am = tk.Menu(self.accept_btn, tearoff=False)
         am.add_command(label='all watch words on this page', command=lambda: self.accept_page(('watch',)))
         am.add_command(label='all uncertain and watch words on this page', command=lambda: self.accept_page(('uncertain', 'watch')))
@@ -172,7 +172,7 @@ class CorrectionWindow(tk.Toplevel):
         eb.pack(fill='x', pady=(0, 4))
         ttk.Label(eb, text='Review JSON: edit only the "text" values, compare with the page above',
                   font=('TkDefaultFont', 11, 'bold')).pack(side='left')
-        self.save_btn = ttk.Button(eb, text='Save', command=self.save)
+        self.save_btn = ttk.Button(eb, style='Accent.TButton', text='Save', command=self.save)
         self.save_btn.pack(side='right')
         self.revert_btn = ttk.Button(eb, text='Revert', command=self.revert)
         self.revert_btn.pack(side='right', padx=6)
@@ -1047,7 +1047,7 @@ class CaptionDialog(tk.Toplevel):
         self.join_btn.pack(side='left', padx=6)
         ttk.Button(bb, text='OCR text', command=self.restore).pack(side='left')
         ttk.Button(bb, text='Close', command=self.destroy).pack(side='right')
-        ttk.Button(bb, text='Apply', command=self.apply).pack(side='right', padx=6)
+        ttk.Button(bb, style='Accent.TButton', text='Apply', command=self.apply).pack(side='right', padx=6)
         self.status = ttk.Label(self, text='Read again: OCR of this caption alone, enlarged.  Join with next: for a '
                                            'caption cut into pieces (the next piece is emptied and not translated).',
                                 foreground=MUTED, wraplength=780, justify='left', padding=(10, 0, 10, 8))

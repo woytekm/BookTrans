@@ -61,7 +61,7 @@ class EntryDialog(tk.Toplevel):
         b = ttk.Frame(f)
         b.grid(row=len(rows) + 2, column=0, columnspan=2, sticky='e', pady=(10, 0))
         ttk.Button(b, text='Cancel', command=self.destroy).pack(side='right')
-        ttk.Button(b, text='OK', command=self.ok).pack(side='right', padx=6)
+        ttk.Button(b, style='Accent.TButton', text='OK', command=self.ok).pack(side='right', padx=6)
         self.bind('<Return>', lambda _e: self.ok())
         self.bind('<Escape>', lambda _e: self.destroy())
         rows[0][1].focus_set()

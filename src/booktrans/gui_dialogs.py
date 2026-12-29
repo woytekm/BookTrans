@@ -81,7 +81,7 @@ class NewProjectDialog(tk.Toplevel):
         bar.grid(row=r, column=0, columnspan=3, sticky='ew', pady=(12, 0))
         ttk.Button(bar, text='Check environment…', command=self._check_env).pack(side='left')
         ttk.Button(bar, text='Cancel', command=self.destroy).pack(side='right')
-        self.ok = ttk.Button(bar, text='Create project', command=self._create, default='active')
+        self.ok = ttk.Button(bar, style='Accent.TButton', text='Create project', command=self._create, default='active')
         self.ok.pack(side='right', padx=(0, 8))
         f.columnconfigure(1, weight=1)
         for key in ('name', 'input', 'output'):
