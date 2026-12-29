@@ -223,15 +223,19 @@ the demo (real `ocrfix.run` output) that the fragments of every mark spell exact
 ## 8. Windows
 
 **Main window** (`gui.py`): menu (File: new/open/recent/close; Project: environment check, pipeline command, reload, show
-folder; Page: OCR correction, find); header with project name, a bar of fields with one value each (`gui_widgets.InfoBar`: scans folder, number and size of the scans, size of the project's own data (`Project.data_bytes`, scans not counted), state of the text, translated, flagged) and the colour legend; the row of steps; left the page
+folder; Page: OCR correction, find); header with project name, a bar of fields with one value each (`gui_widgets.InfoBar`: scans folder, number and size of the scans, size of the project's own data (`Project.data_bytes`, scans not counted), state of the text, translated, flagged; shown with *Details*); the bar at the left; the page
 list (page, side, source TIFF, text blocks, figures, then counts per class; sortable; rows tinted red when a page has uncertain
 words, amber when only watch words); right the three JSON views with a search box (Find: highlights all matches, Return = next,
 Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens its correction window.
 
-**The row of steps** (`gui_widgets.StepButton`, states from `workflow.py`): *1 Run pipeline → 2 Correct words → 3 Apply to text →
-4 Translate → 5 Render*, five equal buttons. Each can be pressed at any time; the arrows show the usual order. Under the name stands
-what the files show: a check mark for a finished step, a dot and a blue frame for the next one, "after step N" for those that
-wait for it, and nothing when it cannot be told. Out of date are: scans that are new or have new settings (1); edits or
+**The bar at the left** (0.140, `gui_rail.py`; states of the steps from `workflow.py`): *Pages*, the steps *Run pipeline, Correct words,
+Apply to text, Translate, Render*, then *Scan settings, Glossary, Settings*; also Cmd+1 … Cmd+9. Each can be pressed at any time. A mark
+says what the files show: a number of things to do, a dot for the next step without a number, a tick for a finished one, dimmed when it
+waits for another step, a turning arc while its program runs (`MainWindow._running_step`); name and remark appear on hover. The icons are
+a font (`gui_icons.py`, `assets/booktrans_icons.ttf`); without it the bar shows numbers.
+**The page** (`gui_pages.PagePicture`) is the first tab beside the list, with the marks of the correction window; before the first run
+it shows the selected scan. Search, *Copy JSON* and the explanation stand below the JSON tabs only. The bar of facts is under *Details*.
+Out of date are: scans that are new or have new settings (1); edits or
 decisions newer than `document.corrected.json` (3); texts without a translation or translated from another wording (4); missing page
 images, or older than the document, the translation or the adjustments, or made with other settings (5; `render.py` notes its options
 in `report.json`). A changed prompt of the book counts for 4 as well. Not looked at: changes of the glossary or the translation model. *Correct words* opens the
@@ -505,6 +509,8 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui_render.py` | no | the render window (page list, page view, Book / Page / Block tabs) |
 | `gui_textblock.py` | no | the text window: the translation of one block, its formatting, the German original |
 | `gui_widgets.py` | no | colours, `JsonView` (read-only JSON with colouring and search), `run_async`, helpers |
+| `gui_rail.py`, `gui_icons.py` | no | the bar at the left; its icons as a font |
+| `gui_pages.py` | no | the picture of the selected page in the main window |
 | `gui_theme.py` | no | the look: ttk theme with drawn controls, change of the colour scheme, `SchemePicker` |
 | `gui_macos.py` | no | the title bar in the colour of the window (macOS) |
 

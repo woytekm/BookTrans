@@ -30,25 +30,25 @@ CLASS_LABELS = {'auto': 'corrected automatically', 'uncertain': 'uncertain: plea
 # the program runs by replacing colours, so within a scheme each name needs a colour of its own.
 SCHEMES = {
     'ink': dict(
-        BG='#0c0c0c', PANEL='#242424', HOVER='#303030', OFF='#121212', FIELD='#171717', BORDER='#2d2d2d', LINE='#5a5956',
+        RAIL='#010101', BG='#0c0c0c', PANEL='#242424', HOVER='#303030', OFF='#121212', FIELD='#171717', BORDER='#2d2d2d', LINE='#5a5956',
         FG='#ececea', MUTED='#9a9993', SEL_BG='#4a3228', SEL_FG='#fff8f4', CANVAS_BG='#050505',
         ACCENT='#d97757', ACCENT_HOVER='#e58b6d', ON_ACCENT='#1a0d07',
         OK='#7fb685', WARN='#e0a94a', FAIL='#ef7d74', TINT_ATTENTION='#3b1c1a', TINT_WATCH='#33290f', FIND_BG='#5d4e12', FIND_CUR_BG='#94530f',
-        INFO_BG='#141414', STEP_BG='#1a1a1a', STEP_HOVER='#262626', STEP_NEXT='#da7858',
+        INFO_BG='#141414',
         JSON_KEY='#7fb4e6', JSON_STR='#90c997', JSON_NUM='#e5a663', JSON_LIT='#bd96dc'),
     'graphite': dict(
-        BG='#1f1f1f', PANEL='#333334', HOVER='#3e3e40', OFF='#252525', FIELD='#282829', BORDER='#3a3a3b', LINE='#6a6a6c',
+        RAIL='#181818', BG='#1f1f1f', PANEL='#333334', HOVER='#3e3e40', OFF='#252525', FIELD='#282829', BORDER='#3a3a3b', LINE='#6a6a6c',
         FG='#e2e2e2', MUTED='#a3a3a3', SEL_BG='#1d4a75', SEL_FG='#ffffff', CANVAS_BG='#161616',
         ACCENT='#4ea1f3', ACCENT_HOVER='#6fb4f7', ON_ACCENT='#04182b',
         OK='#73c08a', WARN='#e2b04f', FAIL='#f58078', TINT_ATTENTION='#4a2528', TINT_WATCH='#453a1c', FIND_BG='#6b5a12', FIND_CUR_BG='#8f4f0c',
-        INFO_BG='#262627', STEP_BG='#2c2c2d', STEP_HOVER='#373738', STEP_NEXT='#4fa2f4',
+        INFO_BG='#262627',
         JSON_KEY='#6db7fe', JSON_STR='#8fd694', JSON_NUM='#f0a860', JSON_LIT='#c893eb'),
     'paper': dict(
-        BG='#faf8f3', PANEL='#e9e4d9', HOVER='#dfd9cb', OFF='#f3f0e8', FIELD='#fffefc', BORDER='#d8d2c4', LINE='#a39d8f',
+        RAIL='#ece8df', BG='#faf8f3', PANEL='#e9e4d9', HOVER='#dfd9cb', OFF='#f3f0e8', FIELD='#fffefc', BORDER='#d8d2c4', LINE='#a39d8f',
         FG='#23221f', MUTED='#65625a', SEL_BG='#8f4427', SEL_FG='#fffffd', CANVAS_BG='#e4dfd3',
         ACCENT='#b5532f', ACCENT_HOVER='#9c4425', ON_ACCENT='#fffffe',
         OK='#2f7d46', WARN='#8a5b00', FAIL='#b83a30', TINT_ATTENTION='#f8dcd6', TINT_WATCH='#f7eac6', FIND_BG='#f6e27a', FIND_CUR_BG='#f3b45c',
-        INFO_BG='#f1ede3', STEP_BG='#efebe1', STEP_HOVER='#e6e0d3', STEP_NEXT='#b6542f',
+        INFO_BG='#f1ede3',
         JSON_KEY='#1f5f9e', JSON_STR='#2e7541', JSON_NUM='#96540f', JSON_LIT='#7a3fa3')}
 SCHEME_TITLES = {'ink': 'Ink', 'graphite': 'Graphite', 'paper': 'Paper'}
 DEFAULT_SCHEME = 'ink'
@@ -375,18 +375,6 @@ class CopyText(tk.Text):
             super().configure(height=max(1, n or 1))
 
 
-class Legend(ttk.Frame):
-    """The mark colours with their meaning (``short``: one word each, for narrow windows)."""
-
-    SHORT = {'auto': 'auto', 'uncertain': 'uncertain', 'watch': 'watch', 'human': 'human', 'forward': 'forward'}
-
-    def __init__(self, master, classes=('auto', 'uncertain', 'watch', 'human', 'forward'), short=False):
-        super().__init__(master)
-        for c in classes:
-            tk.Label(self, text='\u25a0', fg=CLASS_COLORS[c], font=('TkDefaultFont', 14)).pack(side='left')
-            ttk.Label(self, text=self.SHORT[c] if short else CLASS_LABELS[c]).pack(side='left', padx=(0, 12))
-
-
 def shorten_middle(text, width, measure):
     """``text`` cut in the middle (…) to at most ``width`` pixels; the end, which tells folders apart, gets the larger part."""
     if measure(text) <= width:
@@ -449,92 +437,6 @@ class InfoBar(tk.Frame):
         if key not in self.fields:
             return ''
         return self._full if key == list(self.fields)[-1] else self.fields[key].cget('text')
-
-
-class StepButton(tk.Canvas):
-    """One step of the workflow row: its number and name, below them a mark and a short note.  The size never depends on the
-    texts, so that a row of them (equal columns) looks even.  Works like a button: click, Tab with Return or space,
-    ``invoke``, ``state``.  A canvas, for the rounded corners."""
-    RADIUS = 8
-    MARKS = {'done': '\u2713', 'todo': '\u25cf'}
-
-    def __init__(self, master, number, text, command):
-        super().__init__(master, background=BG, highlightthickness=0, borderwidth=0, takefocus=1, height=54, width=150)
-        self.command, self._state, self._step, self._over, self._look = command, 'normal', '', False, None
-        self.grid_propagate(False)
-        small = tkfont.nametofont('TkDefaultFont').copy()
-        small.configure(size=11 if MAC else 9)
-        self._small = small
-        self.columnconfigure(1, weight=1)
-        for r in (0, 1):
-            self.rowconfigure(r, weight=1, uniform='line')
-        self.number = tk.Label(self, text=str(number), background=STEP_BG, foreground=MUTED, width=2, borderwidth=0)
-        self.title = tk.Label(self, text=text, background=STEP_BG, foreground=FG, anchor='w', borderwidth=0)
-        self.mark = tk.Label(self, background=STEP_BG, font=small, width=2, borderwidth=0)
-        self.note = tk.Label(self, background=STEP_BG, foreground=MUTED, font=small, anchor='w', borderwidth=0)
-        for w, r, c in ((self.number, 0, 0), (self.title, 0, 1), (self.mark, 1, 0), (self.note, 1, 1)):
-            w.grid(row=r, column=c, sticky='sw' if r == 0 else 'nw',
-                   padx=(7, 0) if c == 0 else (2, 7), pady=(5, 0) if r == 0 else (0, 5))      # clear of the frame
-        for w in (self, self.number, self.title, self.mark, self.note):
-            w.bind('<ButtonRelease-1>', self._released)
-        self.bind('<Enter>', lambda _e: self._paint(True))
-        self.bind('<Leave>', self._left)
-        self.bind('<Configure>', lambda _e: self._draw())
-        self.bind('<FocusIn>', lambda _e: self._draw())
-        self.bind('<FocusOut>', lambda _e: self._draw())
-        self.bind('<Return>', lambda _e: self.invoke())
-        self.bind('<space>', lambda _e: self.invoke())
-
-    def _left(self, e):
-        """The pointer left the button; over one of its own texts it is still on it."""
-        x, y = e.x_root - self.winfo_rootx(), e.y_root - self.winfo_rooty()
-        if not (0 <= x < self.winfo_width() and 0 <= y < self.winfo_height()):
-            self._paint(False)
-
-    def _released(self, e):
-        x, y = e.x_root - self.winfo_rootx(), e.y_root - self.winfo_rooty()
-        if 0 <= x < self.winfo_width() and 0 <= y < self.winfo_height():       # moved away before letting go: no click
-            self.invoke()
-
-    def invoke(self):
-        if self._state != 'disabled':
-            self.command()
-
-    def show(self, step='', note=''):
-        """``step``: 'done', 'todo' (the next one: framed), 'wait' or ''."""
-        self._step = step
-        self.mark.configure(text=self.MARKS.get(step, ''), foreground=STATUS_COLORS['ok'] if step == 'done' else STEP_NEXT)
-        self.note.configure(text=note)
-        self._draw()
-
-    def _colour(self):
-        return BG if self._state == 'disabled' else STEP_HOVER if self._over else STEP_BG
-
-    def _draw(self):
-        """The rounded box, as large as the widget is now."""
-        framed, focus = self._step == 'todo', self.focus_get() is self
-        size = max(self.winfo_width(), 2 * self.RADIUS), max(self.winfo_height(), 2 * self.RADIUS)
-        look = size, self._colour(), STEP_NEXT if framed else LINE if focus else None, 2 if framed and focus else 1
-        if look != self._look:
-            self._look, self._box = look, SafePhoto(rounded_box(*look, radius=self.RADIUS), master=self)
-            self.delete('frame')
-            self.create_image(0, 0, image=self._box, anchor='nw', tags='frame')
-
-    def _paint(self, over):
-        self._over = over
-        for w in (self.number, self.title, self.mark, self.note):
-            w.configure(background=self._colour())
-        self._draw()
-
-    def set_state(self, state):
-        self._state = state
-        super().configure(takefocus=0 if state == 'disabled' else 1)
-        self.title.configure(foreground=MUTED if state == 'disabled' else FG)
-        self._paint(False)
-
-    @property
-    def state(self):
-        return self._state
 
 
 # ---------------------------------------------------------------- images
