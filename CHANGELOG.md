@@ -6,7 +6,7 @@
 - **A word in Fraktur**: the word you are correcting is shown in the type of the three books, to compare it with the page. It follows you from word to word, and you can type any other.
 - **Easily confused**: ſ and f, B and V, N and R, ch and ck, tz and ß and others side by side, with what tells them apart. A click on a letter also shows words with it from the book that is open, when that book is in Fraktur.
 - **Write goes on to the next word**: the word turns green and stays for a second, then the next word to check is shown, also on a later page. Press Return again to go on at once. If you do something else meanwhile, it stays where you are.
-- **The arrow in the icon is indigo and a little thicker**, also in the logo at the foot of the window. For the icon of the app run `python3.12 macos/make_app.py` again; nothing else has to be done again.
+- **New icon**: a Fraktur A and an A of today on the pages of the book instead of lines, and a thick indigo arrow from one to the other; the same in the logo at the foot of the window. The dark background is lit softly from above, like the icons of macOS. For the icon of the app run `python3.12 macos/make_app.py` again; nothing else has to be done again.
 
 ## 0.145 — Versio
 
