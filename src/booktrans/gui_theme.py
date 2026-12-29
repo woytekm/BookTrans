@@ -16,6 +16,7 @@ import gui_widgets as gw
 THEME = 'booktrans'
 HERE = Path(__file__).resolve().parent
 K = gw.K
+PER_ROW = 4                                          # small pictures beside each other in the settings
 
 
 def _check(on, disabled):
@@ -266,7 +267,8 @@ class SchemePicker(ttk.Frame):
         self.variable, self.swatches = variable, {}
         for k, (name, s) in enumerate(gw.SCHEMES.items()):
             box = tk.Frame(self, class_='Swatch')                    # _recolour leaves it alone
-            box.grid(row=0, column=k, padx=(0, 12))
+            row, col = divmod(k, PER_ROW)
+            box.grid(row=2 * row, column=col, padx=(0, 12), pady=(14 if row else 0, 0))
             c = tk.Canvas(box, width=128, height=78, highlightthickness=0, borderwidth=0, background=s['BG'], cursor='hand2')
             c.pack()
             c.create_rectangle(0, 0, 16, 80, fill=s['PANEL'], width=0)
@@ -277,7 +279,7 @@ class SchemePicker(ttk.Frame):
             c.create_rectangle(1, 1, 127, 77, outline=s['BORDER'], width=1, tags='edge')
             c.bind('<Button-1>', lambda _e, n=name: self.variable.set(n))
             self.swatches[name] = c
-            ttk.Radiobutton(self, text=gw.SCHEME_TITLES[name], value=name, variable=variable).grid(row=1, column=k, sticky='w', pady=(6, 0))
+            ttk.Radiobutton(self, text=gw.SCHEME_TITLES[name], value=name, variable=variable).grid(row=2 * row + 1, column=col, sticky='w', pady=(6, 0))
         self._trace = variable.trace_add('write', lambda *_: self._mark())
         self._mark()
 

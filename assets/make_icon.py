@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Draws assets/booktrans_icon.png (the GUI's window / Dock icon): the logo of the program in two soft neon colours on a dark tile, an
-open book, the original at the left, its translation at the right, an arrow from one to the other.  The same drawing is in the foot of the
+"""Draws assets/booktrans_icon.png (the GUI's window / Dock icon): the logo of the program on a dark tile: an open book in
+light grey, the original at the left in light yellow, its translation at the right in light blue, a glowing arrow from one to the other.  The same drawing is in the foot of the
 window (its paths are in make_icon_font.py; needs fontTools and shapely).
 booktrans_icon_busy.png is the same with a stopwatch, shown while something is running.
 Run again after changing it: python3 assets/make_icon.py"""
@@ -17,7 +17,7 @@ S = 1024                                   # drawn at 2x, saved at 512
 OUT = Path(__file__).with_name('booktrans_icon.png')
 
 
-BLUE, PINK = (118, 214, 224), (240, 150, 178)
+GREY, YELLOW, BLUE, PINK = (206, 207, 210), (240, 222, 158), (146, 204, 242), (240, 150, 178)
 TILE = (30, 33, 42), (12, 13, 17)          # its colour at the top and at the bottom
 FIELD, LEFT, TOP = 27.6, 181, 172          # px for one unit of the field of 24 of the logo, and where that field begins
 
@@ -44,12 +44,12 @@ def stroke(size, paths, width):
     return m
 
 
-def neon(img, tile, paths, colour, width, strength=1.0):
-    """Lines that glow: a wide and a narrow halo, the line, and its lighter middle."""
+def neon(img, tile, paths, colour, width, strength=1.0, glow=1.0):
+    """Lines that glow: a wide and a narrow halo (``glow``: how strong), the line, and its lighter middle."""
     line = stroke(img.width, paths, width)
     for blur, much in ((46, 0.55), (16, 0.6)):
         halo = ImageChops.multiply(line.filter(ImageFilter.GaussianBlur(blur)), tile)          # no light beside the tile
-        img.paste(colour, (0, 0), halo.point(lambda v, m=much: min(255, int(v * m * strength * 1.6))))
+        img.paste(colour, (0, 0), halo.point(lambda v, m=much: min(255, int(v * m * strength * glow * 1.6))))
     img.paste(colour, (0, 0), line.point(lambda v: int(v * strength)))
     core = stroke(img.width, paths, max(2, width // 3)).filter(ImageFilter.GaussianBlur(3))
     img.paste(lerp(colour, (255, 255, 255), 0.7), (0, 0), core.point(lambda v: int(v * 0.8 * strength)))
@@ -65,9 +65,9 @@ def main():
     m = 80
     ImageDraw.Draw(mask).rounded_rectangle([m, m, S - m, S - m], radius=190, fill=255)
     img.paste(grad, (0, 0), mask)
-    neon(img, mask, lines('logo_left'), BLUE, 24, 0.75)
-    neon(img, mask, lines('logo_right'), PINK, 24, 0.9)
-    neon(img, mask, lines('logo_book'), BLUE, 30)
+    neon(img, mask, lines('logo_left'), YELLOW, 24, 0.95, 0.6)
+    neon(img, mask, lines('logo_right'), BLUE, 24, 0.95, 0.6)
+    neon(img, mask, lines('logo_book'), GREY, 30, 1.0, 0.18)
     arc = [p for k in range(1, 7) for p in lines('logo_arc%d' % k)[0]]
     neon(img, mask, [arc] + lines('logo_head'), PINK, 34)
 
@@ -91,7 +91,7 @@ def stopwatch(img):
     d.rectangle([cx - 24, cy - r - 40, cx + 24, cy - r + 10], fill=gold)
     disc(r, gold)
     disc(r - 42, face)
-    d.pieslice([cx - 128, cy - 128, cx + 128, cy + 128], start=-90, end=30, fill=(52, 134, 146))    # the time gone by
+    d.pieslice([cx - 128, cy - 128, cx + 128, cy + 128], start=-90, end=30, fill=(58, 122, 172))    # the time gone by
     d.line([(cx, cy), (cx, cy - 128)], fill=dark, width=26)
     disc(24, dark)
     return img

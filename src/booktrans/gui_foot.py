@@ -10,51 +10,92 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
+
 import gui_widgets as gw
-from gui_icons import ARCS, ICONS, icon_font
+from gui_icons import ARCS, FILE, ICONS, icon_font
 
 # level: None, 'ok', 'warn', 'fail'.  share: 0 to 1, drawn as a small bar.  more: only in the list that a click opens
 Fact = collections.namedtuple('Fact', 'key label value level share more', defaults=(None, None, False))
 ROW, SIZE = 24, 50
-FRAME = 70                                           # ms between two pictures of the wheel and the logo
+FRAME = 40                                           # ms between two pictures of the wheel and the logo
 MEMORY = 40                                          # messages that are kept
 
 
 class Logo(tk.Canvas):
-    """The logo in two colours.  ``run(True)``: a light goes along its arrow and arrives in the translated page."""
+    """The logo.  ``run``: the left page lights up, then the arrow from its start to its head, then the right page."""
+    # part -> (its colour, how bright it is at rest, when its light begins, in seconds)
+    PARTS = {'logo_book': ('LOGO_BOOK', 0.72, None), 'logo_left': ('LOGO_LEFT', 0.8, 0.0),
+             **{'logo_arc%d' % (k + 1): ('LOGO_ARROW', 0.72, 0.5 + 0.11 * k) for k in range(ARCS)},
+             'logo_head': ('LOGO_ARROW', 0.72, 0.5 + 0.11 * ARCS), 'logo_right': ('LOGO_RIGHT', 0.8, 1.35)}
+    RISE, FALL, ROUND, DIM = 0.4, 1.2, 3.1, 0.34        # seconds up, down and for all of it; brightness of a part that waits
+    LEVELS = 8                                          # pictures of the glow around a part, from faint to strong
 
     def __init__(self, master, size=SIZE):
         super().__init__(master, width=size, height=size, highlightthickness=0, borderwidth=0, background=gw.BG)
-        self.size, self.at = size, None
+        self.size, self.at, self._glows = size, None, {}
         self.font = icon_font(self, size - 6)
         self.draw()
 
-    def light(self, k):
-        """How bright part ``k`` of the arrow is, 0 to 1 (0: the first piece, ARCS: the head, ARCS + 1: the translated page)."""
-        if self.at is None:
-            return 0.62
-        behind = self.at % (ARCS + 5) - k
-        return max(0.16, 1 - behind / 4) if behind >= 0 else 0.16
+    def light(self, name):
+        """How much a part is lit by the animation now, 0 to 1."""
+        start = self.PARTS[name][2]
+        if self.at is None or start is None:
+            return 0.0
+        t = self.at % self.ROUND - start
+        x = t / self.RISE if t < self.RISE else 1 - (t - self.RISE) / self.FALL
+        x = min(max(x, 0.0), 1.0)
+        return x * x * (3 - 2 * x)                      # begins and ends softly
+
+    def _look(self, name):
+        """-> the colour of a part and the picture of its glow ('' for none)."""
+        key, rest, start = self.PARTS[name]
+        colour, on = getattr(gw, key), self.light(name)
+        bright = rest if self.at is None or start is None else self.DIM + (1 - self.DIM) * on
+        return gw.mix(gw.BG, colour, bright), self._glow(name, colour, round(on * self.LEVELS))
+
+    def _glow(self, name, colour, level):
+        if not level:
+            return ''
+        if (name, level) not in self._glows:
+            em = self.size - 6
+            m = Image.new('L', (self.size, self.size), 0)
+            ImageDraw.Draw(m).text((3, 3), ICONS[name], font=ImageFont.truetype(str(FILE), em), fill=255, anchor='la')
+            m = m.filter(ImageFilter.GaussianBlur(2.6)).point(lambda v, k=level / self.LEVELS: min(210, int(v * 1.7 * k)))
+            im = Image.new('RGBA', m.size, colour)
+            im.putalpha(m)
+            self._glows[name, level] = ImageTk.PhotoImage(im, master=self)
+        return self._glows[name, level]
 
     def draw(self):
+        """All of it anew, in the colours of the scheme."""
         self.configure(background=gw.BG)
         self.delete('all')
+        self._glows = {}
         if self.font is None:
             return
         c = self.size / 2
-        parts = [('logo_book', gw.NEON, 0.8), ('logo_left', gw.NEON, 0.5), ('logo_right', gw.NEON2, max(0.4, self.light(ARCS + 1)))]
-        parts += [('logo_arc%d' % (k + 1), gw.NEON2, self.light(k)) for k in range(ARCS)] + [('logo_head', gw.NEON2, self.light(ARCS))]
-        for name, colour, light in parts:
-            self.create_text(c, c, text=ICONS[name], font=self.font, fill=gw.mix(gw.BG, colour, light), tags=name)
+        for name in self.PARTS:                         # the glow is below all lines
+            self.create_image(c, c, tags='glow_' + name)
+        for name in self.PARTS:
+            self.create_text(c, c, text=ICONS[name], font=self.font, tags=name)
+        self._paint()
+
+    def _paint(self):
+        if self.font is not None:
+            for name in self.PARTS:
+                colour, glow = self._look(name)
+                self.itemconfigure(name, fill=colour)
+                self.itemconfigure('glow_' + name, image=glow)
 
     def step(self):
-        self.at = (self.at or 0) + 0.35
-        self.draw()
+        self.at = (self.at or 0) + FRAME / 1000
+        self._paint()
 
     def rest(self):
         if self.at is not None:
             self.at = None
-            self.draw()
+            self._paint()
 
 
 class Foot(tk.Frame):
@@ -120,7 +161,7 @@ class Foot(tk.Frame):
             if self.logo:
                 self.logo.rest()
             return
-        self._wheel = (self._wheel + 24) % 360
+        self._wheel = (self._wheel + 14) % 360
         if self.winfo_viewable():
             self.row.itemconfigure('wheel', start=-self._wheel)
             if self.logo:
