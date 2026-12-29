@@ -85,7 +85,7 @@ def _luminance(hexcol):        # WCAG relative luminance
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
-@pytest.mark.parametrize('name', ['ink', 'graphite', 'paper'])
+@pytest.mark.parametrize('name', list(gui.gui_widgets.SCHEMES))
 def test_text_is_readable_on_every_background_it_is_drawn_on(name):
     from types import SimpleNamespace
     import gui_widgets as gw
@@ -158,6 +158,35 @@ def test_the_colours_are_chosen_in_the_settings_too(app, tmp_path, monkeypatch):
     finally:
         app.choose_scheme('ink')
         w.destroy()
+
+
+def test_the_light_of_the_logo_goes_from_page_to_page(app):
+    """Left page, arrow, right page, one after the other and softly; at rest nothing glows."""
+    from gui_foot import ARCS, Logo
+    g = Logo(app)
+    try:
+        order = ['logo_left', *('logo_arc%d' % k for k in range(1, ARCS + 1)), 'logo_head', 'logo_right']
+        glows = lambda n: g.itemcget('glow_' + n, 'image')
+        rest = {n: g.itemcget(n, 'fill') for n in order}
+        assert not any(map(glows, order))
+        seen = {n: [] for n in order}
+        while (g.at or 0) < Logo.ROUND:
+            g.step()
+            for n in order:
+                seen[n].append(g.light(n))
+            assert g.light('logo_book') == 0 and not glows('logo_book')
+        top = [seen[n].index(max(seen[n])) for n in order]
+        assert top == sorted(set(top)) and all(max(v) > .95 and v[-1] < .02 for v in seen.values())
+        assert max(abs(a - b) for v in seen.values() for a, b in zip(v, v[1:])) < .2          # no jumps
+        g.at = 0.4
+        g._paint()
+        assert glows('logo_left') and not glows('logo_right')
+        g.draw()                                                                               # the scheme changed meanwhile
+        assert glows('logo_left')
+        g.rest()
+        assert rest == {n: g.itemcget(n, 'fill') for n in order} and not any(map(glows, order))
+    finally:
+        g.destroy()
 
 
 def test_an_unknown_scheme_is_the_default_one():

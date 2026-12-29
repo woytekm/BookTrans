@@ -206,8 +206,10 @@ class MainWindow(tk.Tk):
             self.bind_all('<%s-Key-%d>' % (MOD, k + 1), lambda _e, c=command: c())
         v.add_separator()
         self.scheme_var = tk.StringVar(value=gui_widgets.scheme())
+        colours = tk.Menu(v, tearoff=False)
+        v.add_cascade(label='Colours', menu=colours)
         for name, title in gui_widgets.SCHEME_TITLES.items():
-            v.add_radiobutton(label='Colours: %s' % title, value=name, variable=self.scheme_var, command=lambda n=name: self.choose_scheme(n))
+            colours.add_radiobutton(label=title, value=name, variable=self.scheme_var, command=lambda n=name: self.choose_scheme(n))
         h = tk.Menu(m, tearoff=False, name='help')
         m.add_cascade(label='Help', menu=h)
         h.add_command(label='About BookTrans', command=self.show_about)

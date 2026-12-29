@@ -76,8 +76,8 @@ Loading a big book, the environment check and (later) pipeline runs run in threa
 Like the rest of the project: flat modules in `src/booktrans/`, started with `python gui.py` from that folder; modules installed
 by hand (`requirements.txt`). GUI modules are prefixed `gui_`.
 
-**D11. Colours and fonts are set explicitly**, so a system dark mode cannot recolour half of a widget. Three colour schemes (0.139,
-`gui_widgets.SCHEMES`: *Ink*, *Graphite*, *Paper*), chosen in *View › Colours* or *Settings › Program* and stored as `scheme` in
+**D11. Colours and fonts are set explicitly**, so a system dark mode cannot recolour half of a widget. Nine colour schemes (0.139, 0.144;
+`gui_widgets.SCHEMES`: *Ink*, *Graphite*, *Sage*, *Sand*, *Ocean*, *Indigo*, *Lagoon*, *Dusk*, *Paper*), chosen in *View › Colours* or *Settings › Program* and stored as `scheme` in
 `~/.booktrans_gui.json`. `gui_theme.set_scheme` makes the ttk theme (controls drawn as images) and later changes the scheme by replacing
 colour by colour in all widgets; so every name of a scheme needs a colour of its own, which no colour of the page image may be (a test
 checks both, and the contrast). Import colours by name as usual: `set_scheme` renews them in all `gui*` modules. The main button of a

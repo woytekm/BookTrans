@@ -41,12 +41,13 @@ Everything that reports is at the bottom of the window, in two rows; a screen ha
 - A run is shown on every screen; a new message of the screen covers its sentence for a few seconds.
 - A click opens all figures and the last messages, as text to copy.
 - The percentage comes from what the programs log (`progress.py`). When it cannot be known the wheel turns without one.
-- In the lower right corner: the logo in two soft neon colours; while something runs a light goes along its arrow. The program icon is the
-  same drawing.
+- In the lower right corner: the logo: a light grey book, light yellow lines at the left, light blue ones at the right, a pink arrow. While something
+  runs the left page, the arrow and the right page light up one after the other. The program icon is the same drawing.
 
 ## Look
 
-- Schemes: *Ink* (black, clay; the default), *Graphite* (dark grey, blue), *Paper* (light, warm). All colours stay in `gui_widgets.py`, one table per scheme.
+- Schemes: *Ink* (black, clay; the default), *Graphite* (dark grey, blue), *Paper* (light, warm); since 0.144 also *Sage* and *Sand* (lighter
+  greys, green or sand), *Ocean*, *Indigo*, *Lagoon*, *Dusk* (calm blues). All colours stay in `gui_widgets.py`, one table per scheme.
 - Colours with a meaning on the page image (marks, blocks, checks) are the same in all schemes.
 - Flat: areas differ by tone, not by frames. One filled button per screen; the rest are quiet.
 - Icons: 24 px, one line width, one colour: a small font (`assets/booktrans_icons.ttf`, made by `assets/make_icon_font.py`). Tk draws images at one
@@ -66,11 +67,4 @@ Everything that reports is at the bottom of the window, in two rows; a screen ha
 3. The foot; Settings, Glossary, Run pipeline, Apply to text and Translate as screens; the neon logo. (0.141)
 4. Scan settings and Correct words as screens, with the word panel; pinch and two fingers on every page picture. (0.142)
 5. Render as a screen; the old window code goes.
-
-## Wanted later
-
-- More colour schemes, asked for by the owner (2026-12-29), after the interface is finished: calm, not strong, in the manner of "Blue Dolphin" and
-  "Sujan Blue": blue, indigo, blue-green and blue-purple.
-- The logo and the program icon again, asked for by the owner (2026-12-29), at the very end: the book in light grey instead of neon; the lines
-  of text light yellowish on the left page and light blue on the right one; the arrow stays as it is. The animation takes in the left page too:
-  left page, arrow, right page light up one after the other, with soft transitions.
+6. More calm colour schemes, the icon and the logo again. (0.144, before part 5)

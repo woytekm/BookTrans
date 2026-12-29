@@ -1,7 +1,7 @@
 # To do
 
-Larger tasks the owner has asked for that are not started. Each is a task of its own. (Wishes for the look of the program: `design/INTERFACE.md`,
-*Wanted later*; the searchable PDF: `RENDERING.md`, *TODO*.)
+Larger tasks the owner has asked for that are not started. Each is a task of its own. (The look of the program: `design/INTERFACE.md`;
+the searchable PDF: `RENDERING.md`, *TODO*.)
 
 ## Fraktur helper (asked for by the owner 2026-12-29)
 

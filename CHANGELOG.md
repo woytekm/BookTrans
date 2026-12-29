@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.144 — More colours, a new icon
+
+- **Six more colour schemes**, all calm: *Sage* and *Sand*, two greys a little lighter than *Graphite*, with soft green or sand-coloured buttons and ticks; *Ocean* (blue), *Indigo*, *Lagoon* (blue-green) and *Dusk* (blue-purple). Choose in *View › Colours* or in *Settings › Program*.
+- **A new icon and logo**: the book is light grey, the lines of text are light yellow on the left page and light blue on the right one; the arrow stays as it was.
+- **The logo while something runs**: the left page lights up, then the arrow from its start to its head, then the right page, softly one after the other.
+- For the new icon of the Mac app run `python3.12 macos/make_app.py` again. Nothing has to be done again in the projects.
+
 ## 0.143 — BookTrans opens in front
 
 - **The window comes to the front when the program starts** and has the keyboard, also when it is started from a terminal or when another program became active while BookTrans was loading (macOS).
