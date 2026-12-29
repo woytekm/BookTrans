@@ -10,6 +10,11 @@ import gui_correction
 import gui_word
 
 
+@pytest.fixture(autouse=True)
+def _no_hurry(monkeypatch):
+    monkeypatch.setattr(gui_word, 'ONWARD', 10 ** 6)                 # the tests of going on by itself set their own time
+
+
 def _word_win(w, m):
     w.open_word(m)
     g.pump(w.app)
@@ -322,3 +327,59 @@ def test_a_corrected_ligature_is_amber_until_it_is_confirmed(edit_app):
     assert next(x for x in w._marks if w.same_mark(x, m))['cls'] == 'watch'
     assert w.accept_page(('watch',))
     assert json.loads(a.project.decisions_file.read_text(encoding='utf-8'))['resolutions'][m['key']] == m['after']
+
+
+def test_after_write_the_word_is_green_for_a_moment_then_the_next_one_is_shown(edit_app, monkeypatch):
+    a = edit_app
+    w = g._open(a, 1)
+    flags = [x for x in w.word_marks() if x['cls'] in gui_correction.FLAGGED]
+    d = _word_win(w, flags[0])
+    d.var.set('Prüfwort')
+    d.write()
+    g.pump(a)
+    assert w.same_mark(d.mark, flags[0]) and d.state_lbl.cget('text') == CLASS_LABELS['human']        # still there, green
+    d.write()                                                        # Return once more: on at once
+    assert not w.same_mark(d.mark, flags[0]) and d.mark['cls'] in gui_correction.FLAGGED and 'Written' in w.said
+    monkeypatch.setattr(gui_word, 'ONWARD', 60)
+    before = d.mark
+    d.var.set('Zweitwort')
+    d.write()
+    g.pump(a, lambda: d._onward is None)                             # by itself
+    assert not d.mark or not w.same_mark(d.mark, before) or 'last word' in w.said
+
+
+def test_nothing_moves_on_when_something_else_was_done_meanwhile(edit_app, monkeypatch):
+    a = edit_app
+    w = g._open(a, 1)
+    flag = next(x for x in w.word_marks() if x['cls'] in gui_correction.FLAGGED)
+    d = _word_win(w, flag)
+    d.var.set('Prüfwort')
+    d.write()
+    assert d._onward
+    d.go(1)                                                          # the person was faster
+    assert d._onward is None
+    d.show(next(x for x in w._marks if w.same_mark(x, flag)))
+    monkeypatch.setattr(gui_word, 'ONWARD', 30)
+    d.var.set('Zweitwort')
+    d.write()
+    d.var.set('Drittwort')                                           # typing again
+    g.pump(a, lambda: d._onward is None)
+    assert w.same_mark(d.mark, flag) and d.var.get() == 'Drittwort'
+    d.write()
+    a.show_screen('pages')                                           # another screen
+    g.pump(a, lambda: d._onward is None)
+    assert a.current == 'pages'
+
+
+def test_the_last_word_stays_when_none_is_left(edit_app, monkeypatch):
+    a = edit_app
+    w = g._open(a, 1)
+    d = _word_win(w, next(x for x in w.word_marks() if x['kind'] == 'flag'))
+    monkeypatch.setattr(w, 'next_open', lambda m: None)
+    monkeypatch.setattr(w, 'next_page_word', lambda *_a: False)
+    monkeypatch.setattr(gui_word, 'ONWARD', 30)
+    m = d.mark
+    d.var.set('Prüfwort')
+    d.write()
+    g.pump(a, lambda: d._onward is None)
+    assert w.same_mark(d.mark, m) and 'last word' in w.said and 'Written' in w.said

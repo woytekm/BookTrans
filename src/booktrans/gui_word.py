@@ -2,7 +2,8 @@
 
 From top to bottom: the word as it is printed, enlarged; its status in its colour; the word in a text box; the buttons; the candidates (or
 what the OCR read); the marked words of the page as a list, with a switch for each class.  *Write* puts the word into its text block, saves
-it and corrects the later same words of the book (``forward.py``); *Mark as correct* accepts a flagged word as it is and goes on like *Next*;
+it and corrects the later same words of the book (``forward.py``); the word is seen in green for a moment, then the next word to check is
+shown (``ONWARD``); *Mark as correct* accepts a flagged word as it is and goes on like *Next*;
 *Previous* / *Next* go to the neighbouring marks of the page in reading order (classes switched off are skipped), and after the last one
 *Next* goes on to the next page with a flagged word.  What came of it is said in the foot of the window.
 """
@@ -14,6 +15,7 @@ from PIL import Image
 from gui_widgets import (CANVAS_BG, CLASS_COLORS, CLASS_LABELS, FG, MOD, MUTED, TREE_FG, SafePhoto, release_pending_images, rounded_box,
                          wrapped)
 
+ONWARD = 1000                        # ms a written word is shown in green before the next word to check
 CROP = 66                            # px: the height of the picture of the word
 SHORT = {'auto': 'automatic', 'uncertain': 'uncertain', 'watch': 'watch', 'human': 'by hand', 'forward': 'forward'}
 
@@ -40,7 +42,7 @@ class WordPanel(ttk.Frame):
     def __init__(self, master, win):
         super().__init__(master, padding=(4, 8, 4, 0))
         self.win, self.mark, self.shown = win, None, None      # shown: the word in the text when the box was filled
-        self._photo, self._marks = None, []
+        self._photo, self._marks, self._onward = None, [], None      # _onward: the timer of ONWARD, with its note
         self.crop = tk.Canvas(self, bg=CANVAS_BG, highlightthickness=0, height=CROP, width=200)
         self.crop.pack(fill='x')
         self.crop.bind('<Configure>', lambda _e: self._draw_word())
@@ -96,15 +98,20 @@ class WordPanel(ttk.Frame):
     # ------------------------------------------------------------------ showing a mark
     def show(self, mark, note='', level=None):
         """Fill the panel for ``mark`` and point at its word on the page and in the text."""
+        self._wait()
         self.mark = mark
         self._fill()
         self._status()
         self.win.say(note, level)
         self.win.show_mark(mark)
+        primer = getattr(self.win.app, 'primer', None)
+        if primer is not None and primer.winfo_exists() and self.shown:
+            primer.set_word(self.shown)                         # the primer beside it follows
         self.entry.focus_set()
 
     def clear(self):
         """No word is chosen."""
+        self._wait()
         self.mark = self.shown = None
         self.var.set('')
         self._status()
@@ -196,10 +203,14 @@ class WordPanel(ttk.Frame):
 
     # ------------------------------------------------------------------ the buttons
     def write(self):
-        """Put the word into the text block and save it; the panel stays on the word."""
+        """Put the word into the text block and save it; it turns green, and a moment later the next word to check is shown."""
         if not self.shown:
             return
         new = ' '.join(self.var.get().split())
+        if self._onward and new == self.shown:                  # pressed again: no need to wait
+            self._go_on()
+            return
+        self._wait()
         if new == self.shown:
             self.win.say('Nothing to write: the word was not changed.')
             return
@@ -209,7 +220,30 @@ class WordPanel(ttk.Frame):
             self.var.set(new)
             self._status()
             self.win.show_mark(self.mark)
+            self._onward = self.after(ONWARD, self._go_on), text
         self.win.say(text, 'ok' if ok else 'fail')
+
+    def _wait(self):
+        """Not on to the next word by itself: something else was done meanwhile."""
+        if self._onward:
+            self.after_cancel(self._onward[0])
+            self._onward = None
+
+    def _go_on(self):
+        """After a written word: the next open flag of the page, or of a later page.  None left: it stays."""
+        note = self._onward[1]
+        self._wait()
+        if self.mark is None or self._typed() or not self.win.words_in_use():
+            return
+        m = self.win.next_open(self.mark)
+        if m is not None:
+            self.show(m, note, 'ok')
+        elif not self.win.next_page_word(note, 'ok'):
+            self.win.say(note + '\nThat was the last word to check from here on.', 'ok')
+
+    def destroy(self):
+        self._wait()
+        super().destroy()
 
     def mark_correct(self):
         """The flagged word needs no correction: it counts as decided from now on.  Then on to the next word."""
@@ -235,6 +269,7 @@ class WordPanel(ttk.Frame):
             if self._marks:
                 self.show(next((m for m in self._marks if m['cls'] in ('uncertain', 'watch', 'forward')), self._marks[0]))
             return
+        self._wait()
         typed = self._typed()
         note, level = ('Not written: \u201e%s\u201d' % typed, 'warn') if typed else (note, 'ok' if note else None)
         m = self.win.neighbour(self.mark, delta)

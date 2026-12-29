@@ -14,6 +14,7 @@ from fontTools.misc.bezierTools import cubicPointAtT, quadraticPointAtT
 from fontTools.pens.basePen import BasePen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.svgLib.path import parse_path
+from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
@@ -48,34 +49,6 @@ FRAKTUR_A = (
 LETTERS = {'correct': (FRAKTUR_A, 0.9, 6.4, 1.24), 'translate': (FRAKTUR_A, 0.9, 9.4, 0.92)}       # letter, left, top, size
 O, C, R = 'M{0} 19.8a2 2.6 0 1 0 4 0a2 2.6 0 1 0-4 0', 'M{0} 18.1a2 2.6 0 1 0 0 3.4', 'M{0} 22.4v-5.2h1.7a1.45 1.45 0 0 1 0 2.9h-1.7M{1} 20.1l1.6 2.3'
 FINE = {'scans': (O.format(4.4) + C.format(13.6) + R.format(15.9, 17.5), 1.15)}                     # lines, their width
-
-
-# The logo, also drawn by make_icon.py: an open book, the original at the left, the translation at the right, an arrow from one to the other.
-# Its parts are letters of their own, all on the same field, so that each can have its own colour.
-CENTRE, RADIUS, FROM, TO = (12, 9.6), 6.6, 206, 322                    # of the arrow; degrees, clockwise from the right
-
-
-def on_arc(deg, r=RADIUS):
-    return CENTRE[0] + r * math.cos(math.radians(deg)), CENTRE[1] + r * math.sin(math.radians(deg))
-
-
-def polyline(points):
-    return 'M' + 'L'.join('%.3f %.3f' % p for p in points)
-
-
-def logo():
-    step = (TO - FROM) / ARCS
-    out = {'logo_book': 'M12 11 2.8 9.4V19.6L12 21.6 21.2 19.6V9.4L12 11V21.6', 'logo_left': 'M5 12.4 9.8 13.2M5 14.9 9.8 15.7M5 17.4 8 17.9',
-           'logo_right': 'M14.2 13.2 19 12.4M14.2 15.7 19 14.9M14.2 18.2 17.2 17.7'}
-    for k in range(ARCS):
-        out['logo_arc%d' % (k + 1)] = polyline([on_arc(FROM + step * (k + j / 6)) for j in range(7)])
-    x, y = on_arc(TO)
-    out['logo_head'] = 'M%.3f %.3fL%.3f %.3fL%.3f %.3f' % (x - 3.0, y - 0.2, x + 0.4, y + 0.5, x + 0.9, y - 2.9)
-    return out
-
-
-PATHS.update(logo())
-LOGO_WIDTH = 1.0
 
 
 class Lines(BasePen):
@@ -118,7 +91,49 @@ def letter(path, left, top, size, bolder=0.12):
     return out.buffer(bolder, quad_segs=4)
 
 
+# The logo, also drawn by make_icon.py: an open book with a Fraktur A at the left and an A of today at the right, an arrow from one to the other.
+# Its parts are letters of the font of their own, all on the same field, so that each can have its own colour.
+BOOK = 'M12 11 2.8 9.4V19.6L12 21.6 21.2 19.6V9.4L12 11V21.6'
+SLANT, LETTER_HIGH, LETTER_AT = 0.16, 6.6, (7.35, 16.65, 15.6)       # of the pages; of the letters; their middles across, and down
+START, TIP, RISE = (4.8, 6.7), (19.2, 6.3), 2.0                      # of the arrow: its ends, and how far it bends upwards
+SHAFT, HEAD, SPREAD = 2.3, 4.8, math.radians(36)                     # its width, the length of the sides of its head and their angle
+
+
+def on_page(shape, x, slant):
+    """A letter at its size in the middle of a page, slanted like it."""
+    x1, y1, x2, y2 = shape.bounds
+    k = LETTER_HIGH / (y2 - y1)
+    shape = affinity.scale(affinity.translate(shape, -(x1 + x2) / 2, -(y1 + y2) / 2), k, k, origin=(0, 0))
+    return affinity.affine_transform(shape, [1, 0, slant, 1, x, LETTER_AT[2]])
+
+
+def on_arrow(t):
+    return START[0] + (TIP[0] - START[0]) * t, START[1] + (TIP[1] - START[1]) * t - 4 * RISE * t * (1 - t)
+
+
+def logo():
+    """name -> shape of each part.  The shaft is in ``ARCS`` pieces, so that a light can go along it, and ends inside the head."""
+    old = letter(FRAKTUR_A, 0, 0, 1, 0)
+    new = unary_union([stroke('M0 10 3.9 0 7.8 10', 2.3), stroke('M1.4 6.6H6.4', 2.3)])
+    out = {'logo_book': stroke(BOOK, 1.08), 'logo_left': on_page(old, LETTER_AT[0], SLANT).buffer(0.12), 'logo_right': on_page(new, LETTER_AT[1], -SLANT)}
+    (x, y), before = TIP, on_arrow(0.925)
+    a = math.atan2(y - before[1], x - before[0])
+    sides = [(x - HEAD * math.cos(a + s), y - HEAD * math.sin(a + s)) for s in (SPREAD, -SPREAD)]
+    out['logo_head'] = Polygon([(x + 0.2 * math.cos(a), y + 0.2 * math.sin(a)), *sides]).buffer(0.35, quad_segs=8)
+    end = 1 - 0.7 * HEAD * math.cos(SPREAD) / math.dist(START, TIP)
+    for k in range(ARCS):
+        piece = LineString([on_arrow(end * (k + j / 6) / ARCS) for j in range(7)] + [on_arrow(end * (k + 1.05) / ARCS)])     # no gap between two
+        out['logo_arc%d' % (k + 1)] = piece.buffer(SHAFT / 2, quad_segs=8, cap_style='flat')
+    out['logo_arc1'] = unary_union([out['logo_arc1'], Point(START).buffer(SHAFT / 2, quad_segs=8)])
+    return out
+
+
+LOGO = logo()
+
+
 def shape(name, width):
+    if name in LOGO:
+        return LOGO[name]
     parts = [stroke(PATHS[name], width)]
     if name in LETTERS:
         parts.append(letter(*LETTERS[name]))
@@ -145,7 +160,7 @@ def main():
     fb = FontBuilder(UNIT, isTTF=True)
     fb.setupGlyphOrder(names)
     fb.setupCharacterMap({ord(c): n for n, c in ICONS.items()})
-    fb.setupGlyf({'.notdef': TTGlyphPen(None).glyph(), **{n: glyph(n, 2.4 if n == 'check' else LOGO_WIDTH if n.startswith('logo_') else WIDTH) for n in ICONS}})
+    fb.setupGlyf({'.notdef': TTGlyphPen(None).glyph(), **{n: glyph(n, 2.4 if n == 'check' else WIDTH) for n in ICONS}})
     glyphs = fb.font['glyf']                         # the margin at the left is part of the drawing
     fb.setupHorizontalMetrics({n: (UNIT, getattr(glyphs[n], 'xMin', 0)) for n in names})
     fb.setupHorizontalHeader(ascent=UNIT, descent=0)

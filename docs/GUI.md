@@ -453,6 +453,8 @@ another page is shown, and the screen keeps its page, zoom and unsaved text whil
    (`review/ocr_decisions.json`) and goes on like *Next*. *Previous* / *Next* go through the visible marks in reading order; without a chosen word
    *Next* takes the first one to check, after the last mark the first open flag of the next page that has one.
    Enter = Write, Cmd/Ctrl+Enter = Mark as correct, Up / Down = Previous / Next, Esc = no word.
+   After *Write* the word is green for a second (`gui_word.ONWARD`), then the next flagged word is shown, also on a later page; anything done
+   meanwhile (typing, another word, another screen) keeps it from moving on. *Fraktur…* opens the primer, which follows the chosen word.
 3. *Text of the page*: the review JSON in a `Text` widget with undo and a search (Cmd/Ctrl+F); **Save** (Cmd/Ctrl+S; validates, writes the edit,
    re-marks) and **Revert** stand at the top. *Claude Help!* shows its changes here, highlighted.
 
@@ -522,6 +524,9 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui_settings.py` | no | `SettingsScreen`: all settings of the project; `summary`: a line of them for the run screens |
 | `gui_prompt.py` | no | `PromptEditor`: the translation prompt and rules of one book (*Settings › Prompt*) |
 | `gui_word.py` | no | `WordPanel`: correct the marked words of a page one after another |
+| `gui_primer.py` | no | `PrimerWindow`: the printed Fraktur letters beside *Correct words* |
+| `primer.py` | yes | the letters (`assets/fraktur_letters.png`, `.json`), the notes on them, words set from them, words with a letter from the open book |
+| `assets/fraktur_letters.png`, `.json` | - | single letters cut from three printed books, one height and one baseline, and STIX Two Math; made by `tools/fraktur_letters/collect.py` |
 | `gui_zoom.py` | no | `PageZoom`: zoom and move the picture of a page, with fingers, wheel or buttons |
 | `gui_touch.py` | no | macOS: pinch, double tap and exact scrolling of the touch pad for Tk 8.6 |
 | `gui_correction.py` | no | `CorrectionScreen` (*Correct words*): page image with marks, word panel, review JSON; `compose_marks` needs only PIL |

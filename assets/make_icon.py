@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Draws assets/booktrans_icon.png (the GUI's window / Dock icon): the logo of the program on a dark tile: an open book in
-light grey, the original at the left in light yellow, its translation at the right in light blue, a glowing arrow from one to the other.  The same drawing is in the foot of the
-window (its paths are in make_icon_font.py; needs fontTools and shapely).
+"""Draws assets/booktrans_icon.png (the GUI's window / Dock icon): the logo of the program on a dark tile: an open book in light grey,
+a Fraktur A at the left in light yellow, an A of today at the right in light blue, a glowing arrow from one to the other.  The same drawing is
+in the foot of the window (its shapes are in make_icon_font.py; needs fontTools and shapely).
 booktrans_icon_busy.png is the same with a stopwatch, shown while something is running.
 Run again after changing it: python3 assets/make_icon.py"""
 import shutil
@@ -11,14 +11,17 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from make_icon_font import PATHS, Lines, parse_path
+from shapely.ops import unary_union
+
+from make_icon_font import LOGO
 
 S = 1024                                   # drawn at 2x, saved at 512
 OUT = Path(__file__).with_name('booktrans_icon.png')
 
 
-GREY, YELLOW, BLUE, PINK = (206, 207, 210), (240, 222, 158), (146, 204, 242), (240, 150, 178)
-TILE = (30, 33, 42), (12, 13, 17)          # its colour at the top and at the bottom
+GREY, YELLOW, BLUE, INDIGO = (206, 207, 210), (240, 222, 158), (146, 204, 242), (112, 112, 250)
+TILE = (74, 78, 94), (0, 0, 0)             # its colour at the top, where the light falls, and at the bottom
+EDGE = 5                                   # px: a fine light line along its upper edge
 FIELD, LEFT, TOP = 27.6, 181, 172          # px for one unit of the field of 24 of the logo, and where that field begins
 
 
@@ -26,50 +29,62 @@ def lerp(a, b, t):
     return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
-def lines(name):
-    """A part of the logo as lists of points on the picture."""
-    pen = Lines()
-    parse_path(PATHS[name], pen)
-    return [[(LEFT + x * FIELD, TOP + y * FIELD) for x, y in p] for p in pen.lines]
-
-
-def stroke(size, paths, width):
-    """A mask of the lines, with round ends."""
-    m = Image.new('L', (size, size), 0)
+def mask(shape):
+    """A shape of the logo as a mask on the picture."""
+    m = Image.new('L', (S, S), 0)
     d = ImageDraw.Draw(m)
-    for p in paths:
-        d.line(p, fill=255, width=width, joint='curve')
-        for x, y in (p[0], p[-1]):
-            d.ellipse([x - width / 2, y - width / 2, x + width / 2, y + width / 2], fill=255)
+    for part in getattr(shape, 'geoms', [shape]):
+        for ring, fill in ((part.exterior, 255), *((r, 0) for r in part.interiors)):
+            if not part.is_empty:
+                d.polygon([(LEFT + x * FIELD, TOP + y * FIELD) for x, y in ring.coords], fill=fill)
     return m
 
 
-def neon(img, tile, paths, colour, width, strength=1.0, glow=1.0):
-    """Lines that glow: a wide and a narrow halo (``glow``: how strong), the line, and its lighter middle."""
-    line = stroke(img.width, paths, width)
+def neon(img, tile, shape, colour, glow, rim, light):
+    """A shape that glows: a wide and a narrow halo (``glow``: how strong), the shape, and its lighter middle (``rim``: how far from its
+    edge that begins, ``light``: how light)."""
+    line = mask(shape)
     for blur, much in ((46, 0.55), (16, 0.6)):
         halo = ImageChops.multiply(line.filter(ImageFilter.GaussianBlur(blur)), tile)          # no light beside the tile
-        img.paste(colour, (0, 0), halo.point(lambda v, m=much: min(255, int(v * m * strength * glow * 1.6))))
-    img.paste(colour, (0, 0), line.point(lambda v: int(v * strength)))
-    core = stroke(img.width, paths, max(2, width // 3)).filter(ImageFilter.GaussianBlur(3))
-    img.paste(lerp(colour, (255, 255, 255), 0.7), (0, 0), core.point(lambda v: int(v * 0.8 * strength)))
+        img.paste(colour, (0, 0), halo.point(lambda v, m=much: min(255, int(v * m * glow * 1.6))))
+    img.paste(colour, (0, 0), line)
+    core = mask(shape.buffer(-rim)).filter(ImageFilter.GaussianBlur(3))
+    img.paste(lerp(colour, (255, 255, 255), light), (0, 0), core.point(lambda v: int(v * 0.75)))
+
+
+def fall(m, most, share):
+    """A mask that is ``most`` at the top of the tile and fades to nothing at ``share`` of its height."""
+    column = Image.new('L', (1, S))
+    for y in range(S):
+        t = min(max((y - m) / ((S - 2 * m) * share), 0), 1)
+        column.putpixel((0, y), round(most * (1 - t) ** 2))
+    return column.resize((S, S))
+
+
+def light(m):
+    """The background: lit from above like the icons of macOS, black at the bottom."""
+    column = Image.new('RGB', (1, S))
+    for y in range(S):
+        t = min(max((y - m) / (S - 2 * m), 0), 1)
+        column.putpixel((0, y), lerp(*TILE, t ** 0.8))
+    return column.resize((S, S))
 
 
 def main():
     img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    grad = Image.new('RGB', (S, S))
-    gd = ImageDraw.Draw(grad)
-    for y in range(S):
-        gd.line([(0, y), (S, y)], fill=lerp(*TILE, y / S))
-    mask = Image.new('L', (S, S), 0)
     m = 80
-    ImageDraw.Draw(mask).rounded_rectangle([m, m, S - m, S - m], radius=190, fill=255)
-    img.paste(grad, (0, 0), mask)
-    neon(img, mask, lines('logo_left'), YELLOW, 24, 0.95, 0.6)
-    neon(img, mask, lines('logo_right'), BLUE, 24, 0.95, 0.6)
-    neon(img, mask, lines('logo_book'), GREY, 30, 1.0, 0.18)
-    arc = [p for k in range(1, 7) for p in lines('logo_arc%d' % k)[0]]
-    neon(img, mask, [arc] + lines('logo_head'), PINK, 34)
+    box = [m, m, S - m, S - m]
+    tile = Image.new('L', (S, S), 0)
+    ImageDraw.Draw(tile).rounded_rectangle(box, radius=190, fill=255)
+    img.paste(light(m), (0, 0), tile)
+    inner = Image.new('L', (S, S), 0)
+    ImageDraw.Draw(inner).rounded_rectangle([m + EDGE, m + EDGE, S - m - EDGE, S - m - EDGE], radius=190 - EDGE, fill=255)
+    edge = ImageChops.multiply(ImageChops.subtract(tile, inner), fall(m, 105, 0.6))
+    img.paste((255, 255, 255), (0, 0), edge)
+    neon(img, tile, LOGO['logo_left'], YELLOW, 0.6, 0.22, 0.6)
+    neon(img, tile, LOGO['logo_right'], BLUE, 0.6, 0.3, 0.6)
+    neon(img, tile, LOGO['logo_book'], GREY, 0.18, 0.33, 0.7)
+    neon(img, tile, unary_union([part for name, part in LOGO.items() if name.startswith(('logo_arc', 'logo_head'))]), INDIGO, 1.0, 0.62, 0.38)
 
     img.resize((512, 512), Image.LANCZOS).save(OUT)
     print('wrote', OUT)
@@ -83,7 +98,7 @@ def stopwatch(img):
     """A stopwatch over the lower right corner, large and plain: in the Dock the icon is often under 60 px."""
     d = ImageDraw.Draw(img)
     cx, cy, r = 735, 735, 205
-    dark, gold, face = (14, 15, 20), PINK, (236, 246, 248)
+    dark, gold, face = (14, 15, 20), INDIGO, (236, 246, 248)
     disc = lambda q, col: d.ellipse([cx - q, cy - q, cx + q, cy + q], fill=col)
     d.rounded_rectangle([cx - 78, cy - r - 100, cx + 78, cy - r - 8], radius=30, fill=dark)     # the button, with a dark rim
     disc(r + 24, dark)
