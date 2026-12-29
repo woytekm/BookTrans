@@ -180,6 +180,18 @@ def test_marked_areas_through_the_stages(tmp_path, monkeypatch):
     assert {(x['kind'], x['marked']) for x in f} == {('text', True), ('picture', False)}
     assert np.allclose([x for x in f if x['kind'] == 'picture'][0]['box'], marks[1]['box'], atol=.002)
     assert A.found(tmp_path / 'none') == []
+    doc['pages'][0]['source_tiff'] = 't.png'
+    final = A.final_blocks(doc)                                      # the same blocks in the finished document
+    text = [x for x in f if x['kind'] == 'text'][0]
+    assert final[('t', text['id'])] is got['text'] and A.block_class(text, got['text']) == 'caption'
+
+
+def test_the_kind_of_a_found_block():
+    text = {'kind': 'text', 'type': 'paragraph'}
+    assert A.block_class(text) == 'text' and A.block_class({'kind': 'text', 'type': 'heading'}) == 'heading'
+    assert A.block_class({'kind': 'picture', 'type': 'illustration'}, {'kind': 'text'}) == 'picture'
+    assert A.block_class(text, {'kind': 'text', 'role': 'caption', 'translation_status': 'translate'}) == 'caption'
+    assert A.block_class(text, {'kind': 'text', 'role': 'paragraph', 'translation_status': 'exclude'}) == 'out'
 
 
 @pytest.mark.parametrize('found', [True, False])

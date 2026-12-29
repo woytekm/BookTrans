@@ -312,6 +312,9 @@ line (`areas.list_breaks`; a translation that lost or repeated a mark is set as 
 at the end of a page can still go on on the next page. Boxes are stored as fractions of the scan before it is divided and straightened.
 Beside the type is the direction (0.126, `turn`): *runs: auto* reads a high and narrow area turned as well and keeps the better reading; *across*, *up* and *down* are final.
 *◀ Prev* / *Next ▶* or PageUp / PageDown go through the scans.
+*Strong markings* (0.137, off at first, remembered for all projects as `strong_blocks`) draws what was found with solid lines in `FOUND_COLORS`, by
+`areas.block_class`: the kind the block has in the finished document, or, where it is not there (no finished run, a block joined to another), the type
+stage 2 gave it; *Not translated* is a text with `translation_status: exclude`. The legend is shown with it; without *Show what was found* the tick is inactive.
 
 **What can be marked follows the page type** (`areas.PAGE_TYPES`). On a page set to *contents*, text areas without a type, *entry* and *heading* are not read
 alone: stage 1 passes them to `contents.entries` as groups; the lines in one are one entry, nothing else joins it, and it gets the number on its line. Such a row is read whole also in the ignored edge of the page (0.103). Where the
