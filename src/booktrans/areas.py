@@ -536,20 +536,42 @@ def marks_as_printed(rows, text):
 
 
 # ---------------------------------------------------------------- for the window
+CLASSES = {'heading': 'heading', 'caption': 'caption', 'footnote_or_footer': 'footnote', 'contents_entry': 'entry', 'illustration': 'picture'}
+
+
+def final_blocks(document):
+    """{(scan, region id of the scan's stages): block} of a finished book, for ``block_class``."""
+    import re
+    return {(str(p.get('source_tiff') or '').rsplit('.', 1)[0], re.sub(r'^s\d+-', '', b['block_id'])): b
+            for p in document.get('pages', []) for b in p['blocks']}
+
+
+def block_class(area, block=None):
+    """What a found block is, for the eye: 'picture', 'heading', 'caption', 'footnote', 'entry' (table of contents), 'text',
+    or 'out' for a text that is not translated and stays as printed.  ``area``: one of ``found``; ``block``: the same in the
+    finished document, which knows better (a paragraph can turn out to be a caption, a mark to be noise)."""
+    if area['kind'] == 'picture':
+        return 'picture'
+    if block and block.get('kind') == 'text':
+        return 'out' if block.get('translation_status') == 'exclude' else CLASSES.get(block.get('role'), 'text')
+    return CLASSES.get(area.get('type'), 'text')
+
+
 def found(stage_dir):
-    """What the program made of a finished scan: [{'kind', 'marked', 'box'}], boxes as fractions of the scan."""
+    """What the program made of a finished scan: [{'kind', 'type', 'id', 'marked', 'box'}], boxes as fractions of the scan."""
     import json
     from pathlib import Path
     try:
         scan = json.loads((Path(stage_dir) / 's1' / 'page_structure.json').read_text(encoding='utf-8'))
         read_pages = json.loads((Path(stage_dir) / 's2' / 'page_structure_stage2.json').read_text(encoding='utf-8'))['pages']
         W, H, out = scan['width'], scan['height'], []
-        for p1, p2 in zip(scan['pages'], read_pages):
+        for n, (p1, p2) in enumerate(zip(scan['pages'], read_pages), 1):
             back = inverse(p1['deskew']['matrix_src_to_dst'])
             for r in p2['regions']:
                 x1, y1, x2, y2 = move(r['bbox'], back)
                 x1, x2 = x1 + p1['x_offset'], x2 + p1['x_offset']
                 out.append({'kind': 'picture' if r['type'] == 'illustration' else 'text', 'marked': bool(r.get('marked')),
+                            'type': r['type'], 'id': 'p%d-reg-%s' % (n, r.get('id')),
                             'box': [x1 / W, y1 / H, x2 / W, y2 / H]})
         return out
     except (OSError, ValueError, KeyError, TypeError):

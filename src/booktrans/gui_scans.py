@@ -3,7 +3,8 @@
 The list has all scans of the input folder, also those left out; the settings shown belong to the selected scans and are
 changed for all of them at once.  The preview shows where a spread is divided, the straightened page, and which pages stay
 pictures.  Dragging on it measures the tilt along a line of text, or marks an area as text or as a picture (``areas.py``);
-thin dashed outlines are what the program found by itself.  Nothing is stored before OK.
+thin dashed outlines are what the program found by itself; with *Strong markings* they are solid, one colour for each
+kind of block, with a legend.  Nothing is stored before OK.
 """
 import copy
 import json
@@ -17,7 +18,7 @@ import areas as A
 import claude_areas
 import scan_settings as S
 import spreads
-from gui_widgets import (AREA_COLORS, BLOCK_OUTLINE, CANVAS_BG, FG, MOD, MUTED, SELECT_OUTLINE, STATUS_COLORS, TREE_FG, SafePhoto,
+from gui_widgets import (AREA_COLORS, BLOCK_OUTLINE, CANVAS_BG, FG, FOUND_COLORS, MOD, MUTED, SELECT_OUTLINE, STATUS_COLORS, TREE_FG, SafePhoto,
                          bind_wheel, release_pending_images, run_async)
 from project import ProjectError, tiffs_in
 
@@ -35,6 +36,9 @@ MODE_HELP = {'tilt': 'Drag along a line of text to straighten the page.',
              'picture': 'Drag a rectangle around a picture or drawing: nothing in it is read. Click an area to select it.'}
 CONTENTS_HELP = 'Drag a rectangle around one entry (all its lines, with or without the page number) or around a heading: what is in it ' \
                 'stays together. Only entries the program divides wrongly need it. Click an area to select it.'
+LEGEND = [('text', 'Text'), ('heading', 'Heading'), ('caption', 'Caption'), ('footnote', 'Footnote'), ('entry', 'Contents entry'),
+          ('picture', 'Picture'), ('out', 'Not translated')]
+LEGEND_MARKED = [('text', 'Marked by hand: text'), ('picture', 'Marked by hand: picture')]
 ZOOMS = (1, 1.5, 2, 3, 4)
 PREVIEW = 2600                     # px: the longer side of the copy the preview is drawn from
 CLICK = 5                          # px on screen: less than this in both directions is a click, not a drag
@@ -108,6 +112,7 @@ class ScanSettingsWindow(tk.Toplevel):
         self._area = None                        # number of the selected area of the scan shown
         self._undo = []                          # [(stem, its settings before the last change of an area)]
         self._found = {}                         # stem -> what the program found (areas.found)
+        self._final = None                       # the blocks of the finished book (areas.final_blocks), read when needed
         self._pages = {}                         # drawn pages by (stem, side, tilt, size)
         self._zoom = 0
         self._asking = False                     # Claude is looking at a scan
@@ -233,7 +238,10 @@ class ScanSettingsWindow(tk.Toplevel):
         for m, text in MODES:
             self.mode_btns[m] = ttk.Radiobutton(t, text=text, value=m, variable=self.v_mode, command=self._mode_changed)
             self.mode_btns[m].pack(side='left', padx=(0, 10))
-        ttk.Checkbutton(t, text='Show what was found', variable=self.v_found, command=self._draw).pack(side='left', padx=(6, 0))
+        ttk.Checkbutton(t, text='Show what was found', variable=self.v_found, command=self._found_changed).pack(side='left', padx=(6, 0))
+        self.v_strong = tk.BooleanVar(value=self.master.remembered('strong_blocks') is True)
+        self.strong_box = ttk.Checkbutton(t, text='Strong markings', variable=self.v_strong, command=self._strong_changed)
+        self.strong_box.pack(side='left', padx=(10, 0))
         ttk.Button(t, text='+', width=2, command=lambda: self._set_zoom(1)).pack(side='right')
         self.zoom_lbl = ttk.Label(t, text='100%', width=6, anchor='center')
         self.zoom_lbl.pack(side='right')
@@ -257,6 +265,39 @@ class ScanSettingsWindow(tk.Toplevel):
         self.area_lbl.pack(side='left')
         self.read_lbl = ttk.Label(rf, text=MODE_HELP['tilt'], foreground=MUTED, wraplength=880, justify='left')
         self.read_lbl.pack(fill='x', pady=(0, 4))
+        self.legend = ttk.Frame(rf)
+        rows = [(FOUND_COLORS[k], text) for k, text in LEGEND] + [(AREA_COLORS[k], text) for k, text in LEGEND_MARKED]
+        for i, (color, text) in enumerate(rows):
+            tk.Frame(self.legend, bg=color, width=22, height=4).grid(row=i // 5, column=i % 5 * 2, padx=(0, 6))
+            ttk.Label(self.legend, text=text).grid(row=i // 5, column=i % 5 * 2 + 1, sticky='w', padx=(0, 16))
+        self._show_legend()
+
+    def _show_legend(self):
+        on = self.v_found.get()
+        self.strong_box.configure(state='normal' if on else 'disabled')
+        if on and self.v_strong.get():
+            self.legend.pack(fill='x', pady=(0, 6), after=self.read_lbl)
+        else:
+            self.legend.pack_forget()
+
+    def _found_changed(self):
+        self._show_legend()
+        self._draw()
+
+    def _strong_changed(self):
+        self._found_changed()
+        try:
+            self.master.remember(strong_blocks=self.v_strong.get())
+        except OSError:                                                    # the tick still holds for this window
+            pass
+
+    def _class_of(self, stem, area):
+        if self._final is None:
+            try:
+                self._final = A.final_blocks(self.project.load_document()[0])
+            except (ProjectError, KeyError, TypeError):                    # not finished yet: what the scan's stages say
+                self._final = {}
+        return A.block_class(area, self._final.get((stem, area['id'])))
 
     def _as_project(self):
         return 'as the project (%s)' % LAYOUT_TEXT[self.default]
@@ -805,7 +846,10 @@ class ScanSettingsWindow(tk.Toplevel):
                 self._found[stem] = A.found(self._stage_dir(stem))
             for a in self._found[stem]:
                 b = self._to_screen(a['box'])
-                if b:
+                if b and self.v_strong.get():
+                    c.create_rectangle(b[1] - 3, b[2] - 3, b[3] + 3, b[4] + 3, outline=FOUND_COLORS[self._class_of(stem, a)], width=2,
+                                       tags='found')         # a little outside: a line of small print stays readable
+                elif b:
                     c.create_rectangle(*b[1:], outline=AREA_COLORS['picture'] if a['kind'] == 'picture' else BLOCK_OUTLINE,
                                        dash=(3, 3), tags='found')
         for i, a in enumerate(s.get('areas') or []):

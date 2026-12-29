@@ -194,6 +194,20 @@ def last_line_full(r, right=None):
     return edge - ls[-1]['bbox'][2] <= 0.06 * max(region_width(r), 1)
 
 
+LABEL = re.compile(r'[^\W\d_][\w.-]{2,}(?: [\w.-]+)?: ')      # ``Druck: Verlag ...``: an entry of its own
+
+
+def _one_size(a, b):
+    """The two texts are not of plainly different sizes (a title and the small line under it)."""
+    g, h = _glyph(a), _glyph(b)
+    return not g or not h or 0.7 <= g / h <= 1.43
+
+
+def _own_entry(text):
+    """The text opens with a label (a capital, a word or two, a colon), as the lines of an imprint do."""
+    return text[:1].isupper() and LABEL.match(text) is not None
+
+
 def continues(prev, nxt, same_page=False, right=None):
     """``nxt`` continues the paragraph ``prev``: ``prev`` ends in a hyphen, or does not end a sentence and ``nxt``
     starts with a small letter.  On one page (``same_page``: a paragraph stage 2 split, e.g. at a margin mark) a full
@@ -204,17 +218,19 @@ def continues(prev, nxt, same_page=False, right=None):
     if not p or not n:
         return False
     if ends_hyphen(p):
-        return True
-    return (not ends_sentence(p)) and (n[:1].islower() or (same_page and last_line_full(prev, right)))
+        return not (n[:1].isdigit() and p.rstrip('-\u2010\u00ac')[-1:].isalpha())         # no word goes on with a number
+    return (not ends_sentence(p)) and (n[:1].islower() or (same_page and last_line_full(prev, right) and not _own_entry(n)
+                                                                 and _one_size(prev, nxt)))
 
 
 def runs_on(prev, nxt, page, right=None):
     """The last paragraph of a page goes on with ``nxt``, the first of a later page (``page``), although ``nxt`` starts
     with a capital: the sentence is not finished, the last line is full, both are set in the same size, and nothing on
     the new page speaks for a new start - no heading above ``nxt``, no first-line indent, no entry that opens with a word
-    in capitals (``BEUTHEN. Wiederholte Beratungen``)."""
+    in capitals (``BEUTHEN. Wiederholte Beratungen``) or with a label (``Druck: ...``).  ``right``: the edge of the column, None
+    when no other line of that size shows where it is (a line alone on a title page): then nothing can be said."""
     p = clean_text(prev).rstrip(); n = clean_text(nxt).lstrip()
-    if not p or not n or ends_sentence(p) or not last_line_full(prev, right):
+    if not p or not n or ends_sentence(p) or right is None or not last_line_full(prev, right) or _own_entry(n):
         return False
     if sum(c.isalpha() for c in p) < 20:
         return False
@@ -230,6 +246,14 @@ def runs_on(prev, nxt, page, right=None):
     top = nxt['bbox'][1]
     return not any(r['type'] == 'heading' and r.get('translation_status') == 'translate' and r['bbox'][1] < top
                    for r in page['regions'])
+
+
+def text_edge(r, paras):
+    """The right edge of the text column of ``r``, from the lines of its size in its column (``paras``: the page's body
+    paragraphs); None when ``r`` is a single line and there is no other."""
+    g = _glyph(r)
+    alike = [q for q in paras if _same_column(r, q) and (not g or not _glyph(q) or 0.88 <= _glyph(q) / g <= 1.14)]
+    return max(q['bbox'][2] for q in alike) if sum(len(unit_lines(q)) for q in alike) > 1 else None
 
 
 def note_under(r, page):
@@ -303,7 +327,7 @@ def link_pages(pages):
                 continues(prev, first) or (not gap and not under and runs_on(prev, first, page, prev_right))):
             prev['continues_to'] = first['object_id']
             first['continues_from'] = prev['object_id']
-        prev, prev_right, gap = paras[-1], col_right[id(paras[-1])], False
+        prev, prev_right, gap = paras[-1], text_edge(paras[-1], paras), False
         under = note_under(prev, page)
     return pages
 

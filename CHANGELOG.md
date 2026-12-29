@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.137 — Lines that stand alone are not joined, strong block markings
+
+- A **line alone on a page** ("Verlag: …" at the foot of a title page) was taken to go on with the first line of the next page. Both were translated as one text and set on the first page; the second line was missing. Now a line only goes on overleaf when other lines of its size show that it really reaches the edge of the column.
+- A line that opens with a label (*Druck: …*, *Auskunft: …*) begins a text of its own.
+- A word broken at the end of a page does not go on with a number.
+- Run the pipeline with *Keep finished spreads*, then translate; nothing has to be read again.
+- **Strong markings** (*Scan settings*, beside *Show what was found*) draws the blocks the program found with solid lines instead of thin dotted ones, one colour for each kind: text, heading, caption, footnote, contents entry, picture. Grey is what is not translated and stays as printed. A legend above the scan names the colours. The tick is remembered.
+
 ## 0.136 — Joining text blocks, no picture in a dark corner
 
 - **Join to previous** and **Join to next** (render window, *Block* tab) make one paragraph of a text that was cut into pieces, also over a page break. The join holds for the whole project: OCR text, OCR correction, translation and render. Corrected words stay corrected.

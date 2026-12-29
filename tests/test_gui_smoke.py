@@ -1551,6 +1551,34 @@ def test_all_buttons_of_the_scan_settings_are_in_sight(tmp_path, demo_dir):
         a.quit_app()
 
 
+def test_strong_markings_colour_the_blocks_by_kind(tmp_path, demo_dir):
+    from gui_widgets import FOUND_COLORS
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.open_scans()
+        w = a.scans_window
+        pump(a, lambda: w._shown and w._geo)
+        stem = w._shown[0]
+        w._found[stem] = [{'kind': 'text', 'type': 'paragraph', 'id': 'p1-reg-1', 'marked': False, 'box': [.05, .1, .3, .2]},
+                          {'kind': 'text', 'type': 'paragraph', 'id': 'p1-reg-2', 'marked': False, 'box': [.05, .3, .3, .4]},
+                          {'kind': 'picture', 'type': 'illustration', 'id': 'p1-reg-3', 'marked': False, 'box': [.05, .5, .3, .7]}]
+        w._final = {(stem, 'p1-reg-2'): {'kind': 'text', 'role': 'paragraph', 'translation_status': 'exclude'}}
+        look = lambda: [(w.canvas.itemcget(i, 'outline'), w.canvas.itemcget(i, 'dash')) for i in w.canvas.find_withtag('found')]
+        w._draw()
+        assert all(dash for _c, dash in look()) and len(look()) == 3 and not w.legend.winfo_manager()
+        w.strong_box.invoke()
+        assert look() == [(FOUND_COLORS[k], '') for k in ('text', 'out', 'picture')]
+        assert w.legend.winfo_manager() and a.remembered('strong_blocks') is True
+        w.v_found.set(False)                                         # nothing found is shown: no legend, no tick to set
+        w._found_changed()
+        assert not look() and not w.legend.winfo_manager() and str(w.strong_box.cget('state')) == 'disabled'
+        w.close()
+        a.open_scans()
+        assert a.scans_window.v_strong.get() and a.scans_window.legend.winfo_manager()       # as it was left
+    finally:
+        a.quit_app()
+
+
 def test_page_type_decides_what_can_be_marked(tmp_path, demo_dir, capsys):
     a = _fresh(tmp_path, demo_dir)
     try:

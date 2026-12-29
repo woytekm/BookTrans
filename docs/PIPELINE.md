@@ -123,7 +123,8 @@ This document distinguishes the intended pipeline from the currently implemented
     first's last line reaches the column's right edge (in this book a paragraph ends with a short line; German nouns
     start with a capital, so the small-letter test alone misses `mit tiefen | Hohlkehlen`). Across a page break a
     capital is accepted since 0.71 when the text plainly runs on (`runs_on`: open sentence, full last line, same glyph height
-    within 12 %, no heading above it, no indent, no first word in capitals), but not where scans are missing
+    within 12 %, no heading above it, no indent, no first word in capitals; since 0.137 the full line needs other lines of its size that
+    show the edge, `text_edge`, and a text that opens with a label, `Druck: ...`, starts anew, on a page too), but not where scans are missing
     (`missing_scans`: the number in the file name jumps) nor when an unnumbered note stands right under the last line
     (`note_under`). A note mark after the full stop (`.*`, `.‘`, `.⁶`) still ends a sentence. On a page of pictures without body text
     a paragraph much smaller than the book's text that opens with a figure number and capitals is a caption

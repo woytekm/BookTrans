@@ -40,6 +40,9 @@ FIND_BG, FIND_CUR_BG = '#6b5a12', '#a35d10'                                # sea
 CHECK_COLORS = {'collision': '#ff4d4d', 'overflow': '#ff8c1a', 'drift': '#c792ea', 'blank': '#6cb6ff',
                 'loose': '#e6c229', 'tight': '#e6c229'}
 AREA_COLORS = {'text': '#ffb02e', 'picture': '#c792ea'}                    # scan settings: areas marked by hand
+# scan settings, strong markings: what the program found, by kind (areas.CLASSES); solid lines on paper, so darker than the others
+FOUND_COLORS = {'text': '#1f6fd1', 'heading': '#d62f2f', 'caption': '#00897b', 'footnote': '#8d5524', 'entry': '#5b3fd6',
+                'picture': '#d4149c', 'out': '#7d8288'}
 INFO_BG = '#35383c'                                                        # main window: the bar with the facts of the project
 STEP_BG, STEP_HOVER, STEP_NEXT = '#35383c', '#41454a', '#6ea8fe'           # main window: a step, mouse over it, frame of the next one
 BLOCK_OUTLINE, SELECT_OUTLINE, ADJUSTED_OUTLINE = '#5a6f8a', '#33d17a', '#2fa8d6'

@@ -109,7 +109,7 @@ def test_a_note_right_under_the_last_line_stops_the_link():
 
 
 def test_missing_scans_keep_the_strict_rule():
-    a = lambda: [_reg('a', ['wechseln an den inneren Gewändesäulen'])]
+    a = lambda: [_reg('a', ['Rundstäbe und Kehlen', 'wechseln an den inneren Gewändesäulen'])]
     b = lambda t: [_reg('b', [t])]
     cap, low = 'Eine eigenartige Portalanlage besitzt die Kirche.', 'mit reichem Schmuck, der die Kirche auszeichnet.'
     assert _spread(a(), b(cap), ('0011', '0012')) == 'b'
@@ -203,3 +203,42 @@ def test_without_dictionaries_only_clear_long_words_count():
     assert RD.unreadable(_wreg('x', [('LAGE', 90), ('ab', 95)]), None)         # short: needs the dictionary
     assert not RD.unreadable(_wreg('y', [('Krummhübel', 80)]), None)
     assert RD.unreadable(_wreg('z', [('STREBEN', 21), ('KRAGEN', 50)]), None)  # capitals from speckle
+
+
+# ---------------------------------------------------------------- the lines of an imprint (0.137)
+def _at(r, y):
+    """The region with its first line at ``y``."""
+    d = y - r['bbox'][1]
+    for box in [r['bbox']] + [ln['bbox'] for ln in r['lines']]:
+        box[1] += d; box[3] += d
+    return r
+
+
+def _links(*pages):
+    link_pages([{'page': n, 'input_index': 1, 'regions': list(rs)} for n, rs in enumerate(pages, 1)])
+    return {r['object_id']: r['continues_to'] for rs in pages for r in rs if r.get('continues_to')}
+
+
+def test_a_line_alone_on_a_title_page_does_not_go_on_overleaf():
+    title = lambda: _reg('t', [('Kunstdenkmäler', 250, 790)], gh=39)       # its edge says nothing about the small line
+    line = lambda: _at(_reg('v', [('Verlag bei Dr. Fritz Bokämper in Görlitz', 280, 765)], gh=19), 900)
+    assert _links([title(), line()], [_reg('d', ['Druckerei Dr. Fritz Bokämper, Görlitz'], gh=20)]) == {}
+    # the last line of a column of text, with lines that show its edge
+    text = _reg('x', ['Die Reihe der schönen Madonnen', 'mit ihrer Strenge und'])
+    assert _links([text], [_reg('y', ['Abstraktion der Formen steht am Anfang.'])]) == {'x': 'y'}
+    above, last = _reg('o', ['Ein Absatz, der hier zu Ende ist.']), _at(_reg('x', ['Die Reihe der Madonnen mit ihrer Strenge und']), 300)
+    assert _links([above, last], [_reg('y', ['Abstraktion der Formen steht am Anfang.'])]) == {'x': 'y'}
+
+
+def test_a_label_begins_an_entry_of_its_own():
+    a = lambda: _reg('a', ['Umschlag und Einband von Kurt Siebert,', 'Druck in Leipzig bei G. Kreysing'])
+    b = lambda text: _reg('b', [text])
+    assert _links([a()], [b('Druck: Verlag Dr. Fritz Bokämper, Görlitz')]) == {}
+    assert _links([a(), _at(b('Buchgestaltung: Georg Kowalczyk, Berlin'), 300)]) == {}
+    assert _links([a(), _at(b('Buchgestaltung von Georg Kowalczyk, Berlin'), 300)]) == {'a': 'b'}
+    assert _links([a()], [b('und zwar: Verlag Dr. Fritz Bokämper')]) == {'a': 'b'}
+
+
+def test_a_broken_word_does_not_go_on_with_a_number():
+    assert not continues({'text': 'einige Kirchengeräte und die Kassetten-'}, {'text': '1346 ist diese Kirche'})
+    assert continues({'text': 'in den Jahren 1345-'}, {'text': '1346 gebaut'})
