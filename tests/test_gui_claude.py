@@ -1,4 +1,4 @@
-"""The "Claude Help!" button of the correction window, with a stand-in for Claude."""
+"""The "Claude Help!" button of the Correct words screen, with a stand-in for Claude."""
 import json
 import threading
 
@@ -44,7 +44,7 @@ def test_the_answer_is_an_unsaved_highlighted_change(edit_app, monkeypatch):
     assert w.dirty and a.index.units[uid]['text'] == old and not a.project.edits_file.exists()       # not saved by itself
     rng = w.editor.tag_ranges('claude')
     assert len(rng) == 2 and w.editor.get(rng[0], rng[1]) == 'Neuwort'
-    s = w.status.cget('text')
+    s = w.said
     assert 'changed 1 of' in s and 'Save' in s and 'INHALT' in s
     assert w.save() and a.index.units[uid]['text'] == 'Neuwort ' + old
     assert json.loads(a.project.edits_file.read_text(encoding='utf-8'))['units'].keys() == {uid}
@@ -64,7 +64,7 @@ def test_an_error_changes_nothing_and_is_shown(edit_app, monkeypatch):
     before = w.editor.get('1.0', 'end')
     _stub(monkeypatch, error='Claude Code is not logged in')
     _ask(w)
-    assert 'not logged in' in w.status.cget('text') and w.editor.get('1.0', 'end') == before and not w.dirty
+    assert 'not logged in' in w.said and w.editor.get('1.0', 'end') == before and not w.dirty
     assert str(w.claude_btn.cget('state')) == 'normal'
 
 
@@ -75,12 +75,12 @@ def test_while_claude_reads_the_page_stays_and_your_edits_win(edit_app, monkeypa
     w.claude_btn.invoke()
     w.claude_help()                                                   # a second request is not sent
     w.go(1)
-    assert w.page_no == 1 and 'still reading' in w.status.cget('text')
+    assert w.page_no == 1 and 'still reading' in w.said
     uid = w._orig['units'][0]['unit_id']
     g._set_text(w, uid, 'von Hand')
     gate.set()
     g.pump(w.app, lambda: not w._asking)
-    assert len(calls) == 1 and w._editor_texts()[uid] == 'von Hand' and uid in w.status.cget('text')
+    assert len(calls) == 1 and w._editor_texts()[uid] == 'von Hand' and uid in w.said
 
 
 def test_closing_the_window_drops_the_answer(edit_app, monkeypatch):
@@ -92,7 +92,7 @@ def test_closing_the_window_drops_the_answer(edit_app, monkeypatch):
     w.close()
     gate.set()
     g.pump(a)
-    assert a.windows == {} and not a.project.edits_file.exists()
+    assert a.correction is None and not a.project.edits_file.exists()
 
 
 def test_broken_json_is_not_sent(edit_app, monkeypatch):
@@ -100,7 +100,7 @@ def test_broken_json_is_not_sent(edit_app, monkeypatch):
     calls = _stub(monkeypatch)
     w.editor.delete('1.0', '1.1')
     w.claude_help()
-    assert not calls and 'not asked' in w.status.cget('text')
+    assert not calls and 'not asked' in w.said
 
 
 def _resolutions(a):
@@ -119,14 +119,14 @@ def test_confirmed_words_are_accepted_by_save_and_not_before(edit_app, monkeypat
     assert len(keys) >= 2
     _stub(monkeypatch, read=lambda x: (x['word'], x['key'] != keys[0]))                      # the first one is not legible
     _ask(w)
-    s = w.status.cget('text')
+    s = w.said
     assert '%d of %d confirmed' % (len(keys) - 1, len(keys)) in s and 'Still to check' in s
     assert w.dirty and _resolutions(a) == {} and _open_keys(w) == keys                       # nothing stored by itself
     assert w.save() and not w.dirty
     assert _resolutions(a) == {k: '=' for k in keys[1:]} and _open_keys(w) == keys[:1]
     assert not a.project.edits_file.exists()                                                 # no text was changed
-    assert '%d word' % (len(keys) - 1) in w.status.cget('text')
-    assert w.save() and 'Nothing to save' in w.status.cget('text')
+    assert '%d word' % (len(keys) - 1) in w.said
+    assert w.save() and 'Nothing to save' in w.said
 
 
 def test_changed_and_confirmed_words_are_saved_together(edit_app, monkeypatch):
@@ -146,7 +146,7 @@ def test_a_different_reading_that_is_not_in_the_text_stays_open(edit_app, monkey
     keys = _open_keys(w)
     _stub(monkeypatch, read=lambda x: ('Anders', True))
     _ask(w)
-    assert 'Claude reads Anders' in w.status.cget('text') and not w.dirty and _open_keys(w) == keys
+    assert 'Claude reads Anders' in w.said and not w.dirty and _open_keys(w) == keys
 
 
 def test_revert_forgets_the_confirmations(edit_app, monkeypatch):
@@ -176,4 +176,4 @@ def test_confirmations_that_cannot_be_stored_stay_unsaved(edit_app, monkeypatch)
     def fail(_mutate):
         raise OSError('disk full')
     monkeypatch.setattr(a, 'update_decisions', fail)
-    assert not w.save() and w.dirty and w._confirmed and 'disk full' in w.status.cget('text')
+    assert not w.save() and w.dirty and w._confirmed and 'disk full' in w.said

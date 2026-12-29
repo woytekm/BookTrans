@@ -64,10 +64,13 @@ Everything that reports is at the bottom of the window, in two rows; a screen ha
 1. Colour schemes, flat controls, title bar, choice in the settings. Windows as now. (0.139)
 2. The bar on the left instead of the row of steps; the new *Pages* screen. (0.140)
 3. The foot; Settings, Glossary, Run pipeline, Apply to text and Translate as screens; the neon logo. (0.141)
-4. Scan settings and Correct words as screens, with the word panel.
+4. Scan settings and Correct words as screens, with the word panel; pinch and two fingers on every page picture. (0.142)
 5. Render as a screen; the old window code goes.
 
 ## Wanted later
 
 - More colour schemes, asked for by the owner (2026-12-29), after the interface is finished: calm, not strong, in the manner of "Blue Dolphin" and
   "Sujan Blue": blue, indigo, blue-green and blue-purple.
+- The logo and the program icon again, asked for by the owner (2026-12-29), at the very end: the book in light grey instead of neon; the lines
+  of text light yellowish on the left page and light blue on the right one; the arrow stays as it is. The animation takes in the left page too:
+  left page, arrow, right page light up one after the other, with soft transitions.

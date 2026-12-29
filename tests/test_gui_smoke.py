@@ -209,29 +209,31 @@ def test_sorting_by_a_column(app):
     assert app.tree.get_children() == ('1', '2', '3')
 
 
-def test_correction_window_is_per_page_reused_and_unregistered_on_close(app):
+def test_correct_words_is_one_screen_that_follows_the_selected_page(app):
     app.tree.selection_set('1')
     pump(app)
     app.open_correction()
-    w = app.windows[1]
-    w.withdraw()
+    w = app.correction
     pump(app)
-    assert w.head.cget('text').startswith('Page 1') and 'auto 6' in w.counts.cget('text')
+    value = lambda k: next(str(f.value) for f in w.figures() if f.key == k)
+    assert w.head.cget('text').startswith('Page 1') and value('auto') == '6' and app.foot.value('auto') == '6'
     assert w._img is not None and w._img.size == (925, 1315)
+    app.show_screen('pages')
+    app.select_page(2)
+    pump(app)
     app.open_correction()
-    assert app.windows[1] is w and len(app.windows) == 1
+    assert app.correction is w and w.page_no == 2 and app.current == 'correct'
     w.close()
-    assert app.windows == {}
+    assert app.correction is None and app.current == 'pages'
 
 
-def test_reload_updates_open_windows_and_keeps_the_selection(app):
+def test_reload_updates_correct_words_and_keeps_the_selection(app):
     app.tree.selection_set('2')
     pump(app)
     app.open_correction()
-    app.windows[2].withdraw()
     app.reload()
-    pump(app, lambda: app.foot.text == '3 pages loaded.')
-    assert app._selected_page() == 2 and 2 in app.windows
+    pump(app, lambda: app.messages['pages'][0] == '3 pages loaded.')
+    assert app._selected_page() == 2 and app.correction.page_no == 2
 
 
 def test_recent_projects_are_remembered_and_vanished_ones_dropped(app, tmp_path):
@@ -261,9 +263,8 @@ def test_temporary_projects_never_reach_the_real_recent_list(app, tmp_path, monk
 
 def test_closing_the_project_clears_everything(app):
     app.open_correction()
-    app.windows[1].withdraw()
     app.close_project()
-    assert app.project is None and app.windows == {} and not app.tree.get_children()
+    assert app.project is None and app.screens == {} and not app.tree.get_children()
     assert app.name_lbl.cget('text') == 'BookTrans'
 
 
@@ -683,7 +684,7 @@ def test_compose_marks_draws_every_class_and_reports_hits(app):
 def test_correction_window_draws_marks_and_hover_names_them(app):
     app.tree.selection_set(str(app.rows[0]['page']))
     app.open_correction()
-    w = list(app.windows.values())[0]
+    w = app.correction
     w.update()
     assert w._hits, 'marks were not drawn'
     x1, y1, x2, y2, m = w._hits[0]
@@ -691,7 +692,7 @@ def test_correction_window_draws_marks_and_hover_names_them(app):
     class E:
         x, y = (x1 + x2) // 2 + w._origin[0], (y1 + y2) // 2 + w._origin[1]
     w._hover(E)
-    assert w.info.cget('text')
+    assert w.passing
     w.show['auto'].set(False)
     w._draw()
     assert all(h[4]['cls'] != 'auto' for h in w._hits)
@@ -699,8 +700,9 @@ def test_correction_window_draws_marks_and_hover_names_them(app):
 
 def test_zoom_buttons_scale_the_page_and_fit_restores_it(app):
     app.tree.selection_set(str(app.rows[0]['page']))
+    app.deiconify()
     app.open_correction()
-    w = list(app.windows.values())[0]
+    w = app.correction
     w.update()
     assert w.zoom is None
     fit = w._scale
@@ -719,9 +721,9 @@ def test_zoom_buttons_scale_the_page_and_fit_restores_it(app):
     class E:
         x, y = int((x1 + x2) / 2 - w.canvas.canvasx(0)) + w._origin[0], int((y1 + y2) / 2 - w.canvas.canvasy(0)) + w._origin[1]
     w._hover(E)
-    assert w.info.cget('text')
+    assert w.passing
     w.zoom_fit()
-    assert w.zoom is None and w.zoom_lbl.cget('text').endswith('(fit)')
+    assert w.zoom is None and app.foot.value('zoom').endswith('(fit)')
 
 
 # ---------------------------------------------------------------- navigation and the editor
@@ -734,7 +736,8 @@ def edit_app(tmp_path):
     pump(a, lambda: a.rows)
     yield a
     if a.winfo_exists():
-        a.windows.clear()
+        if a.correction:
+            a.correction.destroy()                                 # nothing to ask when the test ends
         a.quit_app()
 
 
@@ -742,8 +745,7 @@ def _open(a, n):
     a.tree.selection_set(str(n))
     pump(a)
     a.open_correction()
-    w = a.windows[n]
-    w.withdraw()
+    w = a.correction
     pump(a)
     return w
 
@@ -762,8 +764,8 @@ def test_prev_next_move_through_the_pages_in_one_window(edit_app):
     w = _open(a, 1)
     assert str(w.prev_btn.cget('state')) == 'disabled' and str(w.next_btn.cget('state')) == 'normal'
     w.go(1)
-    assert w.page_no == 2 and list(a.windows) == [2] and a.windows[2] is w
-    assert w.head.cget('text').startswith('Page 2 of 3 (') and a._selected_page() == 2
+    assert w.page_no == 2
+    assert w.head.cget('text').startswith('Page 2 of 3') and a._selected_page() == 2
     assert w._orig['page'] == 2 and '"page": 2' in w.editor.get('1.0', 'end-1c')
     w.go(1)
     assert w.page_no == 3 and str(w.next_btn.cget('state')) == 'disabled'
@@ -774,13 +776,6 @@ def test_prev_next_move_through_the_pages_in_one_window(edit_app):
     assert w.page_no == 1 and str(w.prev_btn.cget('state')) == 'disabled'
 
 
-def test_next_shows_the_existing_window_of_that_page_instead_of_duplicating(edit_app):
-    a = edit_app
-    w1, w2 = _open(a, 1), _open(a, 2)
-    w1.go(1)
-    assert w1.page_no == 1 and a.windows == {1: w1, 2: w2}
-
-
 def test_editing_a_unit_saves_an_edit_applies_it_and_marks_its_flags_as_reviewed(edit_app):
     a = edit_app
     w = _open(a, 1)
@@ -789,21 +784,22 @@ def test_editing_a_unit_saves_an_edit_applies_it_and_marks_its_flags_as_reviewed
     uid = next(m['unit'] for m in w._marks if m['kind'] == 'flag')
     old = a.index.units[uid]['text']
     _set_text(w, uid, old + ' (geprüft)')
-    assert w.dirty and 'Unsaved' in w.status.cget('text')
+    assert w.dirty and 'Unsaved' in a.foot.text
     assert w.save() is True
     f = a.project.edits_file
     saved = json.loads(f.read_text(encoding='utf-8'))
     assert saved['units'][uid]['text'] == old + ' (geprüft)' and saved['units'][uid]['base']
     u = a.index.units[uid]
     assert u['text'] == old + ' (geprüft)' and u['ocr_edited'] and u['text_ocrfix'] == old
-    assert not w.dirty and 'Saved 1 unit' in w.status.cget('text')
+    assert not w.dirty and 'Saved 1 unit' in w.said
     after = next(r for r in a.rows if r['page'] == 1)
     assert after['uncertain'] + after['watch'] < before['uncertain'] + before['watch'] and after['human'] > before['human']
     assert all(m['cls'] == 'human' for m in w._marks if m['unit'] == uid and m['kind'] == 'flag')
     review = json.loads(w.editor.get('1.0', 'end-1c'))                 # the editor shows the saved state
     assert next(x for x in review['units'] if x['unit_id'] == uid)['edited'] is True
+    a.messages.pop('pages', None)
     a.reload()                                                          # and the edit survives a reload from disk
-    pump(a, lambda: a.foot.text == '3 pages loaded.')
+    pump(a, lambda: a.messages.get('pages', ('',))[0] == '3 pages loaded.')
     assert a.index.units[uid]['text'] == old + ' (geprüft)'
 
 
@@ -827,10 +823,10 @@ def test_a_forbidden_change_is_refused_and_nothing_is_written(edit_app):
     d['units'][0]['text_raw'] = 'changed'
     w.editor.delete('1.0', 'end')
     w.editor.insert('1.0', json.dumps(d))
-    assert w.save() is False and 'text_raw' in w.status.cget('text') and not a.project.edits_file.exists()
+    assert w.save() is False and 'text_raw' in w.said and not a.project.edits_file.exists()
     w.editor.delete('1.0', 'end')
     w.editor.insert('1.0', '{"units": [')
-    assert w.save() is False and 'not valid JSON' in w.status.cget('text')
+    assert w.save() is False and 'not valid JSON' in w.said
     w.revert()
     assert not w.dirty and json.loads(w.editor.get('1.0', 'end-1c'))['units']
 
@@ -851,11 +847,11 @@ def test_unsaved_changes_are_not_lost_silently(edit_app, monkeypatch):
     _set_text(w, w._orig['units'][0]['unit_id'], 'again')
     answers[0] = True                                         # Save
     w.close()
-    assert a.windows == {} and a.project.edits_file.exists()
+    assert a.correction is None and a.project.edits_file.exists()
     w2 = _open(a, 1)
     _set_text(w2, w2._orig['units'][0]['unit_id'], 'third')
-    monkeypatch.setattr(mb, 'askyesno', lambda *x, **k: False)
-    assert a._can_close_windows() is False
+    answers[0] = None
+    assert a._can_close_windows() is False and w2.winfo_exists()
     w2.revert()
     assert a._can_close_windows() is True
 
@@ -1108,10 +1104,11 @@ def test_accept_a_flag_as_it_is_turns_it_green_and_writes_the_decision(edit_app)
     assert mm['cls'] == 'human' and mm['decision'] == 'accepted'
     after = next(r for r in a.rows if r['page'] == 1)
     assert after['human'] == before['human'] + 1 and after['uncertain'] + after['watch'] == before['uncertain'] + before['watch'] - 1
-    assert 'accepted as it is' in w.status.cget('text') and 'ocr_decisions.json' in w.status.cget('text')
+    assert 'accepted as it is' in w.said and 'ocr_decisions.json' in w.said
     assert 'you decided' in gui_describe(mm)
-    a.reload()                                                       # survives a reload from disk
-    pump(a, lambda: a.foot.text == '3 pages loaded.')
+    a.messages.pop('pages', None)
+    a.reload()
+    pump(a, lambda: a.messages.get('pages', ('',))[0] == '3 pages loaded.')
     assert next(x for x in a.index.page_marks(1) if x['key'] == m['key'])['cls'] == 'human'
 
 
@@ -1187,7 +1184,7 @@ def test_caption_dialog_rereads_and_applies_into_the_review_json(app, monkeypatc
                 if any(u.get('role') == 'caption' for u in app.index.page_review(r['page'])['units']))
     app.tree.selection_set(str(page))
     app.open_correction()
-    w = app.windows[page]
+    w = app.correction
     w.update()
     monkeypatch.setattr(caption_tools, 'read_again', lambda img, box, lang, ocr=None, turn=None: ('37 PITSCHEN OS, PORTAL', 91.0))
     w.open_captions()
@@ -1308,8 +1305,7 @@ def test_scan_settings_before_the_first_run(tmp_path, demo_dir):
     try:
         a.tree.selection_set(a.tree.get_children()[1])
         a.open_row()                                               # what a double click does
-        w = a.scans_window
-        w.withdraw()
+        w = a.screens['scans']
         assert w.selected() == ['demo_0002'] and w.v_layout.get() == 'as the project (spread)'
         w.v_layout.set('single page')
         w.layout_box.event_generate('<<ComboboxSelected>>')
@@ -1317,9 +1313,9 @@ def test_scan_settings_before_the_first_run(tmp_path, demo_dir):
         w.v_picture.set('yes, the whole scan')
         w.picture_box.event_generate('<<ComboboxSelected>>')
         w.v_tilt['P'].set('1,3')                                   # typed, not confirmed with Return
-        assert a.project.scans == {}                               # nothing is stored before OK
-        w.ok_btn.invoke()
-        assert not w.winfo_exists()
+        assert a.project.scans == {}                               # nothing is stored before Save
+        w.save_btn.invoke()
+        assert w.winfo_exists() and not w.unsaved()
         assert Project.load(a.project.root).scans == {'demo_0002': {'layout': 'page', 'picture': 'all', 'straighten': {'P': 1.3}}}
         assert 'single page, picture, straightened 1.3°' in a.tree.item(a.tree.get_children()[1], 'values')[2]
     finally:
@@ -1333,17 +1329,16 @@ def test_scan_settings_of_several_scans_and_bad_values(tmp_path, demo_dir, monke
     a = _fresh(tmp_path, demo_dir)
     try:
         a.open_scans()
-        w = a.scans_window
-        w.withdraw()
+        w = a.screens['scans']
         w.v_tilt['L'].set('steep')
-        w.ok_btn.invoke()
-        assert w.winfo_exists() and 'number of degrees' in w.note.cget('text')
+        w.save_btn.invoke()
+        assert w.winfo_exists() and 'number of degrees' in w.said
         w.v_tilt['L'].set('')
         w.tree.selection_set(['demo_0001', 'demo_0002'])
         pump(a, lambda: w.head.cget('text') == '2 scans')
         w.out_box.invoke()
         assert w.scans == {s: {'leave_out': True} for s in ('demo_0001', 'demo_0002')}
-        w.ok_btn.invoke()
+        w.save_btn.invoke()
         assert w.winfo_exists() and 'Every scan is left out' in said[0]
         w.tree.selection_set(['demo_0001'])
         pump(a, lambda: w.head.cget('text') == 'demo_0001')
@@ -1362,7 +1357,7 @@ def test_a_line_drawn_on_the_preview_measures_the_tilt(tmp_path, demo_dir):
     a = _fresh(tmp_path, demo_dir)
     try:
         a.open_scans()
-        w = a.scans_window
+        w = a.screens['scans']
         pump(a, lambda: w._shown and w._geo)
         side, x, y, wd, h = w._geo[1]
         assert side == 'R'
@@ -1396,8 +1391,8 @@ def test_run_window_says_what_the_scan_settings_change(edit_app):
     w.destroy()
     a.tree.selection_set('3')                                      # a page of the second scan
     a.open_scans()
-    assert a.scans_window.selected() == ['demo_0002']
-    a.scans_window.destroy()
+    assert a.screens['scans'].selected() == ['demo_0002']
+    a.screens['scans'].destroy()
 
 
 def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
@@ -1406,7 +1401,7 @@ def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
     a = _fresh(tmp_path, demo_dir)
     try:
         a.open_scans()
-        w = a.scans_window
+        w = a.screens['scans']
         pump(a, lambda: w._shown and w._geo)
 
         def drag(x1, y1, x2, y2, side=0):
@@ -1453,7 +1448,7 @@ def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
         pump(a, lambda: 'Das Portal' in w.read_lbl.cget('text'))
         w.del_btn.invoke()
         assert len(got()) == 2
-        w._set_zoom(1)                                             # the same place, whatever the zoom and the tilt
+        w.zoomer.zoom_by(1.5)                                             # the same place, whatever the zoom and the tilt
         w._change('straighten', {'L': 2.0})
         w._refresh()
         w.mode_btns['text'].invoke()
@@ -1463,7 +1458,7 @@ def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
         side, x1, y1, x2, y2 = w._to_screen(got()[-1]['box'])
         _, x, y, wd, h = w._geo[0]
         assert side == 'L' and max(abs(x1 - x - .6 * wd), abs(y1 - y - .1 * h), abs(x2 - x - .8 * wd)) < 2
-        w.ok_btn.invoke()
+        w.save_btn.invoke()
         assert len(Project.load(a.project.root).scans['demo_0001']['areas']) == 3
     finally:
         a.quit_app()
@@ -1479,9 +1474,8 @@ def test_scan_settings_ask_before_changes_are_lost(tmp_path, demo_dir, monkeypat
 
     def window():
         a.open_scans()
-        a.scans_window.withdraw()
-        pump(a, lambda: a.scans_window._shown)
-        return a.scans_window
+        pump(a, lambda: a.screens['scans']._shown)
+        return a.screens['scans']
     try:
         w = window()
         w._set_areas([area])
@@ -1496,7 +1490,7 @@ def test_scan_settings_ask_before_changes_are_lost(tmp_path, demo_dir, monkeypat
         answer[0] = True
         w = window()
         w.v_tilt['L'].set('steep')                                 # cannot be saved: the window stays
-        assert w.close() is False and 'number of degrees' in w.note.cget('text')
+        assert w.close() is False and 'number of degrees' in w.said
         w._set_areas([area])
         w.v_tilt['L'].set('1.5')                                   # typed, not confirmed
         assert w.close() and stored() == {'demo_0001': {'straighten': {'L': 1.5}, 'areas': [area]}}
@@ -1534,7 +1528,7 @@ def test_claude_suggests_the_areas_of_a_scan(tmp_path, demo_dir, monkeypatch):
     a = _fresh(tmp_path, demo_dir)
     try:
         a.open_scans()
-        w = a.scans_window
+        w = a.screens['scans']
         assert str(w.claude_btn.cget('state')) == 'disabled'
         pump(a, lambda: w._shown and w._geo)
 
@@ -1591,28 +1585,32 @@ def test_claude_suggests_the_areas_of_a_scan(tmp_path, demo_dir, monkeypatch):
         a.quit_app()
 
 
-def test_all_buttons_of_the_scan_settings_are_in_sight(tmp_path, demo_dir):
+@pytest.mark.parametrize('name', ['scans', 'correct'])
+def test_all_buttons_of_a_screen_are_in_sight(edit_app, name):
     from tkinter import ttk
-    a = _fresh(tmp_path, demo_dir)
-    try:
-        a.open_scans()
-        w = a.scans_window
+    a = edit_app
+    a.deiconify()
+    getattr(a, {'scans': 'open_scans', 'correct': 'open_correction'}[name])()
+    w = a.screens[name]
 
-        def all_of(x):
-            return [x] + [y for c in x.winfo_children() for y in all_of(c)]
-        assert w.minsize()[0] < 1240
-        for size in ((1240, 700), w.minsize()):                      # as opened, and the smallest
-            w.geometry('%dx%d' % size)
-            pump(a, lambda: (w.winfo_width(), w.winfo_height()) == size)
-            t = time.time() + .5
-            pump(a, lambda: time.time() > t)
-            for b in all_of(w):
-                if isinstance(b, (ttk.Button, ttk.Radiobutton, ttk.Checkbutton, ttk.Combobox)) and b.winfo_manager():
-                    x = b.winfo_rootx() - w.winfo_rootx()
-                    name = '%s at %s' % (b.cget('text') if 'text' in b.keys() else b, size)
-                    assert b.winfo_ismapped() and b.winfo_width() >= b.winfo_reqwidth() and 0 <= x <= size[0] - b.winfo_width(), name
-    finally:
-        a.quit_app()
+    def all_of(x):
+        return [x] + [y for c in x.winfo_children() for y in all_of(c)]
+    for size in ((1280, 740), a.minsize()):                          # as opened, and the smallest
+        a.geometry('%dx%d' % size)
+        pump(a, lambda: (a.winfo_width(), a.winfo_height()) == size)
+        t = time.time() + .5
+        pump(a, lambda: time.time() > t)
+        for b in all_of(w):
+            if isinstance(b, (ttk.Button, ttk.Radiobutton, ttk.Checkbutton, ttk.Combobox, ttk.Entry)) and b.winfo_ismapped():
+                x, right = b.winfo_rootx() - w.winfo_rootx(), w.winfo_width()
+                if name == 'scans' and str(b).startswith(str(w.side.inner)):
+                    right = w.side.canvas.winfo_rootx() + w.side.canvas.winfo_width() - w.winfo_rootx()     # the panel's own edge
+                name_ = '%s at %s' % (b.cget('text') if 'text' in b.keys() else b, size)
+                assert b.winfo_width() >= b.winfo_reqwidth() and 0 <= x <= right - b.winfo_width(), name_
+        left = (w.mode_btns['text'] if name == 'scans' else w.prev_btn)
+        assert left.winfo_ismapped() and w.save_btn.winfo_ismapped()
+        if name == 'scans':
+            assert len([b for b in w.tools.winfo_children() if b.winfo_ismapped()]) == 6                   # three tools, three for the zoom
 
 
 def test_strong_markings_colour_the_blocks_by_kind(tmp_path, demo_dir):
@@ -1620,7 +1618,7 @@ def test_strong_markings_colour_the_blocks_by_kind(tmp_path, demo_dir):
     a = _fresh(tmp_path, demo_dir)
     try:
         a.open_scans()
-        w = a.scans_window
+        w = a.screens['scans']
         pump(a, lambda: w._shown and w._geo)
         stem = w._shown[0]
         w._found[stem] = [{'kind': 'text', 'type': 'paragraph', 'id': 'p1-reg-1', 'marked': False, 'box': [.05, .1, .3, .2]},
@@ -1638,7 +1636,7 @@ def test_strong_markings_colour_the_blocks_by_kind(tmp_path, demo_dir):
         assert not look() and not w.legend.winfo_manager() and str(w.strong_box.cget('state')) == 'disabled'
         w.close()
         a.open_scans()
-        assert a.scans_window.v_strong.get() and a.scans_window.legend.winfo_manager()       # as it was left
+        assert a.screens['scans'].v_strong.get() and a.screens['scans'].legend.winfo_manager()       # as it was left
     finally:
         a.quit_app()
 
@@ -1647,7 +1645,7 @@ def test_page_type_decides_what_can_be_marked(tmp_path, demo_dir, capsys):
     a = _fresh(tmp_path, demo_dir)
     try:
         a.open_scans()
-        w = a.scans_window
+        w = a.screens['scans']
         pump(a, lambda: w._shown and w._geo)
 
         def choose(side, text):
@@ -1681,8 +1679,7 @@ def test_scan_settings_prev_and_next(tmp_path, demo_dir):
     a = _fresh(tmp_path, demo_dir)
     try:
         a.open_scans()
-        w = a.scans_window
-        w.withdraw()
+        w = a.screens['scans']
         states = lambda: (str(w.prev_btn.cget('state')), str(w.next_btn.cget('state')))
         assert states() == ('disabled', 'normal') and w.pos_lbl.cget('text') == 'scan 1 of 2'
         pump(a, lambda: 'demo_0002' in w._cache)                   # loaded ahead
@@ -1690,7 +1687,7 @@ def test_scan_settings_prev_and_next(tmp_path, demo_dir):
         w.mode_btns['text'].invoke()
         w.v_tilt['L'].set('steep')
         w.next_btn.invoke()
-        assert w.selected() == ['demo_0001'] and 'number of degrees' in w.note.cget('text')
+        assert w.selected() == ['demo_0001'] and 'number of degrees' in w.said
         w.v_tilt['L'].set('1.5')
         w.next_btn.invoke()
         pump(a)
@@ -1812,8 +1809,7 @@ def test_the_correct_words_step_opens_a_page_with_uncertain_words(app):
     pump(app)
     app.steps['correct'].invoke()
     want = 1 if next(r for r in app.rows if r['page'] == 1)['uncertain'] else next(r['page'] for r in app.rows if r['uncertain'])
-    assert list(app.windows) == [want]
-    app.windows[want].withdraw()
+    assert app.correction.page_no == want
     app.close_project()
     assert all(t.state == 'disabled' and not t.note for t in app.steps.values())
 

@@ -37,7 +37,7 @@ LEFT = 400                       # px: the column with what to do
 class ProcessScreen(Screen):
     """Base: a settings area (``_build_settings``), Start / Stop, a log.  ``_prepare()`` validates, saves the
     settings and returns ``(argument list, command line)`` or None to cancel.  ``unsaved()`` returns the pages whose
-    correction window has unsaved changes: they are not in ``review/`` yet, so a run would not see them."""
+    *Correct words* screen has unsaved changes: they are not in ``review/`` yet, so a run would not see them."""
 
     WHAT = 'run'                # "Wait until the running <WHAT> has finished"
     AREA = ''                   # its settings on the settings screen (gui_settings.AREAS)
@@ -212,7 +212,7 @@ class ProcessScreen(Screen):
     def _check_unsaved(self):
         dirty = self.unsaved()
         return not dirty or messagebox.askyesno(
-            'Unsaved changes', 'Page %s has unsaved changes in its correction window. They are not saved yet, so '
+            'Unsaved changes', 'Page %s has unsaved changes on the Correct words screen. They are not saved yet, so '
                                'this run will not include them.\n\nRun anyway?' % ', '.join(str(n) for n in dirty),
             icon='warning', parent=self)
 
@@ -538,12 +538,12 @@ class RunScreen(ProcessScreen):
             self.warn.configure(text='')
 
     def _check_scan_settings(self):
-        """The pipeline reads the stored scan settings: ask when their window has changes that are not saved."""
-        w = getattr(self.app, 'scans_window', None) if self.mode == 'pipeline' else None
-        if w is None or not w.winfo_exists() or not w.unsaved():
+        """The pipeline reads the stored scan settings: ask when their screen has changes that are not saved."""
+        w = self.app.screens.get('scans') if self.mode == 'pipeline' else None
+        if w is None or not w.unsaved():
             return True
         a = messagebox.askyesnocancel(
-            'Unsaved scan settings', 'The Scan settings window has changes that are not saved, so this run would not use them.\n\n'
+            'Unsaved scan settings', 'The scan settings have changes that are not saved, so this run would not use them.\n\n'
                                      'Save them and run?\n\nNo runs without them, Cancel does not start.', icon='warning', parent=self)
         return a is not None and (not a or w.save())
 
