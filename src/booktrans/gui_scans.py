@@ -28,6 +28,7 @@ SIDE_TEXT = {'L': 'Left page', 'R': 'Right page', 'P': 'Page'}
 MIXED = '(different)'
 TYPE_TEXT = {'': 'automatic', 'text': 'text', 'contents': 'contents'}
 TURN_TEXT = {'': 'runs: auto', 'across': 'runs across', 'up': 'runs up', 'down': 'runs down'}
+FACE_TEXT = {'': 'font: as the book', 'antiqua': 'Antiqua', 'fraktur': 'Fraktur'}
 ROLE_TEXT = {'': 'decide by itself', 'entry': 'entry', 'heading': 'heading', 'caption': 'caption', 'paragraph': 'paragraph', 'footnote': 'footnote'}
 MODES = [('tilt', 'Measure tilt'), ('text', 'Mark text area'), ('picture', 'Mark picture area')]
 MODE_HELP = {'tilt': 'Drag along a line of text to straighten the page.',
@@ -255,12 +256,16 @@ class ScanSettingsWindow(tk.Toplevel):
         self.v_turn = tk.StringVar()
         self.turn_box = ttk.Combobox(a, textvariable=self.v_turn, state='disabled', width=10, values=list(TURN_TEXT.values()))
         self.turn_box.bind('<<ComboboxSelected>>', lambda _e: self._set_turn())
-        self.read_btn = ttk.Button(a, text='Read now', command=self._read_now)
+        self.v_face = tk.StringVar()
+        self.face_box = ttk.Combobox(a, textvariable=self.v_face, state='disabled', width=13, values=list(FACE_TEXT.values()))
+        self.face_box.bind('<<ComboboxSelected>>', lambda _e: self._set_face())
+        self.read_btn = ttk.Button(a, text='Read now', width=8, command=self._read_now)
         self.del_btn = ttk.Button(a, text='Delete area', command=self._delete_area)
-        self.undo_btn = ttk.Button(a, text='Undo', command=self._undo_area)
+        self.undo_btn = ttk.Button(a, text='Undo', width=6, command=self._undo_area)
         for b in (self.undo_btn, self.del_btn, self.read_btn):            # from the right; a narrow window cuts the text, no button
             b.pack(side='right', padx=(6, 0))
-        self.turn_box.pack(side='right', padx=(4, 2))
+        self.face_box.pack(side='right', padx=(4, 2))
+        self.turn_box.pack(side='right', padx=(4, 0))
         self.role_box.pack(side='right', padx=(4, 0))
         self.area_lbl.pack(side='left')
         self.read_lbl = ttk.Label(rf, text=MODE_HELP['tilt'], foreground=MUTED, wraplength=880, justify='left')
@@ -504,6 +509,9 @@ class ScanSettingsWindow(tk.Toplevel):
         self.role_box.configure(state='readonly' if text else 'disabled', values=[ROLE_TEXT[r] for r in ('',) + tuple(roles)])
         self.v_turn.set(TURN_TEXT[a.get('turn') or ''] if text else '')
         self.turn_box.configure(state='readonly' if text else 'disabled')
+        alone = text and not (self._type_at(a['box']) == 'contents' and (a.get('role') or '') in ('', 'entry', 'heading'))
+        self.v_face.set(FACE_TEXT[a.get('face') or ''] if text else '')              # entries are read with their whole table
+        self.face_box.configure(state='readonly' if alone else 'disabled')
         self.read_btn.configure(state='normal' if text else 'disabled')
         self.del_btn.configure(state='normal' if a else 'disabled')
         self.claude_btn.configure(state='normal' if self._shown and not self._asking and self._pages_to_ask() else 'disabled')
@@ -544,6 +552,14 @@ class ScanSettingsWindow(tk.Toplevel):
         items[self._area].pop('turn', None)
         if turn:
             items[self._area]['turn'] = turn
+        self._set_areas(items, self._area)
+
+    def _set_face(self):
+        items = copy.deepcopy(self._areas())
+        face = {v: k for k, v in FACE_TEXT.items()}[self.v_face.get()]
+        items[self._area].pop('face', None)
+        if face:
+            items[self._area]['face'] = face
         self._set_areas(items, self._area)
 
     def _delete_area(self):
@@ -711,8 +727,8 @@ class ScanSettingsWindow(tk.Toplevel):
             if not self.winfo_exists():
                 return
             self._fill_area()
-            if self._current != [stem] or self._area is None or self._areas()[self._area]['box'] != area['box']:
-                return                                      # another area is selected by now
+            if self._current != [stem] or self._area is None or self._areas()[self._area] != area:
+                return                                      # another area is selected by now, or this one was changed
             if err:
                 self.read_lbl.configure(text='Cannot read it: %s' % err, foreground=STATUS_COLORS['fail'])
             elif not lines:

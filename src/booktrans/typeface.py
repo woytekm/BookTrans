@@ -65,6 +65,16 @@ def of_lang(lang):
     return FRAKTUR if is_fraktur(lang) else ANTIQUA
 
 
+def lang_as(face, lang):
+    """The OCR language of a text printed in ``face`` ('antiqua', 'fraktur'; '': as the book) in a book read with ``lang``:
+    ``deu`` and ``deu_latf`` take each other's place, a language added to them (``deu+eng``) stays."""
+    if not face or of_lang(lang) == face:
+        return lang
+    parts = [LANGS[face] if p in LANGS.values() else p for p in str(lang).split('+')]
+    parts = [p for p in parts if not is_fraktur(p)] if face == ANTIQUA else parts
+    return '+'.join(dict.fromkeys(parts if LANGS[face] in parts else [LANGS[face]] + parts))
+
+
 def clean(text, lang):
     """OCR text of a Fraktur model in today's letters: the long s becomes ``s`` (dictionary, translation and search know
     only that), ``<`` and ``>``, which ``deu_latf`` writes for the ligatures ch and ck, become letters (without doubling

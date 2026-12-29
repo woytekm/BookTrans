@@ -97,6 +97,9 @@ def check_areas(items):
         turn = a.get('turn') or ''
         if turn and (turn not in A.TURNS or a['kind'] != 'text'):
             raise ScanSettingsError('the direction of a text area must be one of %s' % ', '.join(A.TURNS))
+        face = a.get('face') or ''
+        if face and (face not in A.FACES or a['kind'] != 'text'):
+            raise ScanSettingsError('the typeface of a text area must be one of %s' % ', '.join(A.FACES))
         try:
             box = [round(float(v), 5) for v in a['box']]
             ok = len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1
@@ -104,7 +107,8 @@ def check_areas(items):
             ok = False
         if not ok:
             raise ScanSettingsError('the box of an area must be left, top, right, bottom as fractions of the scan')
-        out.append(dict({'kind': a['kind'], 'box': box}, **({'role': role} if role else {}), **({'turn': turn} if turn else {})))
+        out.append(dict({'kind': a['kind'], 'box': box}, **({'role': role} if role else {}), **({'turn': turn} if turn else {}),
+                        **({'face': face} if face else {})))
     return out
 
 

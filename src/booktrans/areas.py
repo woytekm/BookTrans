@@ -30,6 +30,7 @@ import numpy as np
 import vertical
 
 KINDS = ('text', 'picture')
+FACES = ('antiqua', 'fraktur')          # what the text of an area is printed in (typeface.TYPEFACES); not given: as the book
 ROLES = ('heading', 'caption', 'paragraph', 'footnote')
 PAGE_TYPES = {'text': ROLES, 'contents': ('entry', 'heading', 'paragraph')}      # a page's type decides what can be marked on it
 ALL_ROLES = tuple(dict.fromkeys(r for roles in PAGE_TYPES.values() for r in roles))
@@ -213,7 +214,7 @@ def regions(areas):
     return [{'bbox': list(a['box']), 'detector': 'marked', 'marked': True, 'type': 'image_or_drawing'} if a['kind'] == 'picture' else
             {'bbox': list(a['box']), 'detector': 'spaced' if a.get('spaced') else 'marked', 'marked': True, 'type': 'text', 'role': a.get('role') or '',
              'text': '', 'ocr_confidence': 0, 'ocr_line_height': 0,
-             **({'turn': a['turn']} if a.get('turn') else {})} for a in areas]
+             **{k: a[k] for k in ('turn', 'face') if a.get(k)}} for a in areas]
 
 
 # ---------------------------------------------------------------- stage 2
@@ -588,6 +589,7 @@ def read_now(path, area, lang, tilt=None, stage_dir=None, scale=2.0):
     from scale import dpi_scale
     from stage1 import load_rgb, scan_dpi
     import typeface
+    lang = typeface.lang_as(area.get('face'), lang)
     typeface.use(lang)
     full = load_rgb(path)
     H, W = full.shape[:2]
