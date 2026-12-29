@@ -26,12 +26,12 @@ from gui_icons import ARCS, ICONS                          # noqa: E402
 OUT = ROOT / 'assets' / 'versio_icons.ttf'
 UNIT = 1000                                          # font units for the field of 24
 WIDTH = 1.5                                          # of the lines, on the field of 24
-PATHS = {                                            # lines; an icon can also have a letter (LETTERS) and thinner lines (FINE)
+PATHS = {                                            # lines; an icon can also have a letter (LETTERS), thinner lines (FINE) and sparks (SPARKS)
     'pipeline': 'M4.5 3.5v17M1.7 17.6 4.5 20.5 7.3 17.6M11.5 2.8h8.5v4.4h-8.5zM11.5 9.8h8.5v4.4h-8.5zM11.5 16.8h8.5v4.4h-8.5zM15.75 7.2v2.6M15.75 14.2v2.6',
     'correct': 'M15.5 6h6.5M15.5 10h4M21.8 13.6l-5.4 5.4-2.5.7.7-2.5 5.4-5.4z',
     'apply': 'M12 3v9M8.5 8.8 12 12.3l3.5-3.5M7 5H5.5A1.5 1.5 0 0 0 4 6.5v13A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 18.5 5H17M8 16h8',
     'translate': 'M10.6 14h4M12.9 12.2 14.7 14 12.9 15.8M16.4 18.2 19.7 9.8 23 18.2M17.6 15.4h4.2',
-    'render': 'M5 3.5h9.5L19 8v12.5H5zM14.5 3.5V8H19M8 11h8M8 17.5h8M8 14.2h5',
+    'render': 'M9.4 3.5H3.2V20.5H16.7V14.6M6.2 11.3h2.8M6.2 14.4h4.6M6.2 17.5h7.5',
     'pages': 'M8 6.5h12M8 12h12M8 17.5h12M4 6.5h.01M4 12h.01M4 17.5h.01',
     'scans': 'M8.5 1.2V11.5h10.6M4.9 4.3H15.5v10.4',
     'glossary': 'M5 18.5V5A1.5 1.5 0 0 1 6.5 3.5H19V17H6.5A1.5 1.5 0 0 0 5 18.5 2 2 0 0 0 7 20.5h12V17M9 7.5h6',
@@ -49,6 +49,8 @@ FRAKTUR_A = (
 LETTERS = {'correct': (FRAKTUR_A, 0.9, 6.4, 1.24), 'translate': (FRAKTUR_A, 0.9, 9.4, 0.92)}       # letter, left, top, size
 O, C, R = 'M{0} 19.8a2 2.6 0 1 0 4 0a2 2.6 0 1 0-4 0', 'M{0} 18.1a2 2.6 0 1 0 0 3.4', 'M{0} 22.4v-5.2h1.7a1.45 1.45 0 0 1 0 2.9h-1.7M{1} 20.1l1.6 2.3'
 FINE = {'scans': (O.format(4.4) + C.format(13.6) + R.format(15.9, 17.5), 1.15)}                     # lines, their width
+
+SPARKS = {'render': ((14.3, 8.1, 4.8), (19.4, 3.9, 2.0), (19.7, 12.7, 1.8))}                        # middle and size of each
 
 
 class Lines(BasePen):
@@ -80,6 +82,15 @@ def stroke(path, width):
     pen = Lines()
     parse_path(path, pen)
     return unary_union([(LineString(p) if len(set(p)) > 1 else Point(p[0])).buffer(width / 2, quad_segs=8) for p in pen.lines])
+
+
+def spark(x, y, size, waist=0.17):
+    """A star with four points and hollow sides, its points as round as the ends of the lines."""
+    pts = []
+    for q in range(4):
+        (ax, ay), (bx, by) = [(math.cos(a), math.sin(a)) for a in (q * math.pi / 2, (q + 1) * math.pi / 2)]
+        pts += [quadraticPointAtT((ax, ay), (waist * (ax + bx), waist * (ay + by)), (bx, by), k / 12) for k in range(12)]
+    return Polygon([(x + size * a, y + size * b) for a, b in pts]).buffer(0.22, quad_segs=4)
 
 
 def letter(path, left, top, size, bolder=0.12):
@@ -139,6 +150,7 @@ def shape(name, width):
         parts.append(letter(*LETTERS[name]))
     if name in FINE:
         parts.append(stroke(*FINE[name]))
+    parts += [spark(*s) for s in SPARKS.get(name, ())]
     return unary_union(parts)
 
 
