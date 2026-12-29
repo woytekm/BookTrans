@@ -21,6 +21,13 @@ def test_the_pictures_show_ink_and_have_one_height():
             assert im.height == primer.sheet()[0]['height'] and im.getextrema()[0] < 90, (k, q)
 
 
+def test_the_printed_x_goes_below_the_line_and_r_does_not():
+    base = primer.sheet()[0]['baseline']
+    for k in ('helmigk', 'springer'):
+        below = [primer.letter(k, q).crop((0, base + 10, primer.letter(k, q).width, primer.sheet()[0]['height'])).getextrema()[0] for q in 'rx']
+        assert below[0] > 150 and below[1] < 90, (k, below)
+
+
 def test_the_long_s():
     for word, want in (('Kunst', 'Kunſt'), ('Wasser', 'Waſſer'), ('das', 'das'), ('sein', 'ſein'), ('schlesisch', 'ſchleſiſch'),
                        ('Ausgestaltung', 'Ausgeſtaltung'), ('Landsberg', 'Landsberg'), ('S', 'S'), ('', '')):

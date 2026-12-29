@@ -4,6 +4,9 @@
     collect.py read OUT NAME PAGE...     read page pictures with Tesseract (model frak2021, which keeps the long and the round s apart)
     collect.py cut OUT NAME              cut the letters out of the pages read, choose the most typical one of each
     collect.py sheet OUT NAME...         write assets/fraktur_letters.png and .json from the letters of these books
+    collect.py add NAME LETTER PAGE WORD X1 Y1 X2 Y2     put one letter into the finished sheet, cut from a word at this place of a page picture:
+                                         for rare letters that ``cut`` did not find or left out (x); has to be done again after ``sheet``.  Letters
+                                         printed as one: E|x|i|ſt|e|n|z
 
 A word is used only when its separate ink shapes match its letters one to one.  Where a word has fewer shapes than letters, the widths say
 which letters are printed as one: that is how the ligatures of a typeface are found.  All cells have the same height of the small letters and
@@ -230,8 +233,39 @@ def sheet(out, names):
     print(pic.size, (ROOT / 'assets/fraktur_letters.png').stat().st_size, 'bytes')
 
 
+def add(name, label, page, text, box):
+    x1, y1, x2, y2 = box
+    grey = np.asarray(Image.open(page).convert('L'))[max(0, y1):y2, max(0, x1):x2]
+    labels, shapes = shapes_of(grey, y2 - y1)
+    parts = text.split('|') if '|' in text else list(text)
+    if len(shapes) != len(parts) or parts.count(label) != 1:
+        sys.exit('%d shapes for the %d letters of %s' % (len(shapes), len(parts), text))
+    w = Word(page, text, 0, y2 - y1, grey, labels, shapes)
+    # the baseline and the height of the small letters come from the others: x itself goes below the line
+    size = small(w, ['' if q == label else q for q in parts])
+    if not size:
+        sys.exit('%s has too few small letters to measure' % text)
+    im = cell(w, shapes[parts.index(label)], size)
+    f = ROOT / 'assets/fraktur_letters'
+    data, old = json.loads(f.with_suffix('.json').read_text(encoding='utf-8')), Image.open(f.with_suffix('.png')).convert('L')
+    t = data['types'][name]
+    if label in t['letters']:
+        sys.exit('%s has this letter' % name)
+    x = max(a + b for a, b, *_ in t['letters'].values()) + 2
+    pic = Image.new('L', (max(old.width, x + im.width), old.height), 255)
+    pic.paste(old, (0, 0))
+    pic.paste(im, (x, t['row'] * data['height']))
+    t['letters'][label] = [x, im.width]
+    pic.quantize(16).save(f.with_suffix('.png'), optimize=True)
+    f.with_suffix('.json').write_text(json.dumps(data, ensure_ascii=False, indent=0).replace('\n', ''), encoding='utf-8')
+    print(name, label, im.size, pic.size)
+
+
 if __name__ == '__main__':
     what, folder, *rest = sys.argv[1:]
+    if what == 'add':
+        add(folder, rest[0], rest[1], rest[2], [int(v) for v in rest[3:7]])
+        sys.exit()
     folder = Path(folder)
     if what == 'read':
         folder.mkdir(parents=True, exist_ok=True)
