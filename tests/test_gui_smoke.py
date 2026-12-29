@@ -2102,3 +2102,12 @@ def test_every_area_fits_the_smallest_window(app):
         assert p.winfo_reqwidth() <= d.scroll.canvas.winfo_width(), (k, p.winfo_reqwidth(), d.scroll.canvas.winfo_width())
         assert p.winfo_reqheight() <= d.scroll.canvas.winfo_height() or d.scroll.bar.winfo_manager(), k       # higher: it is scrolled
         assert d.apply_btn.winfo_rooty() + d.apply_btn.winfo_height() <= app.foot.winfo_rooty()
+
+
+def test_the_program_comes_to_the_front_when_it_starts(monkeypatch):
+    """main() asks for it once the window is there; a window made by a test does not."""
+    got = []
+    monkeypatch.setattr(gui.gui_macos, 'to_front', lambda w, *a: got.append(w))
+    monkeypatch.setattr(gui.MainWindow, 'mainloop', lambda w: (pump(w, lambda: got), w.destroy()))
+    gui.main([])
+    assert len(got) == 1 and isinstance(got[0], gui.MainWindow)

@@ -1,4 +1,5 @@
-"""The title bar of a window on macOS: in the colour of the window, so that no bar is seen (only the three buttons).
+"""Windows on macOS: the title bar in the colour of the window, so that no bar is seen (only the three buttons), and the
+program in front when it starts (``to_front``).
 
 Tk has no option for it, so AppKit is asked through its C interface.  Whatever fails here leaves the usual title bar.
 Content up to the top edge (NSWindowStyleMaskFullSizeContentView) is not used: Tk 8.6 goes on counting from below the bar, so
@@ -55,5 +56,28 @@ def blend_title_bar(top, colour, dark, hide_title=False):
         _send(w, 'setBackgroundColor:', c, types=(C.c_void_p,), res=None)
         _send(w, 'setTitleVisibility:', 1 if hide_title else 0, types=(C.c_long,), res=None)
         return True
+    except (tk.TclError, OSError, AttributeError, C.ArgumentError):
+        return False
+
+
+def to_front(top, again=500):
+    """Show ``top`` above the windows of the other programs and give it the keyboard, as a program just started should.
+
+    macOS does that itself only for an app it started, and not when another program became active while Python was loading;
+    a start from a terminal always stays behind.  At the first try macOS may show the window and leave the keyboard with the
+    other program: tried once more after ``again`` ms, if needed.  -> done?"""
+    if sys.platform != 'darwin' or top.tk.call('tk', 'windowingsystem') != 'aqua':
+        return False
+    try:
+        top.update_idletasks()
+        w = _ns_window(top)
+        app = _send(_class('NSApplication'), 'sharedApplication')
+        _send(app, 'activateIgnoringOtherApps:', True, types=(C.c_bool,), res=None)
+        if w:
+            _send(w, 'makeKeyAndOrderFront:', None, types=(C.c_void_p,), res=None)
+            _send(w, 'orderFrontRegardless', res=None)
+        if again:
+            top.after(again, lambda: None if _send(app, 'isActive', res=C.c_bool) else to_front(top, 0))
+        return bool(w)
     except (tk.TclError, OSError, AttributeError, C.ArgumentError):
         return False
