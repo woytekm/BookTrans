@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.152 — Sparks on the Render icon
+
+- **The *Render* icon in the bar at the left has three sparks**, one large and two small, that rise from the open corner of the sheet: a new edition is made there. Lines and colours are those of the other icons. Nothing has to be done again.
+
 ## 0.151 — A sample of every font in the font settings
 
 - ***Settings › Fonts* shows a sample beside each font**: the default font, bold, italic and the three alt fonts, next to the *…* button. It is written with the two words from the scan above, so that font and print can be compared, and all fonts have the same size.
