@@ -308,6 +308,26 @@ def test_the_project_name_has_its_label_and_a_colour_of_its_own(app, tmp_path, m
     assert app.name_lbl.cget('text') == 'Versio' and str(app.name_lbl.cget('foreground')) == gw.FG
 
 
+def test_the_font_settings_show_words_from_the_scan(app):
+    app.open_settings('project')
+    w = app.screens['settings']
+    assert not w.samples and not w._sampling                                   # only when the fonts are looked at
+    w.show('fonts')
+    pump(app, lambda: w.samples)
+    assert [s[0] for s in w.samples][-1] == 'small' and all(s[1] in app.index.page_by_no for s in w.samples)
+    assert str(w.sample_btn.cget('state')) == 'normal' and len(w.sample_box.winfo_children()) == 2 * len(w.samples)
+    n = w._sampling
+    w.show('text')
+    w.show('fonts')
+    assert w._sampling == n                                                    # the same words when one comes back
+    w.sample_btn.invoke()
+    pump(app, lambda: str(w.sample_btn.cget('state')) == 'normal')
+    assert w._sampling == n + 1 and w.samples
+    app.index = None                                                           # not read yet
+    w.refresh_sample()
+    assert not w.samples and 'Run pipeline' in w.sample_box.winfo_children()[0].cget('text')
+
+
 def test_settings_from_before_the_new_name_are_taken_over(app, tmp_path, monkeypatch):
     old, new = tmp_path / 'old.json', tmp_path / 'new.json'
     old.write_text('{"recent": ["/books/mine"], "scheme": "ink"}')
