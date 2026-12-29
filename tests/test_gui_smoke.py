@@ -1383,6 +1383,9 @@ def test_areas_are_marked_on_the_preview(tmp_path, demo_dir, monkeypatch):
         w.v_turn.set('runs: auto')
         w.turn_box.event_generate('<<ComboboxSelected>>')
         assert 'turn' not in got()[0]
+        w.v_face.set('Antiqua')                                    # the font it is read in
+        w.face_box.event_generate('<<ComboboxSelected>>')
+        assert got()[0]['face'] == 'antiqua' and got()[0]['role'] == 'heading'
         monkeypatch.setattr(areas, 'read_now', lambda path, area, *x: [{'text': 'Das Portal', 'confidence': 91.0}])
         w.read_btn.invoke()
         pump(a, lambda: 'Das Portal' in w.read_lbl.cget('text'))
@@ -1599,7 +1602,7 @@ def test_page_type_decides_what_can_be_marked(tmp_path, demo_dir, capsys):
         assert 'entry' in w.role_box.cget('values') and 'caption' not in w.role_box.cget('values')
         w.v_role.set('entry')
         w.role_box.event_generate('<<ComboboxSelected>>')
-        assert w._areas()[1]['role'] == 'entry'
+        assert w._areas()[1]['role'] == 'entry' and str(w.face_box.cget('state')) == 'disabled'
         w.mode_btns['text'].invoke()
         assert 'one entry' in w.read_lbl.cget('text')
         choose('R', 'automatic')

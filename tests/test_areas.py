@@ -369,3 +369,32 @@ def test_a_caption_on_a_picture_is_flush_where_it_was_printed():
     fig = {'block_id': 'f', 'kind': 'figure', 'role': 'illustration', 'bbox': [90, 10, 900, 600], 'captions': ['c']}
     page = {'width': 1000, 'height': 800, 'blocks': [fig, b], 'layout': {'columns': []}}
     assert layout.caption_geometry(page, dict(b, figure_ids=['f']))[0] == 'left'
+
+
+# ---------------------------------------------------------------- the font of an area (0.138)
+def test_the_language_of_an_area_in_another_font():
+    import typeface as T
+    assert T.lang_as('', 'deu_latf') == T.lang_as('fraktur', 'deu_latf') == 'deu_latf'
+    assert T.lang_as('antiqua', 'deu_latf') == T.lang_as('antiqua', 'deu') == 'deu' and T.lang_as('fraktur', 'deu') == 'deu_latf'
+    assert T.lang_as('antiqua', 'deu_latf+eng') == 'deu+eng' and T.lang_as('fraktur', 'deu+eng') == 'deu_latf+eng'
+    assert T.lang_as('antiqua', 'pol') == 'pol' and T.lang_as('fraktur', 'pol') == 'deu_latf+pol' and T.lang_as('antiqua', 'Fraktur') == 'deu'
+
+
+def test_the_font_of_an_area_is_checked_and_passed_on():
+    box = [.1, .1, .5, .2]
+    s = S.check({'areas': [{'kind': 'text', 'box': box, 'face': 'antiqua'}, {'kind': 'text', 'box': box, 'face': ''}]})
+    assert s['areas'][0]['face'] == 'antiqua' and 'face' not in s['areas'][1]
+    assert json.loads(S.stage1_args(s, 'spread')[-1])[0]['face'] == 'antiqua'
+    assert [r.get('face') for r in A.regions(s['areas'])] == ['antiqua', None]
+    for bad in ({'kind': 'text', 'box': box, 'face': 'gothic'}, {'kind': 'picture', 'box': box, 'face': 'antiqua'}):
+        with pytest.raises(S.ScanSettingsError):
+            S.check({'areas': [bad]})
+
+
+def test_an_area_without_the_data_for_its_font_is_read_like_the_book(monkeypatch):
+    import typeface as T
+    asked = []
+    monkeypatch.setattr(T, 'use', asked.append)
+    assert stage2.area_lang('fraktur', 'deu') == 'deu_latf' and stage2.area_lang(None, 'deu') == 'deu' and asked == ['deu_latf+deu']
+    monkeypatch.setattr(T, 'use', lambda lang: (_ for _ in ()).throw(T.TypefaceError('no data')))
+    assert stage2.area_lang('fraktur', 'deu') == 'deu'

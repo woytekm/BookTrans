@@ -311,6 +311,8 @@ a found picture end at it, as before. The type chosen for an area is final (`set
 line (`areas.list_breaks`; a translation that lost or repeated a mark is set as running text). Text beside an area stays automatic. One text area is one block and is not joined to a neighbour on the page; a paragraph
 at the end of a page can still go on on the next page. Boxes are stored as fractions of the scan before it is divided and straightened.
 Beside the type is the direction (0.126, `turn`): *runs: auto* reads a high and narrow area turned as well and keeps the better reading; *across*, *up* and *down* are final.
+Then the font (0.138, `face`: *as the book*, *Antiqua*, *Fraktur*): the area is read with the OCR language of that typeface (`typeface.lang_as`), whatever
+the book is read with; without its data the area is read like the book, with a warning. Entries of a contents page have no font of their own.
 *◀ Prev* / *Next ▶* or PageUp / PageDown go through the scans.
 *Strong markings* (0.137, off at first, remembered for all projects as `strong_blocks`) draws what was found with solid lines in `FOUND_COLORS`, by
 `areas.block_class`: the kind the block has in the finished document, or, where it is not there (no finished run, a block joined to another), the type

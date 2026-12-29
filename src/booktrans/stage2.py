@@ -51,6 +51,15 @@ def split_at_gaps(ids, d):
     return segs
 
 
+def area_lang(face, lang):
+    """The language an area marked by hand is read with; without the data for its typeface the book's, with a warning."""
+    own=typeface.lang_as(face,lang)
+    if own==lang: return lang
+    try: typeface.use(own+'+'+lang)
+    except typeface.TypefaceError as e:
+        log.info('stage2','  WARNING: area marked as %s is read like the rest of the book: %s' % (face,e)); return lang
+    return own
+
 def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0, psm=6):
     """OCR one coarse region of ``page`` and return line objects in page coordinates.
 
@@ -639,7 +648,7 @@ def main():
             x1,y1,x2,y2=r['bbox']; ocr_page[y1:y2,x1:x2]=paper
             if fullpage is not None:
                 X1,Y1,X2,Y2=[int(round(v*f)) for v in r['bbox']]; ocr_full[Y1:Y2,X1:X2]=paper_full
-        areas_read={id(r): areas.read(page,r['bbox'],a.lang,a.ocr_scale,fullpage,f,r.get('turn') or '') for r in marked}
+        areas_read={id(r): areas.read(page,r['bbox'],area_lang(r.get('face'),a.lang),a.ocr_scale,fullpage,f,r.get('turn') or '') for r in marked}
         for r in p['regions']:
             if r in marked: continue
             if r['type'] not in ('text','heading','caption','text_candidate'):

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.138 — The font of a marked text area
+
+- A **text area marked by hand** can be read in another font than the rest of the book (*Scan settings*, the third list beside the area): *Antiqua* on the title page of a book in Fraktur, or the other way round. *Read now* shows at once which one reads better.
+- Run the pipeline with *Keep finished spreads*: only the scans where you changed a font are read again.
+
 ## 0.137 — Lines that stand alone are not joined, strong block markings
 
 - A **line alone on a page** ("Verlag: …" at the foot of a title page) was taken to go on with the first line of the next page. Both were translated as one text and set on the first page; the second line was missing. Now a line only goes on overleaf when other lines of its size show that it really reaches the edge of the column.
