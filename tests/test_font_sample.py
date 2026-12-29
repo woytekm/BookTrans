@@ -115,3 +115,15 @@ def test_letters_only_from_words_without_a_doubt(tmp_path):
     assert F.doubted(ix) == set() and F.set_capitals(ix)
     (tmp_path / 'ocr_words.json').write_text(json.dumps({'words': {w: ['fix', []] if w[0] == 'A' else None for w in words}}))
     assert F.doubted(ix) == {'Aameruna', 'Aonnema', 'Aerunom'} and F.set_capitals(ix) is None
+
+
+def test_the_words_in_the_fonts(tmp_path):
+    import typeset
+    (tmp_path / 'broken.ttf').write_text('no font')
+    specs = [typeset.library_font('Crimson Text'), typeset.library_font('Libre Bodoni Bold'), None, str(tmp_path / 'broken.ttf')]
+    wide = F.in_fonts(F.WORDS, specs, 600, '#ffffff', '#102030')
+    assert wide[2] is None and wide[3] is None
+    assert wide[0].height == wide[1].height and wide[0].width < wide[1].width <= 600          # one size, the fonts' own widths
+    assert wide[0].getpixel((0, 0)) == (0x10, 0x20, 0x30) and len(wide[0].getcolors(100000)) > 5
+    narrow = F.in_fonts(F.WORDS, specs[:2], 250, '#ffffff', '#102030')
+    assert narrow[1].width <= 250 and narrow[0].height < wide[0].height

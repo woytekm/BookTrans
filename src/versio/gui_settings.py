@@ -10,19 +10,21 @@ glossary folder are stored at once.  ``on_saved(groups)`` gets what was stored: 
 ``prompt``, ``program``.
 """
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import font_sample
 import glossary_store
+import gui_widgets as gw
 from added import ADDED_PAGES, FITTING
 from gui_prompt import PromptEditor
 from gui_foot import Fact
 from gui_screen import Screen
 from gui_theme import SchemePicker
 from gui_widgets import DEFAULT_SCHEME, MUTED, SCHEME_TITLES, SafePhoto, ScrollFrame, STATUS_COLORS, reveal_in_file_manager, run_async
-from project import (BACKGROUNDS, FONT_KEYS, FONT_SETS, LAYOUTS, OCR_LANGS, OCRFIX_MODES, PAGE_POSITIONS, PROVIDERS, RESOLUTIONS,
+from project import (_font_path, BACKGROUNDS, FONT_KEYS, FONT_SETS, LAYOUTS, OCR_LANGS, OCRFIX_MODES, PAGE_POSITIONS, PROVIDERS, RESOLUTIONS,
                      TR_SOURCES, ProjectError, check_params, check_render, check_translation, tiffs_in)
-from typeset import DEFAULT_EXTRA, EXTRA_FONTS, LIBRARY, default_fonts, default_fonts_file, font_spec
+from typeset import DEFAULT_EXTRA, EXTRA_FONTS, Fonts, LIBRARY, default_fonts, default_fonts_file, font_set, font_spec
 
 FONT_DEFAULT = '(default)'           # in the font lists: an empty setting
 SAMPLE_NOTE = {font_sample.SET: '. The book has no such word in capitals: put together from its capital letters',
@@ -271,20 +273,25 @@ class SettingsScreen(Screen):
         self.samples, self._sampled, self._sampling = [], None, 0       # [(kind, page, word, picture)], from this index, the latest request
         self._row(p, 3, 'Font set', ttk.Combobox(p, textvariable=self._var(a, g, 'font_set'), values=FONT_SETS, state='readonly', width=12),
                   'auto: antiqua or fraktur, like the original')
-        self.font_boxes = {}
+        self.font_boxes, self.font_lines, self._line_pics, self._lines_due = {}, {}, {}, None
         r = 4
         for key, label in (('font', 'Default font'), ('bold_font', 'Bold'), ('italic_font', 'Italic')) + tuple(
                 (k + '_font', name) for k, name in EXTRA_FONTS.items()):
             box = ttk.Frame(p)
             kinds = {'font': ('regular',), 'bold_font': ('bold',), 'italic_font': ('italic',)}.get(key, ('bold', 'regular', 'italic'))
-            cb = ttk.Combobox(box, textvariable=self._var(a, g, key), width=36, values=[FONT_DEFAULT] + [n for k in kinds for n in LIBRARY[k]])
+            cb = ttk.Combobox(box, textvariable=self._var(a, g, key), width=27, values=[FONT_DEFAULT] + [n for k in kinds for n in LIBRARY[k]])
             cb.pack(side='left')
             cb.bind('<<ComboboxSelected>>', lambda _e, k=key: self.pick_font(k))
             self.font_boxes[key] = cb
             ttk.Button(box, text='…', width=3, command=lambda k=key: self.browse_font(k)).pack(side='left', padx=(4, 0))
+            self.font_lines[key] = ttk.Label(box, foreground=MUTED)
+            self.font_lines[key].pack(side='left', padx=(14, 0))
             ttk.Label(p, text=label).grid(row=r, column=0, sticky='w', padx=(0, 14), pady=4)
             box.grid(row=r, column=1, columnspan=2, sticky='w', pady=4)
             r += 1
+        for k in ('font_set', *FONT_KEYS):
+            self.vars[g, k].trace_add('write', lambda *_: self.draw_lines_soon())
+        self.scroll.canvas.bind('<Configure>', lambda _e: self.draw_lines_soon(), add='+')
         try:
             names = tuple(font_spec(default_fonts(k)['regular'])[0].rsplit('/', 1)[-1] for k in FONT_SETS[1:])
         except ValueError as e:
@@ -324,6 +331,45 @@ class SettingsScreen(Screen):
         if not found:
             ttk.Label(self.sample_box, text=nothing, foreground=MUTED, wraplength=WRAP - 130, justify='left').pack(anchor='w', pady=4)
         self.sample_btn.configure(state='normal' if found else 'disabled')
+
+        if found:
+            self.draw_lines_soon()                               # the same words in the fonts
+
+    def fonts_entered(self):
+        """key of the setting -> the font that the pages get with what is entered now, or None for one that is not there."""
+        given = {k: str(self._entered('render', k)) for k in FONT_KEYS}
+        paths, gone = {}, set()
+        for k, name in given.items():
+            paths[k] = str(_font_path(name, self.project.root)) if name and name != FONT_DEFAULT else None
+            if paths[k] and not Path(font_spec(paths[k])[0]).is_file():
+                paths[k] = None
+                gone.add(k)
+        doc = self.app.index.doc if self.app.index else {'typeface': self.project.typeface()}
+        try:
+            f = Fonts(paths['font'], paths['bold_font'], paths['italic_font'], paths['f2_font'], font_set(self._entered('render', 'font_set'), doc),
+                      paths['f3_font'], paths['f4_font']).paths
+        except SystemExit:                                       # the default font of the program is missing
+            f = {}
+        styles = {'font': 'regular', 'bold_font': 'bold', 'italic_font': 'italic'}
+        return {k: None if k in gone else f.get(styles.get(k, k[:2])) for k in FONT_KEYS}
+
+    def draw_lines_soon(self):
+        if self._lines_due is None:
+            self._lines_due = self.after(120, self.draw_lines)
+
+    def draw_lines(self):
+        """Beside each font two long words in it: those of the scan above, where they are found."""
+        self._lines_due = None
+        if self.area != 'fonts':                                 # drawn when it is shown
+            return
+        words = [s[2] for s in self.samples]
+        words = [words[0].upper(), words[1]] if len(words) == 2 else font_sample.WORDS
+        first = self.font_lines['font']
+        room = self.scroll.canvas.winfo_width() - (first.winfo_rootx() - self.scroll.inner.winfo_rootx()) - 16
+        fonts = self.fonts_entered()
+        for k, im in zip(fonts, font_sample.in_fonts(words, list(fonts.values()), max(200, room), gw.FG, gw.BG)):
+            self._line_pics[k] = pic = SafePhoto(im, master=self) if im else ''
+            self.font_lines[k].configure(image=pic, text='' if im else 'not found')
 
     def _build_text(self, p):
         a, g = 'text', 'render'
@@ -415,6 +461,7 @@ class SettingsScreen(Screen):
         self.area = area
         self.panels[area].grid()
         self.refresh_sample()
+        self.draw_lines_soon()
         self.scroll.canvas.yview_moveto(0)
         if self.list.selection() != (area,):
             self.list.selection_set(area)

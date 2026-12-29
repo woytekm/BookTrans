@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.151 — A sample of every font in the font settings
+
+- ***Settings › Fonts* shows a sample beside each font**: the default font, bold, italic and the three alt fonts, next to the *…* button. It is written with the two words from the scan above, so that font and print can be compared, and all fonts have the same size.
+- The samples follow what is chosen at once, the font set too. A blank field shows the font that is used for it. Nothing has to be done again.
+
 ## 0.150 — Words from the book in the font settings
 
 - ***Settings › Fonts* shows two long words from the scan**: one in capitals and one in small letters, from a page chosen at random, to compare a font with. *Another page* shows others.

@@ -328,6 +328,29 @@ def test_the_font_settings_show_words_from_the_scan(app):
     assert not w.samples and 'Run pipeline' in w.sample_box.winfo_children()[0].cget('text')
 
 
+def test_the_font_settings_show_each_font(app, tmp_path):
+    from typeset import DEFAULT_EXTRA, library_font
+    app.open_settings('fonts')
+    w = app.screens['settings']
+    pump(app, lambda: w.samples and len(w._line_pics) == 6 and w._lines_due is None)
+    assert all(w.font_lines[k].cget('image') and not w.font_lines[k].cget('text') for k in w.font_boxes)
+    used = w.fonts_entered()
+    assert used['font'] and used['bold_font'] != used['font'] and used['f2_font'] == library_font(DEFAULT_EXTRA['f2'])
+    old = w._line_pics['f3_font']
+    w.vars['render', 'f3_font'].set('Rum Raisin')                              # as it is entered, before it is stored
+    pump(app, lambda: w._line_pics['f3_font'] is not old)
+    assert w.fonts_entered()['f3_font'] == library_font('Rum Raisin')
+    w.vars['render', 'font_set'].set('fraktur')
+    assert w.fonts_entered()['font'] != used['font']
+    w.vars['render', 'f3_font'].set(str(tmp_path / 'gone.ttf'))
+    pump(app, lambda: w.font_lines['f3_font'].cget('text'))
+    assert w.font_lines['f3_font'].cget('text') == 'not found' and w.font_lines['font'].cget('image')
+    w.revert(ask=False)
+    old = w._line_pics['font']
+    app.choose_scheme('paper')                                                 # in the colours of the interface
+    pump(app, lambda: w._line_pics['font'] is not old)
+
+
 def test_settings_from_before_the_new_name_are_taken_over(app, tmp_path, monkeypatch):
     old, new = tmp_path / 'old.json', tmp_path / 'new.json'
     old.write_text('{"recent": ["/books/mine"], "scheme": "ink"}')
