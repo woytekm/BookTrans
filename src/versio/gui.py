@@ -544,7 +544,7 @@ class MainWindow(tk.Tk):
 
     # ------------------------------------------------------------------ projects
     def show_welcome(self):
-        self.name_lbl.configure(text='Versio')
+        self.name_lbl.configure(text='Versio', foreground=gui_widgets.FG)
         self.screen_lbl.configure(text='No project open')
         self.current = 'pages'
         self.rail.select('pages')
@@ -608,7 +608,7 @@ class MainWindow(tk.Tk):
     def _header(self):
         p = self.project
         st = p.status()
-        self.name_lbl.configure(text=p.name)
+        self.name_lbl.configure(text='Project: ' + p.name, foreground=gui_widgets.TITLE)
         folder, home = p.input_dir, str(Path.home())
         short = lambda q: '~' + str(q)[len(home):] if str(q).startswith(home + os.sep) else str(q)
         facts = [Fact('pages', 'Pages', len(self.rows))] if self.rows else []
