@@ -34,21 +34,21 @@ SCHEMES = {
         FG='#ececea', MUTED='#9a9993', SEL_BG='#4a3228', SEL_FG='#fff8f4', CANVAS_BG='#050505',
         ACCENT='#d97757', ACCENT_HOVER='#e58b6d', ON_ACCENT='#1a0d07',
         OK='#7fb685', WARN='#e0a94a', FAIL='#ef7d74', TINT_ATTENTION='#3b1c1a', TINT_WATCH='#33290f', FIND_BG='#5d4e12', FIND_CUR_BG='#94530f',
-        INFO_BG='#141414',
+        INFO_BG='#141414', NEON='#6cc7d1', NEON2='#e98fab',
         JSON_KEY='#7fb4e6', JSON_STR='#90c997', JSON_NUM='#e5a663', JSON_LIT='#bd96dc'),
     'graphite': dict(
         RAIL='#181818', BG='#1f1f1f', PANEL='#333334', HOVER='#3e3e40', OFF='#252525', FIELD='#282829', BORDER='#3a3a3b', LINE='#6a6a6c',
         FG='#e2e2e2', MUTED='#a3a3a3', SEL_BG='#1d4a75', SEL_FG='#ffffff', CANVAS_BG='#161616',
         ACCENT='#4ea1f3', ACCENT_HOVER='#6fb4f7', ON_ACCENT='#04182b',
         OK='#73c08a', WARN='#e2b04f', FAIL='#f58078', TINT_ATTENTION='#4a2528', TINT_WATCH='#453a1c', FIND_BG='#6b5a12', FIND_CUR_BG='#8f4f0c',
-        INFO_BG='#262627',
+        INFO_BG='#262627', NEON='#76c9da', NEON2='#d79be6',
         JSON_KEY='#6db7fe', JSON_STR='#8fd694', JSON_NUM='#f0a860', JSON_LIT='#c893eb'),
     'paper': dict(
         RAIL='#ece8df', BG='#faf8f3', PANEL='#e9e4d9', HOVER='#dfd9cb', OFF='#f3f0e8', FIELD='#fffefc', BORDER='#d8d2c4', LINE='#a39d8f',
         FG='#23221f', MUTED='#65625a', SEL_BG='#8f4427', SEL_FG='#fffffd', CANVAS_BG='#e4dfd3',
         ACCENT='#b5532f', ACCENT_HOVER='#9c4425', ON_ACCENT='#fffffe',
         OK='#2f7d46', WARN='#8a5b00', FAIL='#b83a30', TINT_ATTENTION='#f8dcd6', TINT_WATCH='#f7eac6', FIND_BG='#f6e27a', FIND_CUR_BG='#f3b45c',
-        INFO_BG='#f1ede3',
+        INFO_BG='#f1ede3', NEON='#1c7c89', NEON2='#b0486f',
         JSON_KEY='#1f5f9e', JSON_STR='#2e7541', JSON_NUM='#96540f', JSON_LIT='#7a3fa3')}
 SCHEME_TITLES = {'ink': 'Ink', 'graphite': 'Graphite', 'paper': 'Paper'}
 DEFAULT_SCHEME = 'ink'
@@ -76,6 +76,11 @@ def scheme():
 
 def scheme_colours():
     return list(SCHEMES[_scheme].values())
+
+
+def mix(a, b, t):
+    """The colour between ``a`` (t = 0) and ``b`` (t = 1)."""
+    return '#%02x%02x%02x' % tuple(round(int(a[i:i + 2], 16) * (1 - t) + int(b[i:i + 2], 16) * t) for i in (1, 3, 5))
 
 
 def is_dark():
@@ -375,6 +380,44 @@ class CopyText(tk.Text):
             super().configure(height=max(1, n or 1))
 
 
+def wrapped(label):
+    """A label that breaks its lines at the width it gets.  -> the label (pack it with ``fill='x'``)."""
+    label.bind('<Configure>', lambda e: label.configure(wraplength=max(60, e.width - 2)))
+    return label
+
+
+class ScrollFrame(ttk.Frame):
+    """``inner``: a frame as wide as this one; higher than it, it is scrolled."""
+
+    def __init__(self, master, width=200, height=100):
+        super().__init__(master)
+        self.canvas = tk.Canvas(self, background=BG, highlightthickness=0, borderwidth=0, width=width, height=height)
+        self.bar = ttk.Scrollbar(self, orient='vertical', command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.bar.set, yscrollincrement=20)
+        self.canvas.pack(side='left', fill='both', expand=True)
+        self.inner = ttk.Frame(self.canvas)
+        self._item = self.canvas.create_window(0, 0, window=self.inner, anchor='nw')
+        self.canvas.bind('<Configure>', lambda _e: self._fit())
+        self.inner.bind('<Configure>', lambda _e: self._fit())
+        self.bind_all('<MouseWheel>', self._wheel, add='+')
+
+    def _fit(self):
+        w, h, need = self.canvas.winfo_width(), self.canvas.winfo_height(), self.inner.winfo_reqheight()
+        self.canvas.itemconfigure(self._item, width=w)
+        self.canvas.configure(scrollregion=(0, 0, w, max(h, need)))
+        if need > h + 1 and not self.bar.winfo_manager():
+            self.bar.pack(side='right', fill='y', before=self.canvas)
+        elif need <= h + 1 and self.bar.winfo_manager():
+            self.bar.pack_forget()
+            self.canvas.yview_moveto(0)
+
+    def _wheel(self, e):
+        if not self.winfo_exists() or not str(e.widget).startswith(str(self.inner)) or not self.bar.winfo_manager() \
+                or getattr(e.widget, 'winfo_class', str)() in ('Text', 'Treeview', 'TCombobox'):
+            return
+        self.canvas.yview_scroll(-e.delta if abs(e.delta) < 30 else -e.delta // 40, 'units')
+
+
 def shorten_middle(text, width, measure):
     """``text`` cut in the middle (…) to at most ``width`` pixels; the end, which tells folders apart, gets the larger part."""
     if measure(text) <= width:
@@ -389,54 +432,6 @@ def shorten_middle(text, width, measure):
             hi = n - 1
     head = lo // 4
     return text[:head] + '\u2026' + text[len(text) - (lo - head):] if lo else '\u2026'
-
-
-class InfoBar(tk.Frame):
-    """One line of fields, each with a caption and one value.  The first field takes the room that is left and shortens its
-    value in the middle; the others are as wide as their text, so that nothing ever wraps."""
-
-    def __init__(self, master, on_first=None):
-        super().__init__(master, background=INFO_BG)
-        self.on_first = on_first                       # called on a click on the first value
-        self.fields, self._full = {}, ''
-        self._font = tkfont.nametofont('TkDefaultFont').copy()
-        self._font.configure(size=11 if MAC else 9)
-
-    def show(self, fields):
-        """``fields``: [(key, caption, value, colour or None)]."""
-        for w in self.winfo_children():
-            w.destroy()
-        self.fields = {}
-        self._full = fields[0][2] if fields else ''
-        # the last fields are packed first, from the right: in a narrow window it is the first one that gives way
-        for k in range(len(fields) - 1, -1, -1):
-            key, caption, value, colour = fields[k]
-            f = tk.Frame(self, background=INFO_BG)
-            f.pack(side='right' if k else 'left', fill='both' if not k else 'y', expand=not k)
-            if k:
-                tk.Frame(f, background=BG, width=2).pack(side='left', fill='y')
-            tk.Label(f, text=caption, font=self._font, background=INFO_BG, foreground=MUTED, borderwidth=0).pack(side='left', padx=(8, 4), pady=6)
-            v = tk.Label(f, text=value, font=self._font, background=INFO_BG, foreground=colour or FG, borderwidth=0, anchor='w')
-            v.pack(side='left', padx=(0, 8), fill='x', expand=not k)
-            if not k:
-                v.configure(width=1)                   # its size comes from the bar, not from the text
-                v.bind('<Configure>', lambda e: self._fit(e.width))
-                if self.on_first:
-                    v.configure(cursor='pointinghand' if MAC else 'hand2')
-                    v.bind('<ButtonRelease-1>', lambda _e: self.on_first())
-            self.fields[key] = v
-
-    def _fit(self, width):
-        v = next(reversed(self.fields.values()))       # the first field is made last
-        text = shorten_middle(self._full, width - 2, self._font.measure)
-        if v.cget('text') != text:
-            v.configure(text=text)
-
-    def value(self, key):
-        """The whole value of a field ('' when there is no such field)."""
-        if key not in self.fields:
-            return ''
-        return self._full if key == list(self.fields)[-1] else self.fields[key].cget('text')
 
 
 # ---------------------------------------------------------------- images

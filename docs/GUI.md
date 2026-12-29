@@ -223,7 +223,7 @@ the demo (real `ocrfix.run` output) that the fragments of every mark spell exact
 ## 8. Windows
 
 **Main window** (`gui.py`): menu (File: new/open/recent/close; Project: environment check, pipeline command, reload, show
-folder; Page: OCR correction, find); header with project name, a bar of fields with one value each (`gui_widgets.InfoBar`: scans folder, number and size of the scans, size of the project's own data (`Project.data_bytes`, scans not counted), state of the text, translated, flagged; shown with *Details*); the bar at the left; the page
+folder; Page: OCR correction, find); the name of the book and of the screen that is shown; the bar at the left; the page
 list (page, side, source TIFF, text blocks, figures, then counts per class; sortable; rows tinted red when a page has uncertain
 words, amber when only watch words); right the three JSON views with a search box (Find: highlights all matches, Return = next,
 Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens its correction window.
@@ -234,8 +234,22 @@ says what the files show: a number of things to do, a dot for the next step with
 waits for another step, a turning arc while its program runs (`MainWindow._running_step`); name and remark appear on hover. The icons are
 a font (`gui_icons.py`, `assets/booktrans_icons.ttf`); without it the bar shows numbers.
 **The page** (`gui_pages.PagePicture`) is the first tab beside the list, with the marks of the correction window; before the first run
-it shows the selected scan. Search, *Copy JSON* and the explanation stand below the JSON tabs only. The bar of facts is under *Details*.
-Out of date are: scans that are new or have new settings (1); edits or
+it shows the selected scan. Search, *Copy JSON* and the explanation stand below the JSON tabs only.
+
+**Screens** (0.141, `gui_screen.Screen`): *Run pipeline, Apply to text, Translate, Settings, Glossary* are frames in the main window
+(`MainWindow.screens`, `show_screen`), made when they are first shown; they keep their state until the project is closed. An icon only shows
+its screen; a program starts with the *Start* there. *Correct words, Scan settings* and *Render* still open windows (parts 4 and 5 of
+`design/INTERFACE.md`).
+
+**The foot** (0.141, `gui_foot.py`): everything that reports is here. Row 1: the figures of the screen that is shown (`Screen.figures`, labels
+grey, values bright, warnings coloured, shares with a small bar; what does not fit is counted, "+3"). Row 2: the message of the screen (`status`,
+`Screen.say`), else what is to be done there (`Screen.hint`); amber for a warning, red on a red ground for an error; at the right the next step (a click goes
+there). While a program runs, row 2 has a wheel, what it is doing, a progress bar with percent and time left, on every screen; a new message covers
+that for a few seconds. A click opens all figures, with the folders, and the last messages as text to copy. How far a run is comes from its log
+(`progress.py`; a new or changed log line of a program may need a change there); without a known share only the wheel turns. The time left is
+only given when equal pieces were timed in the same run. In the corner the logo, whose arrow lights up while something runs.
+
+**States of the steps.** Out of date are: scans that are new or have new settings (1); edits or
 decisions newer than `document.corrected.json` (3); texts without a translation or translated from another wording (4); missing page
 images, or older than the document, the translation or the adjustments, or made with other settings (5; `render.py` notes its options
 in `report.json`). A changed prompt of the book counts for 4 as well. Not looked at: changes of the glossary or the translation model. *Correct words* opens the
@@ -255,8 +269,8 @@ dictionaries (present, non-empty and plausible: entry counts, a Hunspell header 
 TIFF count and size, first TIFF opens, free disk space). Statuses `ok`, `warn`, `fail`, `info`; missing OCR-correction data is only
 `info` when the project switched the correction off. No network access.
 
-**Settings** (since 0.123; `gui_settings.SettingsWindow`; Project › *Settings…*, Cmd/Ctrl+comma, *Settings…* in the run, render and glossary
-windows; one per project): every setting that holds for the whole book, each in this one place. At the left the areas, at the right the
+**Settings** (since 0.123; `gui_settings.SettingsScreen`; Project › *Settings…*, Cmd/Ctrl+comma, *Settings…* on the run and glossary
+screens and in the render window): every setting that holds for the whole book, each in this one place. At the left the areas, at the right the
 settings of the chosen one, with a line that says what a change costs: *Project* (input folder, one or two pages on a scan), *Reading*
 (language, scale, OCR scale, edge margin), *OCR correction* (mode, suggestions), *Translation* (engine, model with a hint about the engine's
 default, endpoint and "no thinking" only where the engine uses them, source text, timeout, retries, glossary files), *Prompt* (below), *Fonts* (font set: auto /
@@ -264,20 +278,20 @@ antiqua / fraktur, by the typeface of the original; default font, bold, italic a
 H1 to H8, letter-spacing, word space, paragraph indent, ink), *Fitting* (what a page may change when its text is too long; added pages), *Page and PDF* (page position, background, output DPI,
 final resolution) and *Program* (shared by all books: the central glossary folder, the question about scans that can be read better).
 *Apply* checks all areas (`project.check_params`, `check_translation`, `check_render`) and stores what was changed; with one wrong value nothing is stored
-and its area comes up. *Revert* goes back to what is stored. An area with changes that are not stored has a dot, and closing the window, changing the project
-and a run that would use them ask about them (`ProcessWindow._check_settings`). A font chosen from its list, the input folder and the glossary folder
-are stored at once. `MainWindow._settings_saved` tells the open windows: the render window lays the book out again, the run windows show the
+and its area comes up. *Revert* goes back to what is stored. An area with changes that are not stored has a dot, and closing or changing the project
+and a run that would use them ask about them (`ProcessScreen._check_settings`). A font chosen from its list, the input folder and the glossary folder
+are stored at once. `MainWindow._settings_saved` tells the open windows: the render window lays the book out again, the run screens show the
 new values in their *Settings* line. Reading, OCR and translation settings cannot be changed while the pipeline or the translation runs.
-What is chosen for one run stays in its window; settings of single scans, pages and blocks stay in *Scan settings* and the tabs of the render window.
+What is chosen for one run stays on its screen; settings of single scans, pages and blocks stay in *Scan settings* and the tabs of the render window.
 
-**Run translation** (`gui_run.TranslateWindow`; step 4, Project menu, Cmd/Ctrl+Shift+T): a line with the settings of the project
+**Run translation** (`gui_run.TranslateScreen`; step 4, Project menu, Cmd/Ctrl+Shift+T): a line with the settings of the project
 (*Settings › Translation*) and what is for this run only: *pages* (`3` or `1,4-6`, blank = the whole book), *dry run* (prompts only) and *re-translate*
 (`--force`: ignore cached answers for these pages; with no pages it asks first, since the whole book is sent again).
-Before starting it says, in the window and again in a question, when the translation would not see your work: no
+Before starting it says, on the screen and again in a question, when the translation would not see your work: no
 `document.corrected.json`, or `review/unit_edits.json` / `ocr_decisions.json` newer than it (press *Apply to text*
 first); and it asks about unsaved correction windows like the other runs. Live log, Stop; at the end the header shows
 "Translated N of M" and "Flagged K". A page run keeps the other pages' translations (translate.py merges, section 7 of
-`TRANSLATION.md`). One run window per project: pipeline, OCR correction and translation never run at the same time.
+`TRANSLATION.md`). Pipeline, OCR correction and translation never run at the same time (`ProcessScreen._other_runs`); the other screens can be looked at meanwhile.
 
 **Translation prompt** (*Settings › Prompt*, also *Project › Translation prompt…*; `gui_prompt.PromptEditor`): the prompt and the rules of
 this book, each on a tab with *Back to the default text*. Says how many texts were made with another prompt; the translation window repeats it
@@ -286,7 +300,7 @@ and asks before a run of the whole book.
 **Input folder** of an existing project: shown in the header (path, TIFF count and size, or "folder not found") and at the top
 of *Run pipeline*; changed in *Settings › Project* (`gui_dialogs.change_input_dir`,
 `Project.set_input_dir`). Before it changes it shows how many TIFFs the new folder holds and, when the project already has a
-pipeline result, that the result came from the old folder: run without `--resume` (the run window switches to *Everything from scratch*) or clear the
+pipeline result, that the result came from the old folder: run without `--resume` (the screen switches to *Everything from scratch*) or clear the
 project data first, since `--resume` keeps spreads by TIFF name (`Project.input_change_warnings`).
 
 **Edge margin** (*Settings › Reading*, `params.edge_margin`, `booktrans.py --edge-margin`; since
@@ -344,7 +358,7 @@ Zoom with +, − or Ctrl/Cmd and the wheel; dashed outlines show what the last r
 
 **What to process** (*Run pipeline*, since 2026-11-20): *Everything from scratch* (deletes the result folder first),
 *Keep finished spreads* (`--resume`: new scans get stages 1-3, stage 4 onwards is redone for all), *Redo changed pages:* (since 0.117; the list is
-filled in by `RunWindow._find_changed`: scans read by an older version and scans with new settings, without those left out) or *Keep finished
+filled in by `RunScreen._find_changed`: scans read by an older version and scans with new settings, without those left out) or *Keep finished
 spreads, but redo:* a list of scans (`--redo`): their `stages/<scan>` folders are deleted and run again, the others are
 kept - after a detection fix, or a setting such as the edge margin that only matters for a few scans. The field takes scan
 names or numbers with ranges (`0010, 0012-0014`, `10,12-14`, `scan_0012-scan_0014`; `spreads.select`); *Choose…* opens a
@@ -357,12 +371,12 @@ German text comes out different it is translated again, its corrections are carr
 (`gui_run.OutdatedDialog`): *Redo them* selects *Redo changed pages*, *Cancel* changes
 nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.booktrans_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
 
-**Start all stages** (*Run pipeline*, since 0.96; `RunWindow.start_all`): the pipeline as chosen in the window, which ends with the OCR
+**Start all stages** (*Run pipeline*, since 0.96; `RunScreen.start_all`): the pipeline as chosen there, which ends with the OCR
 correction, then `translate.py` for the whole book with the translation settings (cached and unchanged texts are not sent again).
 `_ready_to_translate` asks and checks everything first: settings, also those not saved yet, the Claude program, how many texts will be sent and why when that may surprise (since 0.102, `Project.translation_notes`), a source without
 the OCR correction. When edits or decisions were saved during the pipeline, `ocrfix.py run` comes in between. Without a `document.corrected.json` newer than `document.json` (the pipeline skips the correction when
 the dictionaries are missing) it stops there; with the correction switched off `--raw` is passed. The stages run in
-`ProcessWindow._start`; one that fails or is stopped ends the run, and the main window is reloaded once, at the end. Uncertain
+`ProcessScreen._start`; one that fails or is stopped ends the run, and the main window is reloaded once, at the end. Uncertain
 words do not hold it up: after a correction, *Apply to text* and *Translate* do only their texts again.
 
 **Clear project data** (`gui_dialogs.ClearDataDialog`, Project menu; `Project.data_parts` / `Project.clear_data`): removes the
@@ -451,7 +465,7 @@ Page tab has a table of what the whole book is set with (0.125, `gui_widgets.Fac
 *Spaced* `<sp>` (Sperrsatz), *Wide* `<sp2>` (letters far apart, as on title pages; 0.119), *Sup* `<sup>` (a note number), *Centre* `<c>` (on their own lines, centred) - or, with *Plain*, removes the tags inside the
 selection; without a selection *Centre*, *Plain* and the heading sizes go for the whole text; *Save text* lays it out. The row *Font* (since 0.101) has *Alt font 1* `<f2>` (*Font B* before), *Alt font 2* `<f3>`, *Alt font 3* `<f4>` and *Default font*, which takes them off a selection, also in the middle of a longer marking, and leaves the other tags. The tags can also be typed. The alternative fonts are chosen in *Settings › Fonts*; blank they are Archivo Narrow Bold, Libre Bodoni Bold and Rum Raisin. The font fields list the bundled fonts by name (`typeset.LIBRARY`; *(default)* empties the field) and *…* takes a file; either is applied at once, with the other values of the tab, a typed value with *Apply*.
 
-**Glossary window** (since 2026-11-18; `gui_glossary.py`; Project > *Glossary…*, `Cmd/Ctrl+Shift+G`): the central glossary
+**Glossary** (since 2026-11-18, a screen since 0.141; `gui_glossary.py`; Project > *Glossary…*, `Cmd/Ctrl+Shift+G`): the central glossary
 folder (shared by all books) with *Change…* / *Show*. *Only when it means* (0.113) is for a German word with a second meaning (`TRANSLATION.md`). Tab *Entries*: every row of the book's layer (`review/glossary.csv`) and
 of the central files, searchable, filter by layer, rows hidden by an earlier definition in grey; *Add…*, *Edit…* (double-click),
 *Delete*, *Promote to central*, *Import name list…*. Tab *Candidates*: the harvested names and terms the glossary lacks (German,
@@ -486,9 +500,9 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `macos/make_app.py`, `macos/launcher.c` | - | makes BookTrans.app; the starter loads Python into its own process (a started `python3.12` would be Python.app, with Python's name and icon) and runs `gui.py`; sets `PATH`, the log file and `BOOKTRANS_APP` |
 | `assets/BookTrans.icns` | - | the icon of BookTrans.app (`assets/make_icon.py`, needs `iconutil`) |
 | `assets/booktrans_icon_busy.png` | - | the same with a stopwatch, while something is running (`gui_widgets.show_busy`; also for work of a window's thread, `run_async`, that takes over 0.8 s) |
-| `assets/booktrans_icon.png` | - | the window / Dock icon (`assets/make_icon.py` draws it; `gui.set_app_icon`) |
+| `assets/booktrans_icon.png` | - | the window / Dock icon (`assets/make_icon.py` draws it from the paths in `make_icon_font.py`, needs `fontTools` and `shapely`; `gui.set_app_icon`) |
 | `glossary_store.py`, `glossary_harvest.py` | yes | the central glossary (user folder, project layer, rejections, import) and the harvest of candidates from a translation |
-| `gui_glossary.py` | no | the glossary window |
+| `gui_glossary.py` | no | `GlossaryScreen` |
 | `text_edits.py` | yes | human corrections of the translation, keyed by the German text, set over `translations.json` |
 | `claude_areas.py` | yes | the areas of a page suggested by Claude: measuring the tilt, the question, drawing the rectangles to the print |
 | `claude_page.py` | yes | a page read by Claude: what is sent, the checked answer, merging it into the paragraphs |
@@ -497,19 +511,22 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui.py` | no | main window, menu, page list, JSON tabs, recent projects |
 | `workflow.py` | yes | the state of the five steps: done, next, waiting |
 | `gui_dialogs.py` | no | new project, environment window, command dialog |
-| `gui_settings.py` | no | `SettingsWindow`: all settings of the project; `summary`: a line of them for the run windows |
+| `gui_settings.py` | no | `SettingsScreen`: all settings of the project; `summary`: a line of them for the run screens |
 | `gui_prompt.py` | no | `PromptEditor`: the translation prompt and rules of one book (*Settings › Prompt*) |
 | `gui_word.py` | no | the word window: correct the marked words of a page one after another |
 | `gui_correction.py` | no | the OCR correction window: page image with marks (editor in stage C); `compose_marks` needs only PIL |
 | `forward.py` | yes | forward autocorrect: the later flags with the same OCR word get a human's correction |
 | `unit_edits.py` | no | the edit store: hash-tied edits, `apply_edits`, `validate_review` (also used by `ocrfix.py run --edits`) |
-| `gui_run.py` | no | `ProcessWindow` (Start/Stop, live log); `RunWindow`: Run pipeline, mode `ocrfix`: Apply to text (stage 5 only); `TranslateWindow`: Run translation; `RenderRunWindow`: Render book |
+| `gui_run.py` | no | `ProcessScreen` (Start/Stop, live log); `RunScreen`: Run pipeline, mode `ocrfix`: Apply to text (stage 5 only); `TranslateScreen`: Run translation; `RenderRunWindow`: Render book |
 | `render_session.py` | yes | the render preview: load, lay out, draw a page at any scale, block under a point, adjustments, book settings |
 | `view_state.py` | yes | how the render window was left, per project |
 | `gui_render.py` | no | the render window (page list, page view, Book / Page / Block tabs) |
 | `gui_textblock.py` | no | the text window: the translation of one block, its formatting, the German original |
 | `gui_widgets.py` | no | colours, `JsonView` (read-only JSON with colouring and search), `run_async`, helpers |
 | `gui_rail.py`, `gui_icons.py` | no | the bar at the left; its icons as a font |
+| `gui_screen.py` | no | `Screen`: a screen of the main window |
+| `gui_foot.py` | no | the foot: figures, messages, progress, the logo |
+| `progress.py` | yes | how far a program is, from the lines it logs |
 | `gui_pages.py` | no | the picture of the selected page in the main window |
 | `gui_theme.py` | no | the look: ttk theme with drawn controls, change of the colour scheme, `SchemePicker` |
 | `gui_macos.py` | no | the title bar in the colour of the window (macOS) |
@@ -527,8 +544,8 @@ without a real book.
 | **B** | word boxes: stage 2 keeps `words` per line, `docmodel.py` passes them on (document schema 1.1), `pageindex.line_box` maps a mark to word boxes, with the estimate as fallback; the demo gets words | **done** 2026-11-17 |
 | **C** | the correction window: image with marks (**done**), prev/next page (**done**), JSON editor with validation and save to `review/unit_edits.json` (**done**), click a mark to find the word (**done**), find box in the editor (**done**), accept / replace / accept everywhere for a flag and accept-all on a page (**done**, `ocr_decisions.py`); next/previous mark (**done** 0.61, word window); open: mark list, accept a candidate with one key, page status (todo / reviewed) | mostly done |
 | **D** | `unit_edits.apply_edits` in `ocrfix.py run --edits` (**done**; staleness by hash; `booktrans.py --edits`, passed by the GUI); open: accept-a-candidate writes a `resolution` into `ocr_review.json`, the **Re-run OCR correction** button (**done** 2026-11-17: header button, Project menu, Cmd/Ctrl+Shift+O; the run window in mode `ocrfix` runs `project.ocrfix_command()` = `ocrfix.py run <book>/document.json [--aggressive] [--no-suggest] --edits … --decisions …`, seconds instead of a stage-4-onwards run; asks first when a correction window has unsaved changes) | partly done |
-| **E** | run the pipeline from the GUI (**done** 2026-11-17: `gui_run.RunWindow`, `project.PipelineRun`; parameters edited in the window and saved to `project.json`, live log, Stop, `--resume`, reloads the result when done); open: progress per stage, backup of `ocr_review.json` before a destructive run | partly done |
-| **F** | run the translation from the GUI (**done** 2026-11-18: translation settings in `project.json`, `TranslateWindow`, pages and dry run per run, stale-correction warning, summary in the header); open: translation review (German and Polish side by side, flags), anything the first real use shows is missing | started |
+| **E** | run the pipeline from the GUI (**done** 2026-11-17: `gui_run.RunScreen`, `project.PipelineRun`; parameters edited in the window and saved to `project.json`, live log, Stop, `--resume`, reloads the result when done); open: progress per stage, backup of `ocr_review.json` before a destructive run | partly done |
+| **F** | run the translation from the GUI (**done** 2026-11-18: translation settings in `project.json`, `TranslateScreen`, pages and dry run per run, stale-correction warning, summary in the header); open: translation review (German and Polish side by side, flags), anything the first real use shows is missing | started |
 | **G** | render from the GUI (**done** 2026-11-18: render window with the rebuilt page beside the scan, checks, book settings, page and block adjustments, Render book with PDF; ADR-022); open: editing the translation of a block from the render window, a preview of one block's alternatives, keyboard shortcuts for the tabs | done |
 
 Acceptance for stage B: on a project with words, every mark of the demo lands on the box of its word; on one without, the GUI

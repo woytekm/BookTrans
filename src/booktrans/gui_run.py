@@ -1,76 +1,89 @@
-"""Run windows: start a pipeline program as a subprocess and show its output live.
+"""Run screens: start a pipeline program as a subprocess and show its output live.
 
-The settings of the book are not here but in the settings window (``gui_settings.py``): each window shows its part of them in
+The settings of the book are not here but in the settings screen (``gui_settings.py``): each screen shows its part of them in
 a line, with a button that opens them, and asks about changes there that are not stored before it starts.
 
-``RunWindow`` runs ``booktrans.py``; its mode ``ocrfix`` runs only stage 5
+``RunScreen`` runs ``booktrans.py``; its mode ``ocrfix`` runs only stage 5
 (``ocrfix.py run``, ``project.ocrfix_command``): the saved edits and decisions of the GUI go into
 ``document.corrected.json`` in seconds, without redoing stage 4.
 
-``TranslateWindow`` runs ``translate.py`` -> ``translation/translations.json``, for the whole book or some pages.
+``TranslateScreen`` runs ``translate.py`` -> ``translation/translations.json``, for the whole book or some pages.
 
 ``RenderRunWindow`` runs ``render.py`` with the project's render settings and adjustments -> ``render/`` (page images,
-comparisons, layout and report; optionally ``book.pdf``), for the whole book or some pages.
+comparisons, layout and report; optionally ``book.pdf``), for the whole book or some pages.  It still has a window of its own, with a foot.
 
-*Start all stages* in the pipeline window runs the pipeline (with its OCR correction) and then the translation, one after the
-other (``RunWindow.start_all``).
+*Start all stages* on the pipeline screen runs the pipeline (with its OCR correction) and then the translation, one after the
+other (``RunScreen.start_all``).
 
-All share ``ProcessWindow``: Start / Stop, live log, elapsed time, ``on_done`` when the run ends."""
+All share ``ProcessScreen``: what to do at the left with Start / Stop, the live log at the right, ``on_done`` when the run ends.
+How far it is (``progress.py``) and how it ended is shown in the foot of the window."""
 import time
 import shlex
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from gui_widgets import CopyText, MUTED, STATUS_COLORS, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font, show_busy
+from gui_foot import Fact, Foot
+from gui_screen import Screen
+from gui_widgets import (CopyText, MUTED, STATUS_COLORS, ScrollFrame, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font, show_busy,
+                         wrapped)
 from gui_settings import summary
 from project import PipelineRun, ProjectError, check_params, check_render, check_translation, tiffs_in
+from progress import Progress, about, clock, is_problem
 import spreads
 
+LEFT = 400                       # px: the column with what to do
 
-class ProcessWindow(tk.Toplevel):
-    """Base: a settings area (``_build_settings``), Start / Stop / Close, a log.  ``_prepare()`` validates, saves the
+
+class ProcessScreen(Screen):
+    """Base: a settings area (``_build_settings``), Start / Stop, a log.  ``_prepare()`` validates, saves the
     settings and returns ``(argument list, command line)`` or None to cancel.  ``unsaved()`` returns the pages whose
     correction window has unsaved changes: they are not in ``review/`` yet, so a run would not see them."""
 
-    WHAT = 'run'                # "Stop the <WHAT> and close this window?"
-    AREA = ''                   # its settings in the settings window (gui_settings.AREAS)
+    WHAT = 'run'                # "Wait until the running <WHAT> has finished"
+    AREA = ''                   # its settings on the settings screen (gui_settings.AREAS)
+    KIND = ''                   # of its program (progress.Progress)
+    mode = ''
 
-    def __init__(self, master, project, title, on_done=None, unsaved=None):
-        super().__init__(master)
+    def __init__(self, master, app, project, on_done=None, unsaved=None):
+        super().__init__(master, app)
         self.project = project
-        self.app = getattr(master, 'app', master)          # the main window (RenderRunWindow belongs to the render window)
         self.on_done = on_done
         self.unsaved = unsaved or (lambda: [])
         self.run = None
-        self.started = 0.0
+        self.started, self.took = 0.0, None
+        self.progress = None                       # of the program that runs or ran last
+        self.state = 'not started'                 # and how it ended
         self.stages, self.stage = [], 0            # several programs in a row (_start): [(name, function -> (cmd, line) or None)]
-        self.title(title)
-        self.geometry('900x720')
         self.controls = []
 
-        f = ttk.Frame(self, padding=10)
+        f = ttk.Frame(self, padding=(18, 4, 12, 2))
         f.pack(fill='both', expand=True)
-        self._build_settings(f)
-        self.warn = CopyText(f, foreground=STATUS_COLORS['warn'])
-        self.warn.pack(fill='x', pady=(2, 6))
-
-        bar = ttk.Frame(f)
-        bar.pack(fill='x')
+        f.rowconfigure(0, weight=1)
+        f.columnconfigure(1, weight=1)
+        left = ttk.Frame(f)
+        left.grid(row=0, column=0, sticky='ns', padx=(0, 16))
+        bar = ttk.Frame(left)
+        bar.pack(side='bottom', fill='x', pady=(10, 4))
+        scroll = ScrollFrame(left, width=LEFT)
+        scroll.pack(fill='both', expand=True)
+        self._build_settings(scroll.inner)
+        self.warn = CopyText(scroll.inner, foreground=STATUS_COLORS['warn'])
+        self.warn.pack(fill='x', pady=(12, 6), padx=(0, 8))
         self.start_btn = ttk.Button(bar, style='Accent.TButton', text='Start', command=self.start)
         self.start_btn.pack(side='left')
         self._build_start(bar)
         self.stop_btn = ttk.Button(bar, text='Stop', command=self.stop, state='disabled')
         self.stop_btn.pack(side='left', padx=6)
-        self.state = ttk.Label(bar, text='not started')
-        self.state.pack(side='left', padx=10)
-        ttk.Button(bar, text='Close', command=self.close).pack(side='right')
 
-        self.last = ttk.Label(f, text='', foreground=MUTED)
-        self.last.pack(anchor='w', pady=(6, 2))
         box = ttk.Frame(f)
-        box.pack(fill='both', expand=True)
-        self.log = tk.Text(box, wrap='none', font=mono_font(-1), bg=TEXT_BG, fg=TEXT_FG, insertbackground=TEXT_FG,
-                           selectbackground=SEL_BG, selectforeground=SEL_FG, relief='flat', state='disabled', padx=6, pady=4)
+        box.grid(row=0, column=1, sticky='nsew')
+        self.log = tk.Text(box, wrap='none', font=mono_font(-1), bg=TEXT_BG, fg=TEXT_FG, insertbackground=TEXT_FG, width=20, height=5,
+                           selectbackground=SEL_BG, selectforeground=SEL_FG, relief='flat', highlightthickness=0, state='disabled', padx=10, pady=8)
+        self.log.tag_configure('warn', foreground=STATUS_COLORS['warn'])
+        self.log.tag_configure('fail', foreground=STATUS_COLORS['fail'])
+        self.log.tag_configure('head', foreground=MUTED)
+        self.log.tag_configure('empty', foreground=MUTED)
+        self.log.tag_raise('sel')
         ys = ttk.Scrollbar(box, orient='vertical', command=self.log.yview)
         xs = ttk.Scrollbar(box, orient='horizontal', command=self.log.xview)
         self.log.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
@@ -79,8 +92,46 @@ class ProcessWindow(tk.Toplevel):
         xs.grid(row=1, column=0, sticky='ew')
         box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
-        self.protocol('WM_DELETE_WINDOW', self.close)
+        self._empty_log('What the program reports appears here.')
         self._warn()
+
+    # ---- the foot
+    def running(self):
+        return self.run is not None and self.run.running
+
+    def now(self):
+        """What the run is doing, for the foot of any screen."""
+        name = self.stages[self.stage][0] if 0 <= self.stage < len(self.stages) else ''
+        return '%s: %s' % (name or self.TITLE, self.progress.what if self.progress else 'starting')
+
+    def time_left(self):
+        left = self.progress.left() if self.progress else None
+        return clock(time.time() - self.started) if left is None else about(left)
+
+    def figures(self):
+        if self.progress is None:
+            return self._idle_figures()
+        facts = [Fact(k.lower(), k, v, 'warn' if k in ('Flagged', 'Uncertain') and v else None) for k, v in self.progress.counts.items()]
+        facts.append(Fact('elapsed', 'Time', clock(self.took if self.took is not None else time.time() - self.started)))
+        if self.progress.warnings:
+            facts.append(Fact('warnings', 'Warnings', self.progress.warnings, 'warn'))
+        return facts
+
+    def _idle_figures(self):
+        return []
+
+    def hint(self):
+        return self.app.step_hint(self.NAME)
+
+    def _tell(self):
+        """The foot shows how far the run is."""
+        self.app.refresh_foot()
+
+    def _empty_log(self, text=''):
+        self.log.configure(state='normal')
+        self.log.delete('1.0', 'end')
+        self.log.insert('1.0', text, 'empty')
+        self.log.configure(state='disabled')
 
     # ---- for subclasses
     def _build_settings(self, f):
@@ -101,26 +152,39 @@ class ProcessWindow(tk.Toplevel):
 
     # ---- the settings of the book
     def _settings_row(self, f):
-        row = ttk.Frame(f)
-        row.pack(fill='x', pady=(0, 8))
-        ttk.Label(row, text='Settings').pack(side='left', anchor='n', padx=(0, 8), pady=2)
-        self.settings_btn = ttk.Button(row, text='Settings…', command=lambda: self.app.open_settings(self.AREA))
-        self.settings_btn.pack(side='right', anchor='n', padx=(10, 0))
-        self.settings_lbl = ttk.Label(row, text=summary(self.project, self.AREA), foreground=MUTED, wraplength=660, justify='left')
-        self.settings_lbl.pack(side='left', pady=2)
+        self._heading(f, 'Settings')
+        self.settings_lbl = wrapped(ttk.Label(f, text=summary(self.project, self.AREA), foreground=MUTED, justify='left'))
+        self.settings_lbl.pack(fill='x')
+        self.settings_btn = ttk.Button(f, text='Settings\u2026', command=lambda: self.app.open_settings(self.AREA))
+        self.settings_btn.pack(anchor='w', pady=(6, 0))
+
+    @staticmethod
+    def _heading(f, text):
+        ttk.Label(f, text=text, font=('TkDefaultFont', 12, 'bold')).pack(anchor='w', pady=(12 if f.winfo_children()[:-1] else 0, 4))
+
+    @staticmethod
+    def _remark(f, text, pady=(6, 0), padx=0):
+        w = wrapped(ttk.Label(f, text=text, foreground=MUTED, justify='left'))
+        w.pack(fill='x', pady=pady, padx=padx)
+        return w
 
     def settings_changed(self):
         self.settings_lbl.configure(text=summary(self.project, self.AREA))
-        if self.run is None or not self.run.running:
+        if not self.running():
             self._warn()
 
+    def shown(self):
+        if not self.running():
+            self.progress = None                   # the figures are those of the book again, not of the last run
+            self.settings_changed()
+
     def _check_settings(self, *groups):
-        """A run uses the stored settings: ask when the settings window has changes that are not.  -> False to stay."""
-        w = getattr(self.app, 'settings_window', None)
-        if w is None or not w.winfo_exists() or not w.dirty_areas(groups):
+        """A run uses the stored settings: ask when the settings screen has changes that are not.  -> False to stay."""
+        w = self.app.screens.get('settings')
+        if w is None or not w.dirty_areas(groups):
             return True
         a = messagebox.askyesnocancel(
-            'Unsaved settings', 'The Settings window has changes that are not saved, so this run would not use them.\n\n'
+            'Unsaved settings', 'The settings have changes that are not saved, so this run would not use them.\n\n'
                                 'Save them and run?\n\nNo runs without them, Cancel does not start.', icon='warning', parent=self)
         return a is not None and (not a or w.apply())
 
@@ -136,11 +200,14 @@ class ProcessWindow(tk.Toplevel):
             return
         at_end = self.log.yview()[1] >= 0.999
         self.log.configure(state='normal')
-        self.log.insert('end', '\n'.join(lines) + '\n')
+        for line in lines:
+            tag = 'head' if line.startswith(('===', '$ ')) or '] wrap    ===' in line else is_problem(line)
+            self.log.insert('end', line + '\n', tag or ())
+            if self.progress:
+                self.progress.feed(line)
         self.log.configure(state='disabled')
         if at_end:
             self.log.see('end')
-        self.last.configure(text=lines[-1].strip()[:140])
 
     def _check_unsaved(self):
         dirty = self.unsaved()
@@ -150,21 +217,27 @@ class ProcessWindow(tk.Toplevel):
             icon='warning', parent=self)
 
     def start(self):
-        if self.run is not None and self.run.running:
+        if self._other_runs():
             return
         prepared = self._prepare()
         if not prepared:
             return
         self._start([('', lambda: prepared)])
 
+    def _other_runs(self):
+        """True, with a message, when a run is going: they write what the others read, so there is one at a time."""
+        w = self.app.active_run()
+        if w is None or w is self:
+            return w is self
+        self.say('Wait until the running %s has finished, or stop it' % w.WHAT, 'warn')
+        return True
+
     def _start(self, stages):
         """Run the programs of ``stages`` one after the other; each command is made when its turn comes (it can need the
         files of the one before).  A stage without a command (None) is skipped; one that fails ends the run."""
         self.stages, self.stage = list(stages), -1
-        self.log.configure(state='normal')
-        self.log.delete('1.0', 'end')
-        self.log.configure(state='disabled')
-        self.started = time.time()
+        self._empty_log()
+        self.started, self.took, self.progress = time.time(), None, None
         try:
             started = self._next_stage()
         except (OSError, ProjectError) as e:
@@ -173,6 +246,11 @@ class ProcessWindow(tk.Toplevel):
         if started:
             self._set_running(True)
             self.after(150, self._poll)
+
+    def kind(self):
+        """Of the program that runs now (``progress.Progress``)."""
+        name = self.stages[self.stage][0] if 0 <= self.stage < len(self.stages) else ''
+        return {'OCR correction': 'apply', '2/2 Translation': 'translate'}.get(name, self.KIND)
 
     def _next_stage(self):
         """Start the next stage that has something to run.  -> False when there is none."""
@@ -185,22 +263,22 @@ class ProcessWindow(tk.Toplevel):
             cmd, line = prepared
             self._append((['', '=== %s ===' % name] if name else []) + ['$ ' + line, ''])
             self.run = run = PipelineRun(cmd)
+            self.progress = Progress(self.kind())
+            self.app.run_window = self
             show_busy(self, lambda: run.running)
             return True
         return False
 
     def _poll(self):
         run = self.run
-        if run is None:
+        if run is None or not self.winfo_exists():
             return
+        running = run.running                              # asked first: what it wrote before its end is read below
         self._append(run.drain())
-        elapsed = int(time.time() - self.started)
-        if run.running:
-            name = self.stages[self.stage][0]
-            self.state.configure(text='%s  %d:%02d' % ((name or 'running',) + divmod(elapsed, 60)), foreground=STATUS_COLORS['info'])
+        if running:
+            self._tell()
             self.after(200, self._poll)
             return
-        self._append(run.drain())
         rc = run.returncode
         if rc == 0 and not run.stopped and self.stages:
             try:
@@ -210,76 +288,99 @@ class ProcessWindow(tk.Toplevel):
             except (OSError, ProjectError) as e:
                 self._append(['ERROR %s' % e])
                 rc = None
+        self.took = time.time() - self.started
         if run.stopped:
-            text, col = 'stopped after %d:%02d' % divmod(elapsed, 60), STATUS_COLORS['warn']
+            text, level = 'stopped after %s' % clock(self.took), 'warn'
         elif rc == 0:
-            text, col = 'finished in %d:%02d' % divmod(elapsed, 60), STATUS_COLORS['ok']
+            text, level = 'finished in %s' % clock(self.took), 'ok'
         else:
-            text, col = 'FAILED%s after %d:%02d, see the end of the log' % (
-                ('' if rc is None else ' (exit %s)' % rc,) + divmod(elapsed, 60)), STATUS_COLORS['fail']
+            text, level = 'FAILED%s after %s, see the end of the log' % ('' if rc is None else ' (exit %s)' % rc, clock(self.took)), 'fail'
         if self.stages[self.stage][0]:                 # several: which of them ended it
-            text = 'all stages ' + text if col == STATUS_COLORS['ok'] else '%s: %s' % (self.stages[self.stage][0], text)
-        self.state.configure(text=text, foreground=col)
+            text = 'all stages ' + text if level == 'ok' else '%s: %s' % (self.stages[self.stage][0], text)
+        self.state = text
         self._set_running(False)
+        self._ended(level == 'ok')
         self._warn()
+        self.say('%s: %s' % (self.TITLE, text) if not self.stages[self.stage][0] else text[0].upper() + text[1:], level)
         if self.on_done:
             self.on_done()
+
+    def _ended(self, well):
+        """After the last program of a run."""
 
     def stop(self):
         if self.run is not None and self.run.running:
             self.stages = self.stages[:self.stage + 1]          # nothing follows, even if this one just ended by itself
             self.run.stop()
-            self.state.configure(text='stopping…')
+            self.progress.what = 'stopping'
+            self._tell()
 
-    def close(self):
-        if self.run is not None and self.run.running:
-            if not messagebox.askyesno('%s is running' % self.WHAT.capitalize(),
-                                       'Stop the %s and close this window?' % self.WHAT, parent=self):
-                return
+    def destroy(self):
+        if self.running():
             self.run.stop()
-        self.destroy()
+        super().destroy()
 
 
-class RunWindow(ProcessWindow):
+class RunScreen(ProcessScreen):
     """The pipeline (``mode='pipeline'``, booktrans.py) or stage 5 alone (``mode='ocrfix'``)."""
 
-    def __init__(self, master, project, on_done=None, mode='pipeline', unsaved=None, redo='', ask=True, dont_ask=None):
+    def __init__(self, master, app, project, on_done=None, mode='pipeline', unsaved=None, redo='', dont_ask=None):
         self.mode = mode
         self._redo0 = redo              # suggested spreads (the selected page's scan); the choice stays "keep finished"
-        self.WHAT = 'OCR correction' if mode == 'ocrfix' else 'pipeline'
-        self.AREA = 'ocrfix' if mode == 'ocrfix' else 'reading'
-        super().__init__(master, project, ('Apply corrections to the text: %s' if mode == 'ocrfix' else 'Run pipeline: %s') % project.name,
-                         on_done=on_done, unsaved=unsaved)
-        self.question = OutdatedDialog(self, self.outdated, self.choose_changed, dont_ask) \
-            if ask and mode == 'pipeline' and self.outdated else None
+        ocrfix = mode == 'ocrfix'
+        self.NAME, self.KIND = ('apply',) * 2 if ocrfix else ('pipeline',) * 2
+        self.TITLE = 'Apply to text' if ocrfix else 'Run pipeline'
+        self.WHAT = 'OCR correction' if ocrfix else 'pipeline'
+        self.AREA = 'ocrfix' if ocrfix else 'reading'
+        self.question, self._asked, self.dont_ask = None, None, dont_ask
+        super().__init__(master, app, project, on_done=on_done, unsaved=unsaved)
+
+    def shown(self):
+        super().shown()
+        if self.mode != 'pipeline' or self.running():
+            return
+        if self.focus_get() is not self.redo_entry and self.what.get() != 'redo':
+            self.redo.set(self.app.selected_scan() or self._redo0)
+        self.refresh_input()
+        if self.outdated and self.outdated != self._asked and self.app.remembered('ask_outdated', True):       # once for the same scans
+            self._asked = dict(self.outdated)
+            self.question = OutdatedDialog(self, self.outdated, self.choose_changed, self.dont_ask)
+
+    def _idle_figures(self):
+        if self.mode == 'ocrfix':
+            p = self.project
+            return [Fact('mode', 'Correction', p.params['ocrfix']), *self.app.word_figures()]
+        n, done = len(self.stems), self.done
+        facts = [Fact('files', 'Scans', n), Fact('done', 'Read', '%d of %d' % (done, n), None, done / max(n, 1))]
+        if self.changed:
+            facts.append(Fact('redo', 'To redo', len(self.changed), 'warn'))
+        out = sum(1 for v in self.project.scans.values() if v.get('leave_out'))
+        return facts + ([Fact('out', 'Left out', out)] if out else []) + [
+            Fact('type', 'Type', (self.project.typeface() or 'not known yet').capitalize())]
+
+    def _ended(self, well):
+        if well and self.mode == 'pipeline' and self.what.get() == 'scratch':
+            self.what.set('resume')                # the next Start must not delete what was just made
 
     def _build_settings(self, f):
         self.what = tk.StringVar(value='resume' if self.project.status()['processed'] else 'scratch')
         self.redo = tk.StringVar(value=self._redo0)
-        if self.mode == 'pipeline':
-            inp = ttk.Frame(f)
-            inp.pack(fill='x', pady=(0, 4))
-            ttk.Label(inp, text='Input folder').pack(side='left', padx=(0, 8))
-            self.input_lbl = ttk.Label(inp, text='')
-            self.input_lbl.pack(side='left')
-            self.refresh_input()
-        self._settings_row(f)
         if self.mode == 'ocrfix':
-            ttk.Label(f, text='Runs only the OCR correction (stage 5) on %s, with your saved edits and decisions '
-                              '-> document.corrected.json (the file translate.py reads). Stages 1-4 are not touched.'
-                              % (self.project.book_dir() / 'document.json'), foreground=MUTED, wraplength=860,
-                      justify='left').pack(anchor='w', pady=(4, 0))
-        else:
-            face = self.project.typeface()
-            ttk.Label(f, text='OCR language auto: Antiqua (deu) or Fraktur (deu_latf), found from a few scans.%s'
-                              % (' Last run: %s.' % face.capitalize() if face else ''), foreground=MUTED).pack(anchor='w', pady=(4, 0))
-            self._build_what(f)
-            t = self.project.translation
-            ttk.Label(f, text='Start: the pipeline, which ends with the OCR correction. Start all stages: then also the translation of '
-                              'new and changed texts (%s), with the settings in Settings › Translation. Words still marked uncertain are '
-                              'translated as they are; correct them later and only their texts are translated again.'
-                              % ' '.join(x for x in (t['provider'], str(t.get('model') or '').strip()) if x),
-                      foreground=MUTED, wraplength=860, justify='left').pack(anchor='w', pady=(6, 0))
+            self._remark(f, 'Takes your saved edits and decisions into the text: only the OCR correction runs, the scans are not read '
+                            'again. It takes seconds. The translation reads the result, document.corrected.json.', pady=(0, 0))
+            self._settings_row(f)
+            return
+        self._build_what(f)
+        self._settings_row(f)
+        self._heading(f, 'Scans')
+        self.input_lbl = wrapped(ttk.Label(f, text='', justify='left'))
+        self.input_lbl.pack(fill='x')
+        self.refresh_input()
+        t = self.project.translation
+        self._remark(f, 'Start: the pipeline, which ends with the OCR correction. Start all stages: then also the translation of '
+                        'new and changed texts (%s), with the settings in Settings \u203a Translation. Words still marked uncertain are '
+                        'translated as they are; correct them later and only their texts are translated again.'
+                     % ' '.join(x for x in (t['provider'], str(t.get('model') or '').strip()) if x), pady=(12, 0))
 
     def _build_start(self, bar):
         if self.mode == 'pipeline':
@@ -290,29 +391,29 @@ class RunWindow(ProcessWindow):
     def _build_what(self, f):
         """What to process: everything from scratch, keep finished spreads (--resume), or keep them but redo
         those that changed or the ones in the field."""
-        box = ttk.LabelFrame(f, text='What to process', padding=(8, 4))
-        box.pack(fill='x', pady=(6, 0))
-        rows = [('scratch', 'Everything from scratch', 'deletes the previous result first'),
-                ('resume', 'Keep finished spreads', 'new scans are processed; stage 4 onwards is redone (--resume)'),
-                ('changed', 'Redo changed pages:', None),
-                ('redo', 'Keep finished spreads, but redo:', None)]
-        for r, (val, text, note) in enumerate(rows):
-            b = ttk.Radiobutton(box, text=text, value=val, variable=self.what, command=self._warn)
-            b.grid(row=r, column=0, sticky='w')
+        self._heading(f, 'What to process')
+        rows = [('resume', 'Keep finished spreads', 'New scans are read; the rest from joining the pages on is done again.'),
+                ('changed', 'Redo changed pages', None),
+                ('redo', 'Keep finished spreads, but redo:', None),
+                ('scratch', 'Everything from scratch', 'Deletes the previous result first.')]
+        for val, text, note in rows:
+            b = ttk.Radiobutton(f, text=text, value=val, variable=self.what, command=self._warn)
+            b.pack(anchor='w', pady=(4, 0))
             self.controls.append(b)
+            if note:
+                self._remark(f, note, pady=0, padx=(24, 0))
             if val == 'changed':
                 self.changed_btn = b
-            if note:
-                ttk.Label(box, text=note, foreground=MUTED).grid(row=r, column=1, columnspan=2, sticky='w', padx=(8, 0))
-        self.changed_lbl = CopyText(box)
-        self.changed_lbl.grid(row=2, column=1, columnspan=2, sticky='ew', padx=(8, 0))
-        box.columnconfigure(2, weight=1)
-        self.redo_entry = ttk.Entry(box, textvariable=self.redo, width=34)
-        self.redo_entry.grid(row=3, column=1, sticky='w', padx=(8, 0))
-        self.choose_btn = ttk.Button(box, text='Choose\u2026', command=self.choose_spreads)
-        self.choose_btn.grid(row=3, column=2, sticky='w', padx=(6, 0))
-        ttk.Label(box, text='scan names or numbers, ranges allowed: 0010, 0012-0014', foreground=MUTED) \
-            .grid(row=4, column=1, columnspan=2, sticky='w', padx=(8, 0))
+                self.changed_lbl = CopyText(f)
+                self.changed_lbl.pack(fill='x', padx=(24, 8))
+            if val == 'redo':
+                r = ttk.Frame(f)
+                r.pack(fill='x', padx=(24, 0), pady=2)
+                self.redo_entry = ttk.Entry(r, textvariable=self.redo, width=28)
+                self.redo_entry.pack(side='left')
+                self.choose_btn = ttk.Button(r, text='Choose\u2026', command=self.choose_spreads)
+                self.choose_btn.pack(side='left', padx=(6, 0))
+                self._remark(f, 'Scan names or numbers, also ranges: 0010, 0012-0014', pady=0, padx=(24, 0))
         self.controls += [self.redo_entry, self.choose_btn]
         self._find_changed()
         self.redo.trace_add('write', lambda *a: self._on_redo_typed())
@@ -322,7 +423,8 @@ class RunWindow(ProcessWindow):
         ``spreads.outdated_why``), ``resettled`` (their own
         settings changed since; every run that keeps finished spreads redoes these).  Both together, in scan order: ``changed``."""
         p = self.project
-        stems = [t.stem for t in tiffs_in(p.input_dir)]
+        self.stems = stems = [t.stem for t in tiffs_in(p.input_dir)]
+        self.done = sum(spreads.spread_state(p.book_dir(), s) == 'done' for s in stems)
         self.outdated = {s: why for s, why in spreads.outdated_why(p.book_dir(), stems).items() if not (p.scans.get(s) or {}).get('leave_out')}
         self.resettled = p.scans_to_redo()
         self.changed = [s for s in stems if s in self.outdated or s in self.resettled]
@@ -378,7 +480,7 @@ class RunWindow(ProcessWindow):
 
     def refresh_input(self):
         t = tiffs_in(self.project.input_dir)
-        self.input_lbl.configure(text='%s   (%d TIFF file%s)' % (self.project.input_dir, len(t), '' if len(t) == 1 else 's'),
+        self.input_lbl.configure(text='%s\n%d TIFF file%s' % (self.project.input_dir, len(t), '' if len(t) == 1 else 's'),
                                  foreground=STATUS_COLORS['warn'] if not t else '')
         if hasattr(self, 'warn'):
             self._warn()
@@ -437,7 +539,7 @@ class RunWindow(ProcessWindow):
 
     def _check_scan_settings(self):
         """The pipeline reads the stored scan settings: ask when their window has changes that are not saved."""
-        w = getattr(self.master, 'scans_window', None) if self.mode == 'pipeline' else None
+        w = getattr(self.app, 'scans_window', None) if self.mode == 'pipeline' else None
         if w is None or not w.winfo_exists() or not w.unsaved():
             return True
         a = messagebox.askyesnocancel(
@@ -469,8 +571,8 @@ class RunWindow(ProcessWindow):
         return not notes or messagebox.askyesno('Start all stages?', '\n\n'.join(notes) + '\n\nStart?', icon='warning', parent=self)
 
     def start_all(self):
-        """The pipeline as chosen in this window, then the translation of what is new or changed."""
-        if self.run is not None and self.run.running or not self._check_settings('params', 'translation', 'prompt') \
+        """The pipeline as chosen here, then the translation of what is new or changed."""
+        if self._other_runs() or not self._check_settings('params', 'translation', 'prompt') \
                 or not self._ready_to_translate():
             return
         prepared = self._prepare(settings_asked=True)
@@ -532,9 +634,9 @@ class RunWindow(ProcessWindow):
 
 
 class OutdatedDialog(tk.Toplevel):
-    """Opens with the run window when finished scans would be read better now (``outdated``: {scan: why}): redo them, or cancel and go back to
-    the run window as it is.  ``redo()`` only selects the scans; the user still presses Start.  ``dont_ask()``: remember not to
-    open this again, in any project (the run window still offers and lists the scans)."""
+    """Opens with the pipeline screen when finished scans would be read better now (``outdated``: {scan: why}): redo them, or cancel and go back to
+    the run screen as it is.  ``redo()`` only selects the scans; the user still presses Start.  ``dont_ask()``: remember not to
+    open this again, in any project (the screen still offers and lists the scans)."""
 
     def __init__(self, master, outdated, redo, dont_ask=None):
         super().__init__(master)
@@ -557,7 +659,7 @@ class OutdatedDialog(tk.Toplevel):
             'This can affect all further work: words or lines may be missing or in the wrong place, and the correction, the '
             'translation and the rendered pages are made from that text. "Keep finished spreads" keeps it.\n\n'
             'Redo %s with the present version? Your corrections are carried over; the paragraphs that come out different '
-            'are translated again. Nothing runs until you press Start.\n\n"Redo changed pages" in the run window does the same '
+            'are translated again. Nothing runs until you press Start.\n\n"Redo changed pages" does the same '
             'at any time.' % ('it' if one else 'them')))
         self.text.pack(anchor='w', pady=(8, 14))
         bar = ttk.Frame(f)
@@ -578,7 +680,7 @@ class OutdatedDialog(tk.Toplevel):
         self.bind('<Map>', self._modal)
 
     def _modal(self, _event=None):
-        """The run window waits for the answer (a grab is only possible once the window is on the screen)."""
+        """The screen waits for the answer (a grab is only possible once the window is on the screen)."""
         try:
             self.grab_set()
         except tk.TclError:
@@ -636,47 +738,48 @@ class SpreadChooser(tk.Toplevel):
         self.destroy()
 
 
-class TranslateWindow(ProcessWindow):
+class TranslateScreen(ProcessScreen):
     """translate.py with the project's translation settings.  What is chosen here is for one run and not saved; ``pages``
     (e.g. the selected page) preselects a partial run."""
 
+    NAME = KIND = 'translate'
+    TITLE = 'Translate'
     WHAT = 'translation'
     AREA = 'translation'
     mode = 'translate'
 
-    def __init__(self, master, project, on_done=None, unsaved=None, pages='', harvest=False):
+    def __init__(self, master, app, project, on_done=None, unsaved=None, pages='', harvest=False):
         self._pages0 = pages
         self._harvest0 = harvest
-        super().__init__(master, project, 'Run translation: %s' % project.name, on_done=on_done, unsaved=unsaved)
+        super().__init__(master, app, project, on_done=on_done, unsaved=unsaved)
+
+    def _idle_figures(self):
+        t = self.project.translation
+        return [*self.app.translation_figures(), Fact('engine', 'Engine', t['provider']), Fact('model', 'Model', str(t['model']).strip() or 'by default')]
 
     def _build_settings(self, f):
         self.v = {'pages': tk.StringVar(value=self._pages0 or ''), 'dry_run': tk.BooleanVar(value=False),
                   'force': tk.BooleanVar(value=False), 'harvest': tk.BooleanVar(value=bool(self._harvest0))}
-        self._settings_row(f)
+        self._heading(f, 'This run')
         r = ttk.Frame(f)
-        r.pack(fill='x', pady=(2, 0))
-        ttk.Label(r, text='This run:').pack(side='left')
-        ttk.Label(r, text='pages').pack(side='left', padx=(10, 4))
-        pe = ttk.Entry(r, textvariable=self.v['pages'], width=12)
+        r.pack(fill='x')
+        ttk.Label(r, text='Pages').pack(side='left', padx=(0, 8))
+        pe = ttk.Entry(r, textvariable=self.v['pages'], width=16)
         pe.pack(side='left')
-        ttk.Label(r, text='(e.g. 3 or 1,4-6; blank = the whole book)', foreground=MUTED).pack(side='left', padx=(6, 12))
-        dr = ttk.Checkbutton(r, text='dry run (write the prompts, no model calls)', variable=self.v['dry_run'])
-        dr.pack(side='left')
-        r2 = ttk.Frame(f)
-        r2.pack(fill='x', pady=(2, 0))
-        fo = ttk.Checkbutton(r2, text='re-translate: ignore cached answers and ask the model again for these pages',
-                             variable=self.v['force'])
-        fo.pack(side='left', padx=(62, 0))
-        r3 = ttk.Frame(f)
-        r3.pack(fill='x', pady=(2, 0))
-        hv = ttk.Checkbutton(r3, text='collect glossary candidates from the existing translation instead of translating '
-                                      '(names and terms the glossary lacks; review them in Glossary\u2026)',
-                             variable=self.v['harvest'])
-        hv.pack(side='left', padx=(62, 0))
-        self.controls += [pe, dr, fo, hv]
-        ttk.Label(f, text='Result: %s  (answers are cached beside it, so a repeated or interrupted run only translates '
-                          'what changed; a page run keeps the other pages).' % self.project.translations_file,
-                  foreground=MUTED, wraplength=860, justify='left').pack(anchor='w', pady=(6, 0))
+        self._remark(f, 'E.g. 3 or 1,4-6. Blank: the whole book. The other pages keep their translation.', pady=(2, 4))
+        boxes = []
+        for key, text, note in (
+                ('force', 'Translate again', 'Asks the model again, also where an answer is stored.'),
+                ('dry_run', 'Dry run', 'Only writes the prompts; the model is not asked.'),
+                ('harvest', 'Collect glossary candidates', 'Instead of translating: names and terms of the translation that the glossary '
+                                                           'does not have. Review them in Glossary.')):
+            b = ttk.Checkbutton(f, text=text, variable=self.v[key])
+            b.pack(anchor='w', pady=(6, 0))
+            self._remark(f, note, pady=0, padx=(24, 0))
+            boxes.append(b)
+        self.controls += [pe, *boxes]
+        self._settings_row(f)
+        self._remark(f, 'Answers are stored beside the result, so a repeated or interrupted run only translates what changed.', pady=(12, 0))
 
     def _warn(self):
         self.warn.configure(text='\n'.join(self.project.translation_warnings() + self.project.translation_notes()))
@@ -724,41 +827,87 @@ class TranslateWindow(ProcessWindow):
             return None
 
 
-class RenderRunWindow(ProcessWindow):
-    """render.py for the book (or some pages) at the final resolution -> ``<project>/render/``; optionally a PDF."""
+class RenderRunWindow(ProcessScreen):
+    """render.py for the book (or some pages) at the final resolution -> ``<project>/render/``; optionally a PDF.  In a window of its
+    own, with a foot, until the render window is a screen of the main window, too."""
 
+    NAME = KIND = 'render'
+    TITLE = 'Render book'
     WHAT = 'render'
     AREA = 'page'
     mode = 'render'
 
     def __init__(self, master, project, on_done=None, pages=''):
         self._pages0 = pages
-        super().__init__(master, project, 'Render book: %s' % project.name, on_done=on_done)
+        self.window = top = tk.Toplevel(master)
+        top.title('Render book: %s' % project.name)
+        top.geometry('960x600')
+        top.minsize(760, 420)
+        top.protocol('WM_DELETE_WINDOW', self.close)
+        self.foot = Foot(top)
+        self.foot.pack(side='bottom', fill='x')
+        super().__init__(top, master.app, project, on_done=on_done)
+        self.pack(fill='both', expand=True)
+        self.message = ('Ready', None)
+        self._tell()
+
+    def _tell(self):
+        on = self.running()
+        self.foot.figures(self.figures())
+        self.foot.say(*((self.now(), None) if on else self.message))
+        self.foot.progress(on, self.progress.share if on else None, self.time_left() if on else '')
+        self.app.refresh_foot()
+
+    def say(self, text, level=None):
+        self.message = text, level
+        self.foot.note_down(text, level)
+        self._tell()
+
+    def deiconify(self):
+        self.window.deiconify()
+
+    def lift(self):
+        self.window.lift()
+
+    def withdraw(self):
+        self.window.withdraw()
+
+    def close(self):
+        if self.running() and not messagebox.askyesno('Render is running', 'Stop the render and close this window?', parent=self):
+            return
+        self.destroy()
+
+    def destroy(self):
+        super().destroy()
+        self.window.destroy()
+
+    def _idle_figures(self):
+        r = self.project.render_settings
+        return [Fact('dpi', 'DPI', r.get('output_dpi') or 300), Fact('position', 'Pages', r.get('page_position') or 'original'),
+                Fact('background', 'Background', r['background'])]
 
     def _build_settings(self, f):
         r = self.project.render_settings
         self._settings_row(f)
         self.v = {'pages': tk.StringVar(value=''), 'pdf': tk.BooleanVar(value=True),
                   'resolution': tk.StringVar(value=r.get('resolution', 'auto'))}
+        self._heading(f, 'This run')
         g = ttk.Frame(f)
         g.pack(fill='x')
-        ttk.Label(g, text='Pages').grid(row=0, column=0, sticky='w', padx=(0, 6))
+        ttk.Label(g, text='Pages').grid(row=0, column=0, sticky='w', padx=(0, 8))
         pe = ttk.Entry(g, textvariable=self.v['pages'], width=14)
         pe.grid(row=0, column=1, sticky='w')
-        ttk.Label(g, text='as in the page list, e.g. %s or 3-6; blank = the whole book (the layout always covers the book)'
-                          % (self._pages0 or '3'),
-                  foreground=MUTED).grid(row=0, column=2, sticky='w', padx=(8, 0))
-        ttk.Label(g, text='Resolution').grid(row=1, column=0, sticky='w', padx=(0, 6), pady=(4, 0))
+        ttk.Label(g, text='Resolution').grid(row=1, column=0, sticky='w', padx=(0, 8), pady=(6, 0))
         rc = ttk.Combobox(g, textvariable=self.v['resolution'], values=('auto', 'work'), state='readonly', width=8)
-        rc.grid(row=1, column=1, sticky='w', pady=(4, 0))
-        ttk.Label(g, text='auto: full resolution of the scans; work: analysis scale (quick)', foreground=MUTED).grid(
-            row=1, column=2, sticky='w', padx=(8, 0), pady=(4, 0))
-        pc = ttk.Checkbutton(g, text='also write book.pdf (the drawn pages, at the book\u2019s physical size)', variable=self.v['pdf'])
-        pc.grid(row=2, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        rc.grid(row=1, column=1, sticky='w', pady=(6, 0))
+        self._remark(f, 'Pages as in the page list, e.g. %s or 3-6; blank: the whole book. The layout always covers the book. Resolution auto: '
+                        'that of the scans; work: analysis scale, quick.' % (self._pages0 or '3'))
+        pc = ttk.Checkbutton(f, text='Also write book.pdf', variable=self.v['pdf'])
+        pc.pack(anchor='w', pady=(8, 0))
+        self._remark(f, 'The drawn pages, at the physical size of the book.', pady=0, padx=(24, 0))
         self.controls += [pe, rc, pc]
-        ttk.Label(f, text='Result: %s  (page_NNN_X.png, comparisons with the scan, layout.json, report.json). The '
-                          'adjustments of the render window are used.' % self.project.render_dir,
-                  foreground=MUTED, wraplength=860, justify='left').pack(anchor='w', pady=(8, 0))
+        self._remark(f, 'Result: %s (page_NNN_X.png, comparisons with the scan, layout.json, report.json). The adjustments of the render '
+                        'window are used.' % self.project.render_dir, pady=(12, 0))
 
     def _prepare(self):
         if not self._check_settings('render'):

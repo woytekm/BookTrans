@@ -548,7 +548,7 @@ def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolutio
     for s in plan['added']:                            # an empty page with text of a page that is drawn
         if 'instead' in s and s['source'] in idx and s['instead'] not in idx:
             idx.insert(idx.index(s['source']) + 1, s['instead'])
-    for pi in idx:
+    for k, pi in enumerate(idx, 1):
         page = doc['pages'][pi]
         canvas, orig = draw_page(doc, plan, pi, fonts, background, ink, resolution, output_dpi=output_dpi,
                                  position=position or st.get('page_position') or 'original')
@@ -567,6 +567,7 @@ def render(doc, trans, out_dir, fonts, background='paper', ink='auto', resolutio
                 img.save(out_dir / name); names.append(name)
                 if pdf_w:
                     pdf_w.add(img, pdf_dpi or WORK_DPI * output_scale(page, resolution, output_dpi))
+        log.info('render', '[%d/%d] page %d%s drawn' % (k, len(idx), page['page'], page.get('side', '')))
         del canvas, orig
     if tiles:
         compare_strip(tiles).save(out_dir / 'compare.png')

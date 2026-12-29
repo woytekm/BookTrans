@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.141 — A new look, third part: screens and the foot
+
+- **Run pipeline, Apply to text, Translate, Settings and Glossary are screens of the main window** instead of windows. They keep what you chose while you look at another one. The choices are at the left, the log is at the right, with warnings and errors in colour.
+- **The foot of the window** is the one place that reports. The first row has the figures that matter for the screen you are on, the second says what happens or what is to be done, and which step is next (click it to go there). Warnings are amber, errors red. Click the foot for all figures, the folders and the last messages as text to copy. *Details* and the line under the page list are gone; what they said is here.
+- **Progress**: a turning wheel, a bar with percent and the time that is left, for the pipeline, the OCR correction, the translation, the glossary candidates and the final render. A run is seen from every screen.
+- **A new logo** in two soft neon colours, also in the lower right corner; a light goes along its arrow while something runs. For the icon of the Mac app run `python3.12 macos/make_app.py` again.
+- **An icon in the bar only shows its screen**: *Apply to text* starts with *Start* there. While one program runs, the other screens can be looked at but not started.
+- Closing the program or the project **asks** when a program is still running.
+- *Correct words*, *Scan settings* and *Render* still have windows of their own; they are next. Nothing has to be done again.
+
 ## 0.140 — A new look, second part: the bar at the left
 
 - **A bar with icons at the left** instead of the row of steps: *Pages*, the five steps, *Scan settings*, *Glossary* and *Settings*. The name of an icon and how the step stands are shown while the pointer is on it. A **number** says how much there is to do, a **dot** is the next step, a **tick** is done, a dimmed icon waits for an earlier step, and an **arc turns** around a step that is running.

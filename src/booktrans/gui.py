@@ -18,6 +18,7 @@ import gc
 import json
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -34,11 +35,12 @@ except ImportError as e:
 
 from gui_correction import CorrectionWindow          # noqa: E402
 from gui_dialogs import AboutDialog, ClearDataDialog, CommandDialog, EnvWindow, NewProjectDialog, change_input_dir   # noqa: E402
-from gui_run import RunWindow, TranslateWindow                          # noqa: E402
-from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, InfoBar, copy_to_clipboard,   # noqa: E402
+from gui_run import RunScreen, TranslateScreen                          # noqa: E402
+from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, copy_to_clipboard,   # noqa: E402
                          CLASS_COLORS, SafePhoto, human_bytes, redraw_shown, reveal_in_file_manager, run_async)
 import gui_theme                                       # noqa: E402
 import gui_widgets                                     # noqa: E402
+from gui_foot import Fact, Foot                         # noqa: E402
 from gui_pages import PagePicture                       # noqa: E402
 from gui_rail import Rail                              # noqa: E402
 import carry                                           # noqa: E402
@@ -57,6 +59,9 @@ COLUMNS = [('page', 'Page', 44, 'e', 'page'), ('side', '', 26, 'center', 'side')
            ('uncertain', 'Uncertain', 84, 'e', 'uncertain'), ('watch', 'Watch', 60, 'e', 'watch'), ('human', 'Human', 64, 'e', 'human'),
            ('forward', 'Forward', 70, 'e', 'forward')]
 SCAN = 'scan:'                  # row ids of scans not processed yet (pages have their number)
+RUNS = {'pipeline': 'pipeline', 'ocrfix': 'apply', 'translate': 'translate'}     # mode of a run -> its screen
+MESSAGE_SECONDS = 6                    # a new message covers what a run is doing for this long
+
 TABS = [('page', 'Page'), ('model', 'Page model'), ('review', 'Review JSON'), ('marks', 'Marks')]
 TAB_HELP = {
     'page': '',
@@ -198,9 +203,6 @@ class MainWindow(tk.Tk):
             v.add_command(label=title.rstrip('\u2026'), accelerator='%s+%d' % (MOD_LABEL, k + 1), command=command)
             self.bind_all('<%s-Key-%d>' % (MOD, k + 1), lambda _e, c=command: c())
         v.add_separator()
-        self.details_var = tk.BooleanVar(value=bool(self.remembered('details', False)))
-        v.add_checkbutton(label='Details of the project', variable=self.details_var, command=self._show_details)
-        v.add_separator()
         self.scheme_var = tk.StringVar(value=gui_widgets.scheme())
         for name, title in gui_widgets.SCHEME_TITLES.items():
             v.add_radiobutton(label='Colours: %s' % title, value=name, variable=self.scheme_var, command=lambda n=name: self.choose_scheme(n))
@@ -213,8 +215,9 @@ class MainWindow(tk.Tk):
         self.bind_all('<%s-P>' % MOD, lambda _e: self.open_render())
         self.bind_all('<%s-G>' % MOD, lambda _e: self.open_glossary())
         for key, fn in (('n', self.new_project), ('o', self.open_dialog), ('e', self.check_env), ('r', self.reload),
-                        ('comma', self.open_settings), ('f', self.find_in_json)):
+                        ('comma', self.open_settings), ('f', self._find_here)):
             self.bind_all('<%s-%s>' % (MOD, key), lambda _e, fn=fn: fn())
+        self.bind('<%s-s>' % MOD, lambda _e: self.current in self.screens and self.screens[self.current].save())     # this window only
         if not MAC:
             self.bind_all('<Control-q>', lambda _e: self.quit_app())
 
@@ -222,42 +225,34 @@ class MainWindow(tk.Tk):
         """The entries of the bar at the left, in their order: (name, title, what it does)."""
         do = {'pipeline': self.run_pipeline, 'correct': self.correct_words, 'apply': self.rerun_ocrfix,
               'translate': self.run_translation, 'render': self.open_render}
-        return [('pages', 'Pages', lambda: self.tree.focus_set()), *((k, t, do[k]) for k, t in workflow.TITLES),
-                ('scans', 'Scan settings\u2026', self.open_scans), ('glossary', 'Glossary\u2026', self.open_glossary),
-                ('settings', 'Settings\u2026', self.open_settings)]
+        return [('pages', 'Pages', lambda: self.show_screen('pages')), *((k, t, do[k]) for k, t in workflow.TITLES),
+                ('scans', 'Scan settings\u2026', self.open_scans), ('glossary', 'Glossary', self.open_glossary),
+                ('settings', 'Settings', self.open_settings)]
 
     def _build_ui(self):
         places = self._places()
         self.rail = Rail(self, places[:1], places[1:6], places[6:8], places[8:])
         self.rail.pack(side='left', fill='y')
         self.rail.select('pages')
+        self.screens, self.current = {}, 'pages'              # name -> Screen; the one that is shown ('pages': the page list)
+        self.messages = {}                                    # name -> (text, level, when)
+        self.run_window = None                                # the run screen that ran or was opened last
+        self._figures, self._next = [], None
         self.steps = {k: self.rail.buttons[k] for k, _t in workflow.TITLES}
         self.bind('<FocusIn>', lambda e: e.widget is self and self._fill_steps())     # back from another window
         main = ttk.Frame(self)
         main.pack(side='left', fill='both', expand=True)
-
         head = ttk.Frame(main, padding=(18, 4, 14, 10))
         head.pack(fill='x')
         self.name_lbl = ttk.Label(head, text='', font=('TkDefaultFont', 16, 'bold'))
         self.name_lbl.pack(side='left')
-        self.details_btn = ttk.Button(head, text='Details', command=lambda: (self.details_var.set(not self.details_var.get()), self._show_details()))
-        self.details_btn.pack(side='right')
-        self.facts_lbl = ttk.Label(head, text='', foreground=MUTED)
-        self.facts_lbl.pack(side='left', padx=(12, 8), pady=(3, 0))
-
-        self.details = ttk.Frame(main, padding=(18, 0, 14, 10))              # shown on request
-        self.info = InfoBar(self.details, on_first=lambda: self.project and os.path.isdir(self.project.input_dir)
-                            and reveal_in_file_manager(self.project.input_dir))
-        self.info.pack(fill='x')
-        self.path_lbl = ttk.Label(self.details, text='', foreground=MUTED)
-        self.path_lbl.pack(anchor='w', pady=(6, 0))
-
-        sb = ttk.Frame(main, padding=(18, 4, 14, 6))
-        sb.pack(fill='x', side='bottom')
-        self.source_lbl = ttk.Label(sb, text='', foreground=MUTED)
-        self.source_lbl.pack(side='right')
-        self.status_lbl = ttk.Label(sb, text='', foreground=MUTED)
-        self.status_lbl.pack(side='left')
+        self.screen_lbl = ttk.Label(head, text='', foreground=MUTED, font=('TkDefaultFont', 16))
+        self.screen_lbl.pack(side='left', padx=(12, 8))
+        self.foot = Foot(main)
+        self.foot.pack(fill='x', side='bottom')
+        self.stage = ttk.Frame(main)                          # one screen at a time
+        self.stage.pack(fill='both', expand=True)
+        main = self.stage
 
         self.welcome = ttk.Frame(main, padding=(18, 10))                      # instead of the pages while no project is open
         self.info_lbl = ttk.Label(self.welcome, text='', justify='left', wraplength=700)
@@ -282,8 +277,6 @@ class MainWindow(tk.Tk):
         self.tree.configure(yscrollcommand=ys.set)
         self.tree.grid(row=0, column=0, sticky='nsew')
         ys.grid(row=0, column=1, sticky='ns')
-        self.totals = ttk.Label(lf, text='', foreground=MUTED, padding=(18, 6, 6, 2), wraplength=580, justify='left')
-        self.totals.grid(row=1, column=0, columnspan=2, sticky='ew')
         lf.rowconfigure(0, weight=1)
         lf.columnconfigure(0, weight=1)
         self.tree.tag_configure('attention', background=ROW_TINT['attention'], foreground=TREE_FG)
@@ -333,39 +326,113 @@ class MainWindow(tk.Tk):
         self.json_bar.bind('<Configure>', lambda e: self.help_lbl.configure(wraplength=max(200, e.width - 20)))
         self._watch_runs()
 
-    def _show_details(self):
-        """The bar with the facts of the project, on request; remembered."""
-        on = self.details_var.get()
-        if on and self.project:
-            self.details.pack(fill='x', before=self.body)
+    # ------------------------------------------------------------------ the screens and the foot
+    def show_screen(self, name):
+        """Show the page list ('pages') or a screen that was made (``self.screens``)."""
+        if not self.project:
+            return
+        self.foot.close_panel()
+        for w in (self.body, *self.screens.values()):
+            w.pack_forget()
+        self.current = name
+        w = self.screens.get(name)
+        self.screen_lbl.configure(text=w.TITLE if w else 'Pages')
+        self.rail.select(name)
+        if w is None:
+            self.body.pack(fill='both', expand=True, padx=(8, 0))
+            self.tree.focus_set()
         else:
-            self.details.pack_forget()
-        self.details_btn.configure(text='Hide details' if on else 'Details')
-        if on != bool(self.remembered('details', False)):
-            try:
-                self.remember(details=on)
-            except OSError as e:
-                self.status('Could not remember this: %s' % e, 'warn')
+            w.pack(fill='both', expand=True)
+            w.focus_set()
+            w.shown()
+        self.refresh_foot()
+
+    def _open_screen(self, name, make):
+        """Show the screen ``name``, made with ``make()`` the first time."""
+        if name not in self.screens:
+            self.screens[name] = make()
+        self.show_screen(name)
+        self.lift()                                            # asked for from another window
+        return self.screens[name]
+
+    def screen_gone(self, screen):
+        """A screen was closed (``Screen.destroy``)."""
+        name = next((k for k, w in self.screens.items() if w is screen), None)
+        if name is None:
+            return
+        del self.screens[name]
+        if self.run_window is screen:
+            self.run_window = None
+        if self.current == name and self.project:
+            self.show_screen('pages')
+
+    def active_run(self):
+        """The run screen (or the window of the final render) whose program is running, or None."""
+        for w in (self.run_window, getattr(getattr(self, 'render_window', None), 'run_window', None)):
+            if w is not None and w.winfo_exists() and w.run is not None and w.run.running:
+                return w
+        return None
 
     def _running_step(self):
         """The step a program is working on now, or None."""
-        w = getattr(self, 'run_window', None)
-        if w is not None and w.winfo_exists() and w.run is not None and w.run.running:
-            now = w.stages[w.stage][0] if 0 <= w.stage < len(w.stages) else ''
-            return 'translate' if 'transl' in (now or '').lower() else {'ocrfix': 'apply'}.get(w.mode, w.mode)
-        w = getattr(getattr(self, 'render_window', None), 'run_window', None)
-        return 'render' if w is not None and w.winfo_exists() and w.run is not None and w.run.running else None
+        w = self.active_run()
+        return w.kind() if w else None
+
+    def refresh_foot(self):
+        """The foot shows the figures and the message of the screen that is shown.  A run is seen from everywhere; a new message
+        of the screen covers what it is doing for a few seconds."""
+        screen, run = self.screens.get(self.current), self.active_run()
+        self.foot.figures(screen.figures() if screen else self._figures if self.project else [])
+        text, level, when = self.messages.get(self.current, ('', None, 0))
+        if not text and screen:
+            text, level = screen.hint()
+        if run and (screen is run or time.monotonic() - when > MESSAGE_SECONDS):
+            text, level = run.now(), None
+        self.foot.say(text, level)
+        self.foot.progress(bool(run) or getattr(self, '_busy_shown', False), run.progress.share if run and run.progress else None,
+                           run.time_left() if run else '')
+        n = self._next if self.project and self._next and self._next.key != self.current else None
+        self.foot.next_step('%s: %s' % (n.title.rstrip('\u2026'), n.note) if n else '', self.rail.buttons[n.key].invoke if n else None)
 
     def _watch_runs(self, angle=90):
         """The arc on the icon of a running step turns; without a run this only looks twice a second."""
         now = self._running_step()
         for key, b in self.steps.items():
             b.turn(angle if key == now else None)
+        self._ticks = getattr(self, '_ticks', 0) + 1
+        if not now or self._ticks % 5 == 0:
+            self.refresh_foot()
         self.after(80 if now else 500, self._watch_runs, (angle - 12) % 360)
 
+    def step_hint(self, key):
+        """What is to be done in a step, for the foot of its screen."""
+        s = next((s for s in getattr(self, '_found', []) if s.key == key), None)
+        if s is None or not s.note:
+            return '', None
+        return {'todo': ('To do: %s' % s.note, 'warn'), 'done': ('Up to date: %s' % s.note if s.note != 'up to date' else 'Up to date', 'ok'),
+                'wait': ('Comes %s' % s.note, None)}.get(s.state, (s.note.capitalize(), None))
+
+    def word_figures(self):
+        """How many words of the book are marked, by kind."""
+        if not self.rows:
+            return []
+        tot = {k: sum(r[k] for r in self.rows) for k in ('uncertain', 'watch', 'auto', 'human', 'forward')}
+        facts = [Fact(k, k.capitalize(), n, 'warn' if k == 'uncertain' and n else None) for k, n in tot.items()]
+        lost = sum(r['unaligned'] for r in self.rows)
+        return facts + ([Fact('unaligned', 'Without a position', lost, 'warn')] if lost else [])      # not traced to their lines
+
+    def translation_figures(self):
+        return [f for f in self._figures if f.key in ('translated', 'flagged')]
+
+    def selected_scan(self):
+        return self._selected_scan()
+
     # ------------------------------------------------------------------ small helpers
-    def status(self, text, level=None):
-        self.status_lbl.configure(text=text, foreground=STATUS_COLORS.get(level, MUTED))
+    def status(self, text, level=None, screen=None):
+        """A message in the foot, of the screen that is shown or of ``screen`` (seen when that one is shown)."""
+        self.messages[screen or self.current] = text, level, time.monotonic()
+        self.foot.note_down(text, level)
+        self.refresh_foot()
 
     def _menu_state(self):
         on = 'normal' if self.project else 'disabled'
@@ -390,6 +457,9 @@ class MainWindow(tk.Tk):
         for key, b in self.steps.items():
             s = next((s for s in found if s.key == key), None)
             b.show(s.state if s else '', s.note if s else '')
+        self._found = found
+        self._next = next((s for s in found if s.state == 'todo'), None)
+        self.refresh_foot()
 
     @staticmethod
     def _remembered():
@@ -419,14 +489,14 @@ class MainWindow(tk.Tk):
         except OSError as e:
             self.status('Could not remember this: %s' % e, 'warn')
         self.show_scheme(name)
-        w = getattr(self, 'settings_window', None)
-        if w is not None and w.winfo_exists():
-            w.vars['program', 'scheme'].set(name)
+        if 'settings' in self.screens:
+            self.screens['settings'].vars['program', 'scheme'].set(name)
 
     def show_scheme(self, name):
         if name != gui_widgets.scheme():
             gui_theme.set_scheme(self, name)
             self.rail.draw()
+            self.foot.draw()
         self.scheme_var.set(gui_widgets.scheme())
 
     def _dont_ask_outdated(self):
@@ -434,9 +504,8 @@ class MainWindow(tk.Tk):
             self.remember(ask_outdated=False)
         except OSError as e:
             self.status('Could not remember this: %s' % e, 'warn')
-        w = getattr(self, 'settings_window', None)
-        if w is not None and w.winfo_exists():
-            w.vars['program', 'ask_outdated'].set(False)
+        if 'settings' in self.screens:
+            self.screens['settings'].vars['program', 'ask_outdated'].set(False)
 
     def _remember(self, path):
         if RECENT_FILE == HOME_RECENT and is_temporary(path):   # a test project never pushes the user's own out of the list
@@ -458,12 +527,11 @@ class MainWindow(tk.Tk):
     # ------------------------------------------------------------------ projects
     def show_welcome(self):
         self.name_lbl.configure(text='BookTrans')
-        self.facts_lbl.configure(text='No project open', foreground=MUTED)
-        self.path_lbl.configure(text='')
+        self.screen_lbl.configure(text='No project open')
+        self.current = 'pages'
+        self.rail.select('pages')
         self.info_lbl.configure(text='A new project sets up a book: the folder with the scans, the folder for the result and the settings.\n'
                                      'An open project shows its pages here.')
-        self.details.pack_forget()
-        self.details_btn.pack_forget()
         self.body.pack_forget()
         self.welcome.pack(fill='both', expand=True)
         self.picture.show_text('')
@@ -497,11 +565,11 @@ class MainWindow(tk.Tk):
         self._close_windows()
         self.project, self.index, self.rows = None, None, []
         self.tree.delete(*self.tree.get_children())
-        self.totals.configure(text='')
         self.page_lbl.configure(text='')
-        self.source_lbl.configure(text='')
+        self._figures, self._next = [], None
+        self.messages.clear()
         self.show_welcome()
-        self.status('')
+        self.refresh_foot()
         self._menu_state()
 
     def set_project(self, proj):
@@ -510,8 +578,12 @@ class MainWindow(tk.Tk):
         self.edits, self.stale_edits = unit_edits.empty(), []
         self.decisions = ocr_decisions.empty()
         self.tree.delete(*self.tree.get_children())
+        self._figures = []
+        self.messages.clear()
         self._remember(proj.root)
         self._menu_state()
+        self.welcome.pack_forget()
+        self.show_screen('pages')
         self._header()
         self.reload()
 
@@ -519,43 +591,33 @@ class MainWindow(tk.Tk):
         p = self.project
         st = p.status()
         self.name_lbl.configure(text=p.name)
-        self.path_lbl.configure(text=str(p.root))
-        self.welcome.pack_forget()
-        self.details_btn.pack(side='right', before=self.name_lbl)
-        self.body.pack(fill='both', expand=True, padx=(8, 0))
-        self._show_details()
         folder, home = p.input_dir, str(Path.home())
-        fields = [('folder', 'Scans', '~' + folder[len(home):] if folder.startswith(home + os.sep) else folder, None)]
+        short = lambda q: '~' + str(q)[len(home):] if str(q).startswith(home + os.sep) else str(q)
+        facts = [Fact('pages', 'Pages', len(self.rows))] if self.rows else []
         if os.path.isdir(folder):
-            fields += [('files', 'TIFF files', str(st['tiffs']), None), ('size', 'Size', human_bytes(st['tiff_bytes']), None)]
+            facts.append(Fact('files', 'Scans', st['tiffs']))
         else:
-            fields.append(('files', 'Folder', 'not found', STATUS_COLORS['fail']))
-        fields += [('data', 'Project data', '\u2026', None),
-                   ('text', 'Text', ('OCR corrected' if st['corrected'] else 'raw OCR') if st['processed'] else 'not read yet', None)]
+            facts.append(Fact('files', 'Scans', 'folder not found', 'fail'))
+        facts += self.word_figures()
         tr = p.load_translations()
         if tr:
             want = self._translatable()                     # translations of texts that are gone do not count
             done = sum(1 for k, u in tr.items() if (not want or k in want) and str(u.get('pl', '')).strip())
             flagged = sum(1 for u in tr.values() if u.get('flags'))
-            total = len(want)
-            fields.append(('translated', 'Translated', '%d%s' % (done, ' of %d' % total if total else ''), None))
+            facts.append(Fact('translated', 'Translated', '%d of %d' % (done, len(want)) if want else done, None, done / len(want) if want else None))
             if flagged:
-                fields.append(('flagged', 'Flagged', str(flagged), STATUS_COLORS['warn']))
-        else:
-            fields.append(('translated', 'Translated', 'none yet', None))
-
-        val = {f[0]: f[2] for f in fields}
-        facts = ['scans folder not found'] if val.get('files') == 'not found' else ['%s scan%s' % (val['files'], '' if val['files'] == '1' else 's')]
-        if self.rows:
-            facts.append('%d pages' % len(self.rows))
-        if tr:
-            facts.append('%s texts translated' % val['translated'])
-        if 'flagged' in val:
-            facts.append('%s flagged' % val['flagged'])
-        self.facts_lbl.configure(text=' \u00b7 '.join(facts), foreground=STATUS_COLORS['fail'] if val.get('files') == 'not found' else MUTED)
+                facts.append(Fact('flagged', 'Flagged', flagged, 'warn'))
+        elif st['processed']:
+            facts.append(Fact('translated', 'Translated', 'none yet'))
+        facts.append(Fact('text', 'Text', ('OCR corrected' if st['corrected'] else 'raw OCR') if st['processed'] else 'not read yet'))
+        facts.append(Fact('data', 'Project data', '\u2026'))
+        if os.path.isdir(folder):
+            facts.append(Fact('size', 'Size of the scans', human_bytes(st['tiff_bytes'])))
+        facts += [Fact('folder', 'Folder of the scans', short(folder), None, None, True), Fact('root', 'Folder of the project', short(p.root), None, None, True)]
 
         def show(size):
-            self.info.show([f[:2] + (human_bytes(size), None) if f[0] == 'data' and size is not None else f for f in fields])
+            self._figures = [f._replace(value=human_bytes(size)) if f.key == 'data' and size is not None else f for f in facts]
+            self.refresh_foot()
 
         def measured(size, _err):
             if self.project is p and self._header_no == no:             # not for a header drawn since
@@ -581,7 +643,7 @@ class MainWindow(tk.Tk):
         if proj is None:
             return
         keep = self._selected_page()
-        self.status('Loading…')
+        self.status('Loading\u2026', None, 'pages')
 
         def work():
             if not proj.status()['processed']:
@@ -623,7 +685,9 @@ class MainWindow(tk.Tk):
             if err:
                 self.index, self.rows = None, []
                 self._fill_tree([])
-                self.status('Cannot load the result: %s' % err, 'fail')
+                self.status('Cannot load the result: %s' % err, 'fail', 'pages')
+                if self.current != 'pages':
+                    self.status('Cannot load the result: %s' % err, 'fail')
                 for v in self.views.values():
                     v.set_text('Cannot load the result:\n%s' % err)
                 self.picture.show_text('Cannot load the result:\n%s' % err)
@@ -632,7 +696,6 @@ class MainWindow(tk.Tk):
             if res is None:
                 self.index, self.rows = None, []
                 self._fill_scans()
-                self.source_lbl.configure(text='')
                 msg = ('No document.json yet in\n%s\n\nRun the pipeline first: Project › Run pipeline…\n\nA cover, a blank page or a '
                        'crooked scan? Double-click it in the list to set it up first (Project › Scan settings…).' % proj.book_dir())
                 for v in self.views.values():
@@ -640,13 +703,12 @@ class MainWindow(tk.Tk):
                 self.picture.show_text(msg)
                 self.page_lbl.configure(text='')
                 self.help_lbl.configure(text='')
-                self.status(*getattr(self, '_pending_status', None) or ('Nothing to show yet.',))
+                self.status(*getattr(self, '_pending_status', None) or ('The scans are not read yet', None), screen='pages')
                 self._pending_status = None
                 self._menu_state()
                 return
             which, self.index, self.rows, self.edits, self.stale_edits, self.decisions = res
             self._header()                       # again: the translation summary needs the loaded document
-            self.source_lbl.configure(text='Corrected text' if which == 'corrected' else 'Raw OCR text')
             self._fill_tree(self.rows, keep)
             for w in list(self.windows.values()):
                 w.load()
@@ -655,9 +717,9 @@ class MainWindow(tk.Tk):
                 n = len(self.stale_edits)
                 self.status('%d pages loaded.%s The edits of %d paragraph%s not (fully) applied, the OCR text changed: '
                             'Project › Corrections set aside.' % (len(self.rows), self._carried_text(), n,
-                                                                  ' are' if n == 1 else 's are'), 'warn')
+                                                                  ' are' if n == 1 else 's are'), 'warn', 'pages')
             else:
-                self.status('%d pages loaded.%s' % (len(self.rows), self._carried_text()))
+                self.status('%d pages loaded.%s' % (len(self.rows), self._carried_text()), None, 'pages')
 
         run_async(self, work, done)
 
@@ -744,15 +806,19 @@ class MainWindow(tk.Tk):
 
     def why_not_change_blocks(self):
         """Why text blocks cannot be joined or split now (a run is going, unsaved corrections), or None."""
-        for w in (getattr(self, 'run_window', None), getattr(getattr(self, 'render_window', None), 'run_window', None)):
-            if w is not None and w.winfo_exists() and w.run is not None and w.run.running:
-                return 'Wait until the running %s has finished.' % w.WHAT
+        w = self.active_run()
+        if w is not None:
+            return 'Wait until the running %s has finished.' % w.WHAT
         dirty = [str(w.page_no) for w in self.windows.values() if w.dirty]
         return 'Unsaved corrections on page %s: save them first (OCR correction window).' % ', '.join(dirty) if dirty else None
 
     def _can_close_windows(self):
-        """False when the user cancels because a window has unsaved changes."""
-        for w in (getattr(self, 'settings_window', None), getattr(self, 'scans_window', None)):
+        """False when the user cancels because a program is running or something has unsaved changes."""
+        w = self.active_run()
+        if w is not None and not w.run.stopped and not messagebox.askyesno('%s is running' % w.WHAT.capitalize(), 'Stop the %s?' % w.WHAT,
+                                                                           icon='warning', parent=self):
+            return False
+        for w in (self.screens.get('settings'), getattr(self, 'scans_window', None)):
             if w is not None and w.winfo_exists() and not w.close():
                 return False
         w = getattr(self, 'render_window', None)
@@ -770,12 +836,6 @@ class MainWindow(tk.Tk):
             w.destroy()
         self.windows.clear()
         gc.collect()
-        w = getattr(self, 'run_window', None)
-        if w is not None and w.winfo_exists():
-            if w.run is not None:
-                w.run.stop()                       # a run belongs to the project that is being closed
-            w.destroy()
-        self.run_window = None
         w = getattr(self, 'render_window', None)
         if w is not None and w.winfo_exists():
             rw = getattr(w, 'run_window', None)
@@ -783,12 +843,14 @@ class MainWindow(tk.Tk):
                 rw.run.stop()
             w.destroy()
         self.render_window = None
-        for w in (getattr(self, 'glossary_window', None), getattr(self, 'scans_window', None), getattr(self, 'settings_window', None)):
-            if w is not None and w.winfo_exists():
-                w.destroy()
-        self.settings_window = None
+        w = getattr(self, 'scans_window', None)
+        if w is not None and w.winfo_exists():
+            w.destroy()
         self.scans_window = None
-        self.glossary_window = None
+        self.current = 'pages'
+        for w in list(self.screens.values()):
+            w.destroy()                            # a run belongs to the project that is being closed: it stops
+        self.run_window = None
 
     # ------------------------------------------------------------------ the list
     def _fill_tree(self, rows, keep=None):
@@ -799,11 +861,6 @@ class MainWindow(tk.Tk):
         for r in sorted(rows, key=lambda r: (r[key] if not isinstance(r[key], str) else r[key].lower()), reverse=rev):
             tag = ('attention',) if r['uncertain'] else (('watch',) if r['watch'] else ())
             self.tree.insert('', 'end', iid=str(r['page']), tags=tag, values=[r[c[4]] if r[c[4]] != 0 else '\u00b7' for c in COLUMNS])
-        tot = {k: sum(r[k] for r in rows) for k in ('auto', 'uncertain', 'watch', 'human', 'forward', 'unaligned')}
-        self.totals.configure(text=('corrected automatically %d · uncertain %d · watch %d · decided by a human %d · forward %d' %
-                                    (tot['auto'], tot['uncertain'], tot['watch'], tot['human'], tot['forward'])) if rows else '')
-        if tot['unaligned']:
-            self.totals.configure(text=self.totals.cget('text') + '\n%d units could not be traced to their lines (shown on their first page without positions).' % tot['unaligned'])
         want = str(keep) if keep and self.tree.exists(str(keep)) else (self.tree.get_children() or [None])[0]
         if want:
             self.tree.selection_set(want)
@@ -819,8 +876,6 @@ class MainWindow(tk.Tk):
         for t in scans:
             s = scan_settings.describe(self.project.scans.get(t.stem))
             self.tree.insert('', 'end', iid=SCAN + t.stem, values=['', '', t.name + ('  ·  ' + s if s else '')])
-        self.totals.configure(text='%d scan%s, not processed yet. Double click: settings of the scan.' % (
-            len(scans), '' if len(scans) == 1 else 's') if scans else '')
         keep = [k for k in keep if self.tree.exists(k)]
         if keep:
             self.tree.selection_set(keep)
@@ -886,9 +941,17 @@ class MainWindow(tk.Tk):
         else:
             self.json_bar.pack(fill='x', side='bottom', before=self.nb)
 
+    def _find_here(self):
+        if self.current in self.screens:
+            self.screens[self.current].find()
+        else:
+            self.find_in_json()
+
     def find_in_json(self):
         if not self.project:
             return
+        if self.current != 'pages':
+            self.show_screen('pages')
         if self._current_key() == 'page':
             self.nb.select(1)
             self.update_idletasks()
@@ -947,9 +1010,10 @@ class MainWindow(tk.Tk):
         n = len(self.project.scans_to_redo())
         self.status('Scan settings saved. The next pipeline run applies them%s.' % (
             ' and redoes %d scan%s' % (n, '' if n == 1 else 's') if n else ''), 'ok')
-        w = getattr(self, 'run_window', None)
-        if w is not None and w.winfo_exists() and hasattr(w, 'refresh_input') and not (w.run is not None and w.run.running):
+        w = self.screens.get('pipeline')
+        if w is not None and not w.running():
             w.refresh_input()
+
     def correct_words(self):
         """Step 2: the OCR correction of the selected page, or of the first page with uncertain words when the selected one
         has none."""
@@ -995,87 +1059,68 @@ class MainWindow(tk.Tk):
         EnvWindow(self, project=self.project)
 
     def run_pipeline(self):
-        self._open_run_window('pipeline')
+        self._open_run('pipeline')
 
     def run_translation(self, harvest=False):
         """translate.py with the project's translation settings -> translation/translations.json.  ``harvest``: the
-        window opens with "collect glossary candidates" ticked."""
-        self._open_run_window('translate', harvest=harvest)
+        screen opens with "collect glossary candidates" ticked."""
+        self._open_run('translate')
+        if harvest and self.project:
+            self.screens['translate'].v['harvest'].set(True)
 
     def open_settings(self, area=None):
-        """The settings of the project (one window), at ``area`` (``gui_settings.AREAS``) or where it was."""
+        """The settings of the project, at ``area`` (``gui_settings.AREAS``) or where it was."""
         if not self.project:
             return
-        w = getattr(self, 'settings_window', None)
-        if w is not None and w.winfo_exists():
-            w.deiconify()
-            w.lift()
-            if area:
-                w.show(area)
-            return
-        from gui_settings import SettingsWindow
-        self.settings_window = SettingsWindow(self, self.project, area, on_saved=self._settings_saved)
+        from gui_settings import SettingsScreen
+        w = self._open_screen('settings', lambda: SettingsScreen(self.stage, self, self.project, on_saved=self._settings_saved))
+        if area:
+            w.show(area)
 
     def _settings_saved(self, groups):
-        """``groups``: what was stored in the settings window.  The windows that show it follow."""
+        """``groups``: what was stored on the settings screen.  What shows it follows."""
         if 'program' in groups:
             self.show_scheme(self.remembered('scheme', gui_widgets.DEFAULT_SCHEME))
         self._fill_steps()
-        w = getattr(self, 'run_window', None)
-        if w is not None and w.winfo_exists():
-            w.settings_changed()
+        for name in RUNS.values():
+            if name in self.screens:
+                self.screens[name].settings_changed()
         w = getattr(self, 'render_window', None)
         if w is not None and w.winfo_exists() and 'render' in groups:
             w.settings_changed()
-        w = getattr(self, 'glossary_window', None)
-        if w is not None and w.winfo_exists() and 'program' in groups:
-            w.reload()
+        if 'glossary' in self.screens and 'program' in groups:
+            self.screens['glossary'].reload()
 
     def open_glossary(self):
-        """The glossary window (one per project): central glossary, this book's layer, harvested candidates."""
-        if not self.project:
-            return
-        w = getattr(self, 'glossary_window', None)
-        if w is not None and w.winfo_exists():
-            w.deiconify()
-            w.lift()
-            w.reload()
-            return
-        from gui_glossary import GlossaryWindow
-        self.glossary_window = GlossaryWindow(self, self.project)
+        """The glossary: the central one, this book's layer, harvested candidates."""
+        if self.project:
+            from gui_glossary import GlossaryScreen
+            self._open_screen('glossary', lambda: GlossaryScreen(self.stage, self, self.project))
 
     def rerun_ocrfix(self):
         """Stage 5 only (``ocrfix.py run`` with the saved edits and decisions) -> a fresh ``document.corrected.json``."""
-        self._open_run_window('ocrfix')
+        self._open_run('ocrfix')
 
-    def _open_run_window(self, mode, harvest=False):
-        """One run window per project: the pipeline and the OCR correction write document.corrected.json, the
-        translation reads it, so they never run at the same time.  A window of another mode is replaced unless it is
-        running."""
+    def _open_run(self, mode):
+        """The screen of a run.  The pipeline and the OCR correction write document.corrected.json, the translation reads it, so
+        only one of them runs at a time (``ProcessScreen._other_runs``)."""
         if not self.project:
             return
-        w = getattr(self, 'run_window', None)
-        if w is not None and w.winfo_exists():
-            if (w.mode == mode and not harvest) or (w.run is not None and w.run.running):
-                if w.mode != mode:
-                    messagebox.showinfo('A run is in progress', 'Wait until the running %s has finished.' % w.WHAT, parent=w)
-                w.deiconify()
-                w.lift()
-                return
-            w.destroy()
         unsaved = lambda: sorted(n for n, cw in self.windows.items() if cw.dirty)
-        if mode == 'translate':
-            self.run_window = TranslateWindow(self, self.project, on_done=self._pipeline_done, unsaved=unsaved, harvest=harvest)
-        else:
-            self.run_window = RunWindow(self, self.project, on_done=self._pipeline_done, mode=mode, unsaved=unsaved,
-                                        redo=self._selected_scan() if mode == 'pipeline' else '',
-                                        ask=self.remembered('ask_outdated', True), dont_ask=self._dont_ask_outdated)
+
+        def make():
+            if mode == 'translate':
+                return TranslateScreen(self.stage, self, self.project, on_done=self._pipeline_done, unsaved=unsaved)
+            return RunScreen(self.stage, self, self.project, on_done=self._pipeline_done, mode=mode, unsaved=unsaved,
+                             redo=self._selected_scan() if mode == 'pipeline' else '', dont_ask=self._dont_ask_outdated)
+        w = self._open_screen(RUNS[mode], make)
+        if self.active_run() is None:
+            self.run_window = w
 
     def _pipeline_done(self):
         self.reload()
-        w = getattr(self, 'glossary_window', None)
-        if w is not None and w.winfo_exists():
-            w.reload()
+        if 'glossary' in self.screens:
+            self.screens['glossary'].reload()
         self._header()
         w = getattr(self, 'render_window', None)
         if w is not None and w.winfo_exists():
@@ -1097,8 +1142,8 @@ class MainWindow(tk.Tk):
 
     def choose_input(self, parent):
         """Change the folder with the TIFF scans (Settings › Project; saved in project.json).  -> True when it was changed."""
-        w = getattr(self, 'run_window', None)
-        if w is not None and w.winfo_exists() and w.run is not None and w.run.running:
+        w = self.active_run()
+        if w is not None:
             messagebox.showinfo('A run is in progress', 'Wait until the running %s has finished.' % w.WHAT, parent=parent)
             return False
         if not change_input_dir(parent, self.project):
@@ -1106,8 +1151,8 @@ class MainWindow(tk.Tk):
         self._header()
         if self.index is None:
             self._fill_scans()
-        if w is not None and w.winfo_exists() and hasattr(w, 'input_changed'):
-            w.input_changed()
+        if 'pipeline' in self.screens:
+            self.screens['pipeline'].input_changed()
         self.status('Input folder: %s' % self.project.input_dir, 'ok')
         return True
 
@@ -1116,12 +1161,9 @@ class MainWindow(tk.Tk):
         cache and the review work) for a fresh start; the settings stay.  Not while a run is going."""
         if not self.project:
             return
-        runs = [w for w in (getattr(self, 'run_window', None),
-                            getattr(getattr(self, 'render_window', None), 'run_window', None))
-                if w is not None and w.winfo_exists() and w.run is not None and w.run.running]
-        if runs:
-            messagebox.showinfo('A run is in progress', 'Wait until the running %s has finished (or stop it).' % runs[0].WHAT,
-                                parent=self)
+        w = self.active_run()
+        if w is not None:
+            messagebox.showinfo('A run is in progress', 'Wait until the running %s has finished (or stop it).' % w.WHAT, parent=self)
             return
         d = ClearDataDialog(self, self.project)
         self.wait_window(d)

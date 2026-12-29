@@ -96,7 +96,7 @@ def harvest(units, translations, entries, call, model='', cache=None, rejected=f
     have = {GS.key_of(e) for e in entries}
     agg = {}
     n = 0
-    for uid, de_text in units:
+    for i, (uid, de_text) in enumerate(units, 1):
         pl_text = ((translations.get(uid) or {}).get('pl') or '').strip()
         if not de_text.strip() or not pl_text:
             continue
@@ -104,7 +104,7 @@ def harvest(units, translations, entries, call, model='', cache=None, rejected=f
         if k not in cache:
             n += 1
             if log:
-                log('%s: asking for names and terms (%d chars)' % (uid, len(de_text)))
+                log('[%d/%d] %s: asking for names and terms (%d chars)' % (i, len(units), uid, len(de_text)))
             cache[k] = call(PROMPT % (de_text, pl_text))
         for it in parse_answer(cache[k]):
             if not in_text(it['de'], de_text) or GS.key_of(it) in rejected or known(it, matcher, have):

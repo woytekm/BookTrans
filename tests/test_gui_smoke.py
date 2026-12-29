@@ -32,7 +32,7 @@ def pump(app, until=None, timeout=8.0):
             return
         time.sleep(0.01)
     if until is not None:
-        raise AssertionError('timed out waiting for the GUI: %s' % getattr(app, 'status_lbl', None) and app.status_lbl.cget('text'))
+        raise AssertionError('timed out waiting for the GUI: %s' % getattr(app, 'foot', None) and app.foot.text)
 
 
 @pytest.fixture(autouse=True)
@@ -66,8 +66,7 @@ def test_page_list_shows_the_demo_pages(app):
     assert (vals['page'], vals['side'], vals['source']) == ('2', 'R', 'demo_0001.tif')
     assert vals['uncertain'] == '1' and vals['watch'] == '2'
     assert 'tinted' not in app.tree.item('2', 'tags') and 'attention' in app.tree.item('2', 'tags')
-    assert 'corrected automatically 7' in app.totals.cget('text')
-    assert app.source_lbl.cget('text') == 'Corrected text'
+    assert app.foot.value('auto') == '7' and app.foot.value('text') == 'OCR corrected' and app.foot.value('pages') == '3'
 
 
 def test_the_whole_gui_has_one_look_and_the_list_colours_are_explicit(app):
@@ -131,7 +130,7 @@ def test_the_colours_change_while_the_program_runs(app, tmp_path, monkeypatch):
         assert gw.scheme() == 'paper' and not gw.is_dark() and app.scheme_var.get() == 'paper'
         assert app.remembered('scheme') == 'paper'
         assert str(app.cget('background')) == paper['BG'] == st.lookup('TLabel', 'background')
-        assert str(app.path_lbl.cget('foreground')) == paper['MUTED'] == gui.MUTED == gui_correction.MUTED
+        assert str(app.screen_lbl.cget('foreground')) == paper['MUTED'] == gui.MUTED == gui_correction.MUTED
         assert str(app.tree.tag_configure('watch', 'background')) == paper['TINT_WATCH'] == gw.ROW_TINT['watch']
         v = next(iter(app.views.values())).text
         assert str(v.cget('background')) == paper['FIELD'] and str(v.tag_cget('key', 'foreground')) == paper['JSON_KEY']
@@ -140,14 +139,14 @@ def test_the_colours_change_while_the_program_runs(app, tmp_path, monkeypatch):
     finally:
         app.choose_scheme('ink')
         mark.destroy()
-    assert str(app.path_lbl.cget('foreground')) == ink['MUTED'] == gui.MUTED and app.tk.call(v._w, 'cget', '-background') == ink['FIELD']
+    assert str(app.screen_lbl.cget('foreground')) == ink['MUTED'] == gui.MUTED and app.tk.call(v._w, 'cget', '-background') == ink['FIELD']
 
 
 def test_the_colours_are_chosen_in_the_settings_too(app, tmp_path, monkeypatch):
     import gui_widgets as gw
     monkeypatch.setattr(gui, 'RECENT_FILE', tmp_path / 'recent.json')
     app.open_settings('program')
-    w = app.settings_window
+    w = app.screens['settings']
     try:
         v = w.vars['program', 'scheme']
         assert v.get() == 'ink' and not w.dirty_areas()
@@ -231,7 +230,7 @@ def test_reload_updates_open_windows_and_keeps_the_selection(app):
     app.open_correction()
     app.windows[2].withdraw()
     app.reload()
-    pump(app, lambda: app.status_lbl.cget('text') == '3 pages loaded.')
+    pump(app, lambda: app.foot.text == '3 pages loaded.')
     assert app._selected_page() == 2 and 2 in app.windows
 
 
@@ -273,7 +272,7 @@ def test_project_without_pipeline_result_explains_what_to_do(tmp_path, demo_dir)
     a = gui.MainWindow(str(proj.root))
     a.withdraw()
     try:
-        pump(a, lambda: 'not read yet' == a.info.value('text') and 'No document.json' in a.views['model'].get_text())
+        pump(a, lambda: 'not read yet' == a.foot.value('text') and 'No document.json' in a.views['model'].get_text())
         assert [a.tree.item(i, 'values')[2] for i in a.tree.get_children()] == ['demo_0001.tif', 'demo_0002.tif']
         assert str(a.open_btn.cget('state')) == 'disabled' and 'No document.json' in a.picture._text
         a.tree.selection_set('scan:demo_0002')                          # the scan itself, before the first run
@@ -350,9 +349,7 @@ def test_command_dialog_warns_before_a_destructive_rerun(app):
 
 def _settings(app, area=None):
     app.open_settings(area)
-    d = app.settings_window
-    d.withdraw()
-    return d
+    return app.screens['settings']
 
 
 def test_run_window_runs_the_project_command_and_reports_the_result(app, monkeypatch):
@@ -361,7 +358,7 @@ def test_run_window_runs_the_project_command_and_reports_the_result(app, monkeyp
     seen = []
     app.run_pipeline()
     w = app.run_window
-    assert w is app.run_window and (app.run_pipeline() or app.run_window is w)       # one window, reused
+    assert w is app.run_window and (app.run_pipeline() or app.run_window is w)       # one screen, kept
     assert 'scale auto' in w.settings_lbl.cget('text')
     d = _settings(app)
     d.vars['params', 'scale'].set('1.5')
@@ -377,7 +374,7 @@ def test_run_window_runs_the_project_command_and_reports_the_result(app, monkeyp
         app.update()
         time.sleep(0.02)
     text = w.log.get('1.0', 'end')
-    assert done and 'stage1 hello' in text and 'finished' in w.state.cget('text')
+    assert done and 'stage1 hello' in text and 'finished' in w.state
     assert str(w.start_btn.cget('state')) == 'normal' and str(w.stop_btn.cget('state')) == 'disabled'
 
 
@@ -408,11 +405,11 @@ def test_start_all_stages_goes_on_to_the_translation(app, monkeypatch):
     pump(app, lambda: done, timeout=20)
     log = w.log.get('1.0', 'end')
     assert log.index('p-out') < log.index('2/2 Translation') < log.index('t-out') and 'o-out' not in log
-    assert w.state.cget('text').startswith('all stages finished') and done == [1]
+    assert w.state.startswith('all stages finished') and done == [1]
     assert str(w.all_btn.cget('state')) == 'normal' and str(w.stop_btn.cget('state')) == 'disabled'
     w.start()                                                       # Start alone is the pipeline alone, as before
     pump(app, lambda: len(done) == 2, timeout=20)
-    assert 't-out' not in w.log.get('1.0', 'end') and w.state.cget('text').startswith('finished')
+    assert 't-out' not in w.log.get('1.0', 'end') and w.state.startswith('finished')
 
 
 def test_start_all_stages_takes_in_corrections_made_meanwhile(app, monkeypatch):
@@ -431,8 +428,8 @@ def test_nothing_is_translated_after_a_failed_or_stopped_pipeline(app, monkeypat
         pump(app, lambda: 'up' in w.log.get('1.0', 'end').split('\n'), timeout=20)
         w.stop()
     pump(app, lambda: done, timeout=20)
-    assert 'translate' not in calls and w.state.cget('text').startswith('1/2 Pipeline')
-    assert ('FAILED (exit 3)' if how == 'fails' else 'stopped') in w.state.cget('text')
+    assert 'translate' not in calls and w.state.startswith('1/2 Pipeline')
+    assert ('FAILED (exit 3)' if how == 'fails' else 'stopped') in w.state
 
 
 def test_start_all_stages_does_not_translate_an_old_corrected_text(app, monkeypatch):
@@ -445,7 +442,7 @@ def test_start_all_stages_does_not_translate_an_old_corrected_text(app, monkeypa
         os.utime(doc, (t, t))
         w.start_all()
         pump(app, lambda: done, timeout=20)
-        assert 'translate' not in calls and w.state.cget('text').startswith('OCR correction: FAILED after')
+        assert 'translate' not in calls and w.state.startswith('OCR correction: FAILED after')
         assert 'nothing was translated' in w.log.get('1.0', 'end')
         app.project.params['ocrfix'] = 'off'                                  # switched off: the raw text, not the old corrected one
         monkeypatch.setattr('tkinter.messagebox.askyesno', lambda *a, **k: True)
@@ -485,9 +482,9 @@ def test_rerun_ocr_correction_runs_stage_5_alone(app, monkeypatch):
     import tkinter.messagebox as mb
     app.rerun_ocrfix()
     w = app.run_window
-    assert w.mode == 'ocrfix' and 'Apply corrections' in w.title() and not hasattr(w, 'resume_btn')
+    assert w.mode == 'ocrfix' and w.TITLE == 'Apply to text' == app.screen_lbl.cget('text') and app.current == 'apply'
     assert w.settings_lbl.cget('text') == 'OCR correction: strict'
-    app.run_pipeline()                                             # the other mode replaces an idle window
+    app.run_pipeline()                                             # another screen; this one is kept
     assert app.run_window is not w and app.run_window.mode == 'pipeline'
     app.rerun_ocrfix()
     w = app.run_window
@@ -501,15 +498,18 @@ def test_rerun_ocr_correction_runs_stage_5_alone(app, monkeypatch):
     w.unsaved = lambda: [7]
     w.start()
     assert asked and 'Page 7 has unsaved changes' in asked[0][1]
-    infos = []
-    monkeypatch.setattr(mb, 'showinfo', lambda *a, **k: infos.append(a))
-    app.run_pipeline()                                             # a running window is not replaced
-    assert app.run_window is w and infos and 'in progress' in infos[0][0]
+    app.run_pipeline()                                             # another screen can be looked at, but not started
+    p = app.screens['pipeline']
+    assert app.run_window is w and app.current == 'pipeline'
+    p.start()
+    assert p.run is None and 'Wait until the running OCR correction' in app.foot.text and app.foot.level == 'warn' and app.foot.busy
+    p.start_all()
+    assert p.run is None and app.why_not_change_blocks()
     t0 = time.time()
     while not done and time.time() - t0 < 20:
         app.update()
         time.sleep(0.02)
-    assert done and 'ocrfix: 3 units' in w.log.get('1.0', 'end') and 'finished' in w.state.cget('text')
+    assert done and 'ocrfix: 3 units' in w.log.get('1.0', 'end') and 'finished' in w.state
 
 
 def test_rerun_ocr_correction_reports_switched_off(app, monkeypatch):
@@ -532,10 +532,9 @@ def test_translation_window_saves_settings_and_runs(app, monkeypatch):
     import tkinter.messagebox as mb
     app.run_translation()
     w = app.run_window
-    assert w.mode == 'translate' and 'translation' in w.title().lower()
+    assert w.mode == 'translate' and app.current == 'translate' and app.steps['translate'].current
     w.settings_btn.invoke()
-    d = app.settings_window
-    d.withdraw()
+    d = app.screens['settings']
     tv = {k: v for (g, k), v in d.vars.items() if g == 'translation'}
     assert d.area == 'translation' and str(d.endpoint_entry.cget('state')) == 'disabled'          # claude-code: no endpoint
     assert str(d.no_think_btn.cget('state')) == 'disabled'
@@ -583,8 +582,9 @@ def test_translation_window_saves_settings_and_runs(app, monkeypatch):
     for _ in range(50):                                              # the reload runs in a worker thread
         app.update()
         time.sleep(0.02)
-    assert done and 'finished' in w.state.cget('text')
-    assert app.info.value('translated').startswith('2 of') and app.info.value('flagged') == '1'
+    assert done and 'finished' in w.state
+    app.show_screen('pages')
+    assert app.foot.value('translated').startswith('2 of') and app.foot.value('flagged') == '1'
     app.project.translations_file.unlink()
     app.project.data['translation'] = dict(__import__('project').DEFAULT_TRANSLATION)
     app.project.save()
@@ -803,7 +803,7 @@ def test_editing_a_unit_saves_an_edit_applies_it_and_marks_its_flags_as_reviewed
     review = json.loads(w.editor.get('1.0', 'end-1c'))                 # the editor shows the saved state
     assert next(x for x in review['units'] if x['unit_id'] == uid)['edited'] is True
     a.reload()                                                          # and the edit survives a reload from disk
-    pump(a, lambda: a.status_lbl.cget('text') == '3 pages loaded.')
+    pump(a, lambda: a.foot.text == '3 pages loaded.')
     assert a.index.units[uid]['text'] == old + ' (geprüft)'
 
 
@@ -883,7 +883,7 @@ def test_a_stale_edit_is_reported_and_not_applied(edit_app):
     f.write_text(json.dumps({'schema': '1.0', 'units': {'u0001': {'base': 'deadbeef', 'text': 'x', 'edited': 'now'}}}))
     old = a.index.units['u0001']['text']
     a.reload()
-    pump(a, lambda: 'Corrections set aside' in a.status_lbl.cget('text'))
+    pump(a, lambda: 'Corrections set aside' in a.foot.text)
     assert a.stale_edits == ['u0001~stale'] and a.index.units['u0001']['text'] == old
     w = a.show_set_aside()
     w.withdraw()
@@ -909,14 +909,14 @@ def test_corrections_are_carried_over_when_the_scans_are_read_again(edit_app):
             u['ocr_corrections'] = []
     f.write_text(json.dumps(doc, ensure_ascii=False), encoding='utf-8')
     a.reload()
-    pump(a, lambda: 'Carried over' in a.status_lbl.cget('text'))
-    assert 'the edits of 1 paragraph, ' in a.status_lbl.cget('text')
+    pump(a, lambda: 'Carried over' in a.foot.text)
+    assert 'the edits of 1 paragraph, ' in a.foot.text
     assert a.index.units[uid]['text'] == 'Neue Zeile davor. ' + human and a.stale_edits == []
     saved = json.loads(a.project.edits_file.read_text(encoding='utf-8'))['units']
     assert list(saved) == [uid] and saved[uid]['text'] == 'Neue Zeile davor. ' + human
     assert len(list(a.project.review_dir.glob('unit_edits.json.before-*'))) == 1      # the file as it was
     a.reload()
-    pump(a, lambda: a.status_lbl.cget('text').endswith('pages loaded.'))
+    pump(a, lambda: a.foot.text.endswith('pages loaded.'))
     assert a.index.units[uid]['text'] == 'Neue Zeile davor. ' + human
 
 
@@ -930,7 +930,6 @@ def test_run_window_offers_to_redo_scans_read_by_an_older_version(edit_app):
     spreads.stamp_reading(stages / 'demo_0002')
     a.run_pipeline()
     w = a.run_window
-    w.withdraw()
     assert w.outdated == {'demo_0001': 'version'} and w.what.get() == 'resume'
     q = w.question                                                 # asked at once
     assert '1 finished scan was read by an older version' in q.winfo_children()[0].winfo_children()[0].cget('text')
@@ -939,7 +938,6 @@ def test_run_window_offers_to_redo_scans_read_by_an_older_version(edit_app):
     w.destroy()
     a.run_pipeline()
     w = a.run_window
-    w.withdraw()
     w.question.redo_btn.invoke()                                   # selects the scans, starts nothing
     assert not w.question.winfo_exists() and w.what.get() == 'changed' and w.run is None
     assert w.changed_lbl.cget('text') == 'demo_0001' and 'carried over' in w.warn.cget('text')
@@ -951,7 +949,6 @@ def test_run_window_offers_to_redo_scans_read_by_an_older_version(edit_app):
     w.destroy()
     spreads.stamp_reading(stages / 'demo_0001')
     a.run_pipeline()
-    a.run_window.withdraw()
     w = a.run_window
     assert not w.outdated and w.question is None and w.changed_lbl.cget('text').startswith('none')
     assert str(w.changed_btn.cget('state')) == 'disabled'
@@ -970,7 +967,6 @@ def test_the_question_about_an_older_version_can_be_switched_off(edit_app):
     (stages / 'demo_0001' / 's3' / 'page_structure_stage3.json').write_text('{}')
     a.run_pipeline()
     w = a.run_window
-    w.withdraw()
     w.question.never_btn.invoke()
     assert not w.question.winfo_exists() and w.what.get() == 'resume' and w.run is None
     w.destroy()
@@ -979,7 +975,6 @@ def test_the_question_about_an_older_version_can_be_switched_off(edit_app):
     assert d['ask_outdated'] is False and str(a.project.root) in d['recent']
     a.run_pipeline()
     w = a.run_window
-    w.withdraw()
     assert w.question is None and list(w.outdated) == ['demo_0001']      # still offered and listed in the window
     w.changed_btn.invoke()
     assert w.redo_spec() == (['demo_0001'], None)
@@ -996,7 +991,6 @@ def test_changed_pages_are_those_of_an_older_version_and_with_new_settings(edit_
     monkeypatch.setattr(type(a.project), 'scans_to_redo', lambda self: ['demo_0001'])
     a.run_pipeline()
     w = a.run_window
-    w.withdraw()
     w.question.cancel_btn.invoke()
     assert w.changed_lbl.cget('text') == 'demo_0001-demo_0002'
     w.changed_btn.invoke()
@@ -1014,7 +1008,6 @@ def test_scans_whose_captions_were_missed_are_offered_with_the_reason(edit_app, 
     monkeypatch.setattr(spreads, 'outdated_why', lambda book, stems: {'demo_0002': 'caption'})
     a.run_pipeline()
     w = a.run_window
-    w.withdraw()
     said = [c.cget('text') for f in w.question.winfo_children() for c in f.winfo_children() if c.winfo_class() == 'TLabel']
     assert said[0] == '1 finished scan was read before the program looked again for the captions it missed.'
     w.question.redo_btn.invoke()
@@ -1118,7 +1111,7 @@ def test_accept_a_flag_as_it_is_turns_it_green_and_writes_the_decision(edit_app)
     assert 'accepted as it is' in w.status.cget('text') and 'ocr_decisions.json' in w.status.cget('text')
     assert 'you decided' in gui_describe(mm)
     a.reload()                                                       # survives a reload from disk
-    pump(a, lambda: a.status_lbl.cget('text') == '3 pages loaded.')
+    pump(a, lambda: a.foot.text == '3 pages loaded.')
     assert next(x for x in a.index.page_marks(1) if x['key'] == m['key'])['cls'] == 'human'
 
 
@@ -1184,7 +1177,7 @@ def test_a_broken_decisions_file_is_reported_not_ignored(edit_app):
     a.project.decisions_file.parent.mkdir(parents=True, exist_ok=True)
     a.project.decisions_file.write_text('{broken')
     a.reload()
-    pump(a, lambda: 'Cannot load' in a.status_lbl.cget('text'))
+    pump(a, lambda: 'Cannot load' in a.foot.text)
 
 
 def test_caption_dialog_rereads_and_applies_into_the_review_json(app, monkeypatch):
@@ -1224,7 +1217,7 @@ def test_glossary_window_lists_layers_and_decides_candidates(app):
         {'de': 'Kalkau', 'pl': 'Kałków', 'kind': 'place', 'count': 2, 'alternatives': [], 'units': ['u1']},
         {'de': 'Portal', 'pl': 'portal', 'kind': 'term', 'count': 1, 'alternatives': [], 'units': ['u2']}])
     app.open_glossary()
-    w = app.glossary_window
+    w = app.screens['glossary']
     w.update()
     layers = [w.rows[int(i)]['_layer'] for i in w.tree.get_children()]
     assert layers[0] == 'project' and 'central' in layers
@@ -1236,7 +1229,7 @@ def test_glossary_window_lists_layers_and_decides_candidates(app):
     assert not w.cands and any(r['de'] == 'Kalkau' and r['_layer'] == 'central' for r in w.rows)
     assert ('portal', 'term') in GS.rejected()
     app.open_glossary()
-    assert app.glossary_window is w
+    assert app.screens['glossary'] is w
 
 
 def test_run_window_redoes_chosen_spreads(app, monkeypatch):
@@ -1247,7 +1240,6 @@ def test_run_window_redoes_chosen_spreads(app, monkeypatch):
     pump(app)
     app.run_pipeline()
     w = app.run_window
-    w.withdraw()
     assert w.redo.get() == 'demo_0001' and w.what.get() == 'resume'   # suggested, not chosen
     w.what.set('redo')
     w._warn()
@@ -1398,7 +1390,6 @@ def test_run_window_says_what_the_scan_settings_change(edit_app):
     a.project.set_scans({'demo_0001': {'picture': 'left'}, 'demo_0002': {'leave_out': True}})
     a.run_pipeline()
     w = a.run_window
-    w.withdraw()
     text = w.warn.cget('text')
     assert 'settings changed: 0001' in text or 'settings changed: demo_0001' in text
     assert 'Left out of the book: demo_0002' in text
@@ -1514,7 +1505,6 @@ def test_scan_settings_ask_before_changes_are_lost(tmp_path, demo_dir, monkeypat
 
         a.run_pipeline()
         r = a.run_window
-        r.withdraw()
         w = window()
         assert r._prepare() and len(asked) == n                    # open, but nothing to save
         w._set_areas([])
@@ -1747,14 +1737,13 @@ def test_a_run_shows_on_the_icon_and_a_failed_one_ends_it(app, monkeypatch):
     shown = []
     monkeypatch.setattr(app, 'iconphoto', lambda default, img: shown.append(app._app_icons.index(img)))
     import sys
-    from gui_run import ProcessWindow
-    w = ProcessWindow(app, app.project, 'test')
-    w.withdraw()
+    from gui_run import ProcessScreen
+    w = ProcessScreen(app.stage, app, app.project)
     w._prepare = lambda: ([sys.executable, '-c', 'raise SystemExit(3)'], 'x')
     w.start()
     assert shown == [1]
     pump(app, lambda: shown == [1, 0])
-    pump(app, lambda: 'FAILED' in w.state.cget('text'))
+    pump(app, lambda: 'FAILED (exit 3)' in w.state)
     w.destroy()
 
 
@@ -1782,22 +1771,18 @@ def test_the_bar_at_the_left_shows_how_the_steps_stand(app):
     assert count_in('none uncertain') == count_in('0 texts') == ''
 
 
-def test_the_icon_of_a_running_step_turns(app):
-    from types import SimpleNamespace
-    w = SimpleNamespace(winfo_exists=lambda: True, run=SimpleNamespace(running=True, stop=lambda: None), mode='ocrfix', stages=[('', None)], stage=0,
-                        destroy=lambda: None)
-    app.run_window = w
-    try:
-        assert app._running_step() == 'apply'
-        pump(app, lambda: app.steps['apply'].mark() == 'run')
-        w.mode, w.stages, w.stage = 'pipeline', [('1/2 Pipeline', None), ('2/2 Translation', None)], 0
-        assert app._running_step() == 'pipeline'
-        w.stage = 1
-        assert app._running_step() == 'translate'
-        w.run.running = False
-        pump(app, lambda: all(b.mark() != 'run' for b in app.steps.values()))
-    finally:
-        app.run_window = None
+def test_the_icon_of_a_running_step_turns(app, monkeypatch):
+    w, _calls, done = _all_stages(app, monkeypatch, 'import time; time.sleep(30)')
+    w.start_all()
+    assert app._running_step() == 'pipeline'
+    pump(app, lambda: app.steps['pipeline'].mark() == 'run')
+    w.stage = 1
+    assert app._running_step() == 'apply'
+    w.stage = 2
+    assert app._running_step() == 'translate'
+    w.stage = 0
+    w.stop()
+    pump(app, lambda: done and all(b.mark() != 'run' for b in app.steps.values()))
 
 
 def test_an_icon_tells_its_name_and_state(app):
@@ -1822,14 +1807,6 @@ def test_the_page_itself_is_shown_first(app):
     assert not app.json_bar.winfo_manager()
 
 
-def test_details_are_shown_on_request_and_remembered(app):
-    assert not app.details.winfo_manager() and '3 pages' in app.facts_lbl.cget('text')
-    app.details_btn.invoke()
-    assert app.details.winfo_manager() == 'pack' and app.remembered('details') is True
-    app.details_btn.invoke()
-    assert not app.details.winfo_manager() and app.remembered('details') is False
-
-
 def test_the_correct_words_step_opens_a_page_with_uncertain_words(app):
     app.select_page(1)
     pump(app)
@@ -1841,28 +1818,126 @@ def test_the_correct_words_step_opens_a_page_with_uncertain_words(app):
     assert all(t.state == 'disabled' and not t.note for t in app.steps.values())
 
 
-def test_the_info_bar_has_one_value_per_field_and_never_wraps(app):
-    pump(app, lambda: app.info.value('data') == gui.human_bytes(app.project.data_bytes()))     # measured again after loading
-    assert app.info.value('files') == '2' and app.info.value('text') == 'OCR corrected'
-    app.details_btn.invoke()
+def test_the_foot_shows_the_figures_of_the_book(app):
+    f = app.foot
+    pump(app, lambda: f.value('data') == gui.human_bytes(app.project.data_bytes()))     # measured again after loading
+    assert f.value('files') == '2' and f.value('text') == 'OCR corrected' and f.value('folder') and f.text == '3 pages loaded.'
     app.geometry('1020x540')
     app.deiconify()
-    pump(app, lambda: app.winfo_width() == 1020)
-    long = '~/Documents/' + 'a very long folder name/' * 12 + 'Oberschlesien'
-    app.info.show([('folder', 'Scans', long, None), ('files', 'TIFF files', '107', None), ('size', 'Size', '6.0 GB', None),
-                   ('data', 'Project data', '12.0 GB', None), ('text', 'Text', 'OCR corrected', None),
-                   ('translated', 'Translated', '777 of 777', None), ('flagged', 'Flagged', '129', None)])
-    pump(app, lambda: '\u2026' in app.info.fields['folder'].cget('text'))
-    shown = app.info.fields['folder'].cget('text')
-    assert shown.startswith('~/') and shown.endswith('Oberschlesien') and app.info.value('folder') == long
-    assert app.info.winfo_height() < 40                                    # one line
-    for key, v in app.info.fields.items():                                 # nothing is cut off
-        assert key == 'folder' or v.winfo_width() >= v.winfo_reqwidth()
-        assert v.winfo_rootx() + v.winfo_width() <= app.info.winfo_rootx() + app.info.winfo_width()
-    app.close_project()
-    pump(app)
-    assert not app.info.winfo_ismapped() and app.info_lbl.winfo_ismapped()
+    pump(app, lambda: app.winfo_width() == 1020 and f.hidden)
+    for c in (f.top, f.row):                                                # nothing is cut off, the rest is counted
+        assert all(c.bbox(i)[2] <= c.winfo_width() for i in c.find_all())
+    drawn = [f.top.itemcget(i, 'text') for i in f.top.find_withtag('value')]
+    assert drawn[0] == '3' and len(drawn) + f.hidden == len([x for x in f.facts if not x.more]) and f.value('folder') not in drawn
+    f.open_panel()                                                          # what a click opens: all of it, to be copied
+    text = f._list.get('1.0', 'end')
+    assert f.value('folder') in text and f.value('root') in text and '3 pages loaded.' in text
+    app.show_screen('pages')
+    assert f._panel is None
     app.withdraw()
+    app.close_project()
+    assert not f.facts and not f.text
+
+
+def test_the_foot_colours_problems_and_shows_the_next_step(app):
+    import gui_widgets as gw
+    f = app.foot
+    app.deiconify()
+    pump(app, lambda: f.row.winfo_width() > 100)
+    fill = lambda tag: f.row.itemcget(tag, 'fill')
+    app.status('Something odd', 'warn')
+    assert fill('text') == gw.STATUS_COLORS['warn'] and f.row.find_withtag('dot') and not f.row.find_withtag('ground')
+    app.status('It failed', 'fail')
+    assert fill('text') == gw.STATUS_COLORS['fail'] and fill('ground') == gw.TINT_ATTENTION
+    app.status('A long message ' * 40)
+    assert f.row.itemcget('text', 'text').endswith('\u2026') and f.text.endswith('message ') and fill('text') == gw.FG
+    n = app._next
+    assert f.next[0].startswith(n.title.rstrip('\u2026')) and n.note in f.next[0]
+    assert [m[2] for m in list(f.history)[-3:]] == ['warn', 'fail', None]
+    app.withdraw()
+
+
+def test_a_run_is_followed_in_the_foot_of_every_screen(app, monkeypatch):
+    code = ("import time, sys\n"
+            "for t in ('[   0.1s] wrap    [1/4] a: x', '[   0.2s] wrap    === stage 2 ===', '[   0.3s] wrap    WARNING: odd'):\n"
+            "    print(t, flush=True)\n"
+            "while True: time.sleep(.1)")
+    w, _calls, done = _all_stages(app, monkeypatch, code)
+    w.start()
+    pump(app, lambda: w.progress and w.progress.warnings, timeout=20)
+    app.refresh_foot()
+    f = app.foot
+    assert f.busy and 0 < f.share < 0.25 and 'a: reading the text' in f.text and f.value('scan') == '1 of 4' and f.value('warnings') == '1'
+    assert 'warn' in w.log.tag_names(w.log.search('WARNING', 'end', backwards=True))
+    app.show_screen('pages')
+    app.messages.pop('pages', None)
+    app.refresh_foot()
+    assert 'Run pipeline: a' in f.text and f.value('pages') == '3' and f.busy
+    app.status('Saved')                                                     # a new message is seen first
+    assert f.text == 'Saved' and f.busy
+    app.deiconify()
+    pump(app, lambda: f.logo.at and f._wheel)                               # wheel and logo move
+    app.withdraw()
+    w.stop()
+    pump(app, lambda: done and not f.busy and f.logo.at is None, timeout=20)
+    app.show_screen('pipeline')
+    assert f.level == 'warn' and f.text.startswith('Run pipeline: stopped after')
+
+
+def test_the_screens_are_in_the_window_and_keep_their_state(app):
+    app.run_translation()
+    t = app.screens['translate']
+    t.v['pages'].set('2')
+    app.open_glossary()
+    assert app.current == 'glossary' and app.screens['glossary'].winfo_manager() == 'pack' and not t.winfo_manager()
+    assert app.rail.buttons['glossary'].current and not app.body.winfo_manager()
+    app.run_translation(harvest=True)
+    assert app.screens['translate'] is t and t.v['pages'].get() == '2' and t.v['harvest'].get() and app.current == 'translate'
+    app.rail.buttons['pages'].invoke()
+    assert app.current == 'pages' and app.body.winfo_manager() == 'pack' and app.screen_lbl.cget('text') == 'Pages'
+    app.open_settings('reading')
+    app.screens['settings'].vars['params', 'scale'].set('3')
+    assert app.foot.level == 'warn' and 'Not saved yet: Reading' in app.foot.text and app.foot.value('unsaved') == '1 area'
+    app.screens['settings'].revert()
+    assert app.foot.text == 'All settings are saved'
+    app.close_project()
+    assert app.screens == {} and app.current == 'pages'
+
+
+def test_closing_asks_while_something_runs(app, monkeypatch):
+    import tkinter.messagebox as mb
+    w, _calls, _done = _all_stages(app, monkeypatch, 'import time; time.sleep(30)')
+    w.start()
+    answers, asked = [False, True], []
+    monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a), answers.pop(0))[1])
+    app.close_project()
+    assert app.project and w.winfo_exists() and w.running() and 'Stop the pipeline?' in asked[0][1]
+    run = w.run
+    app.close_project()
+    assert app.project is None and not answers
+    t = time.time()
+    while run.running and time.time() - t < 10:
+        time.sleep(.05)
+    assert not run.running
+
+
+def test_a_screen_that_is_too_low_is_scrolled():
+    from gui_widgets import ScrollFrame
+    top = tk.Tk()
+    try:
+        top.geometry('300x200')
+        f = ScrollFrame(top)
+        f.pack(fill='both', expand=True)
+        box = tk.Frame(f.inner, height=100, width=50)
+        box.pack()
+        pump(top, lambda: f.canvas.winfo_width() > 200)
+        assert not f.bar.winfo_manager()
+        box.configure(height=600)
+        pump(top, lambda: f.bar.winfo_manager() == 'pack' and f.canvas.yview()[1] < 0.5)
+        box.configure(height=100)
+        pump(top, lambda: not f.bar.winfo_manager())
+    finally:
+        top.destroy()
 
 
 def test_shorten_middle():
@@ -1921,13 +1996,13 @@ def test_every_setting_of_the_book_has_one_place(app):
     assert not d.dirty_areas() and not d.changes('render')                   # as stored: nothing is changed
     assert set(d.where.values()) | {'prompt'} == {k for k, _name, _cost in gui_settings.AREAS}
     app.open_settings('page')
-    assert app.settings_window is d and d.area == 'page'                      # one window
+    assert app.screens['settings'] is d and d.area == 'page'                      # one screen
 
 
 def test_an_area_of_the_settings_shown_again_draws_itself(app):
     """Tk on the Mac does not tell widgets that were hidden to draw themselves: the panel stayed empty."""
     d = _settings(app, 'page')
-    d.deiconify()                                                             # nothing is drawn in a hidden window
+    app.deiconify()                                                           # nothing is drawn in a hidden window
     pump(app, lambda: d.panels['page'].winfo_ismapped())
     d.show('project')
     pump(app, lambda: not d.panels['page'].winfo_ismapped())
@@ -2019,15 +2094,15 @@ def test_the_programs_own_settings(app, monkeypatch, tmp_path):
     assert GS.central_dir() == new.resolve() and new.name in d.central_lbl.cget('text')
 
 
-def test_every_area_fits_the_smallest_settings_window(app):
+def test_every_area_fits_the_smallest_window(app):
     d = _settings(app)
-    d.deiconify()
-    w, h = d.minsize()
-    assert w <= 1000 and h <= 760                                              # a small notebook screen
-    d.geometry('%dx%d' % (w, h))
+    app.deiconify()
+    app.geometry('1020x540')
+    pump(app, lambda: app.winfo_width() == 1020)
     for k, p in d.panels.items():
         d.show(k)
-        pump(app, lambda: p.winfo_ismapped() and d.winfo_height() == h)
+        pump(app, lambda: p.winfo_ismapped() and d.scroll.canvas.winfo_height() > 100)
         app.update_idletasks()
-        assert p.winfo_reqwidth() <= p.winfo_width() and p.winfo_reqheight() <= p.winfo_height(), (k, p.winfo_reqheight(), p.winfo_height())
-        assert d.apply_btn.winfo_rooty() + d.apply_btn.winfo_height() <= d.winfo_rooty() + h
+        assert p.winfo_reqwidth() <= d.scroll.canvas.winfo_width(), (k, p.winfo_reqwidth(), d.scroll.canvas.winfo_width())
+        assert p.winfo_reqheight() <= d.scroll.canvas.winfo_height() or d.scroll.bar.winfo_manager(), k       # higher: it is scrolled
+        assert d.apply_btn.winfo_rooty() + d.apply_btn.winfo_height() <= app.foot.winfo_rooty()
