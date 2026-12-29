@@ -10,6 +10,7 @@ class Screen(ttk.Frame):
     def __init__(self, master, app):
         super().__init__(master)
         self.app = app                               # the main window
+        self.passing = ''                            # what is under the pointer: covers the message in the foot (``point_at``)
 
     def figures(self):
         """[``gui_foot.Fact``] for the first row of the foot."""
@@ -23,6 +24,16 @@ class Screen(ttk.Frame):
         """A message in the second row of the foot, while this screen is shown."""
         self.app.status(text, level, self.NAME)
 
+    @property
+    def said(self):
+        """The message that stands in the foot while this screen is shown."""
+        return self.app.messages.get(self.NAME, ('',))[0]
+
+    def point_at(self, text):
+        if text != self.passing:
+            self.passing = text
+            self.app.refresh_foot()
+
     def shown(self):
         """Called each time the screen comes to be shown."""
 
@@ -31,6 +42,19 @@ class Screen(ttk.Frame):
 
     def find(self):
         """Cmd+F."""
+
+    def turn(self, step):
+        """PageUp (-1) and PageDown (1)."""
+
+    def leave(self):
+        """Ask about changes that are not saved.  -> False when the user stays."""
+        return True
+
+    def close(self):
+        if not self.leave():
+            return False
+        self.destroy()
+        return True
 
     def destroy(self):
         super().destroy()

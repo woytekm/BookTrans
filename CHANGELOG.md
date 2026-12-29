@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.142 — A new look, fourth part: Correct words and Scan settings
+
+- **The touch pad works on every page picture** (*Pages*, *Correct words*, *Scan settings*, *Render*): pinch to zoom where the pointer is, two fingers to move in any direction, a double tap with two fingers for near and back to the whole page. The wheel with Cmd or Ctrl now zooms at the pointer too.
+- **Correct words is a screen of the main window**: the page at its full height, and beside it the word you correct: as printed (enlarged), the box, *Write*, *Mark as correct*, *Previous*, *Next*. Below it is a **list of all marked words of the page**; click one to go to it. *Next* without a chosen word takes the first one to check.
+- The text of the page (JSON) is a tab beside the words. One page is corrected at a time; you are asked before unsaved text is left. The page list follows.
+- **Scan settings is a screen of the main window**: the scans at the left, the tools under the scan, all settings in a panel at the right. *Save* (Cmd+S) stores them and you stay; *Revert* drops what is not saved. Changes stay while you look at another screen; starting the pipeline or closing the project asks about them.
+- What is under the pointer, the counts of the page, the zoom and all messages are in the foot of the window.
+- The frame around the chosen word can be seen in the light colours too.
+- Only *Render* still has windows of its own; it is next. Nothing has to be done again.
+
 ## 0.141 — A new look, third part: screens and the foot
 
 - **Run pipeline, Apply to text, Translate, Settings and Glossary are screens of the main window** instead of windows. They keep what you chose while you look at another one. The choices are at the left, the log is at the right, with warnings and errors in colour.

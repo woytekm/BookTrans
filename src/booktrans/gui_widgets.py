@@ -97,6 +97,7 @@ AREA_COLORS = {'text': '#ffb02e', 'picture': '#c792ea'}                    # sca
 # scan settings, strong markings: what the program found, by kind (areas.CLASSES); solid lines on paper, so darker than the others
 FOUND_COLORS = {'text': '#1f6fd1', 'heading': '#d62f2f', 'caption': '#00897b', 'footnote': '#8d5524', 'entry': '#5b3fd6',
                 'picture': '#d4149c', 'out': '#7d8288'}
+WORD_OUTLINE = '#000001'                                                    # correct words: around the chosen one
 BLOCK_OUTLINE, SELECT_OUTLINE, ADJUSTED_OUTLINE = '#5a6f8a', '#33d17a', '#2fa8d6'
 
 JSON_TOKEN = re.compile(r'(?P<key>"(?:[^"\\]|\\.)*"(?=\s*:))|(?P<str>"(?:[^"\\]|\\.)*")'

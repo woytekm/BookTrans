@@ -17,7 +17,7 @@ from tkinter import messagebox, ttk
 
 from PIL import Image, ImageColor
 
-from gui_widgets import (bind_wheel, debug_events, BLOCK_OUTLINE, CANVAS_BG, CHECK_COLORS, MOD, MOD_LABEL, MUTED, NOTE_FG, SELECT_OUTLINE,
+from gui_widgets import (debug_events, BLOCK_OUTLINE, CANVAS_BG, CHECK_COLORS, MOD_LABEL, MUTED, NOTE_FG, SELECT_OUTLINE,
                          ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, FactTable, SafePhoto,
                          release_pending_images, reveal_in_file_manager, run_async)
 import added
@@ -28,6 +28,7 @@ from project import ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
 from gui_move import MoveTab
+from gui_zoom import PageZoom
 from gui_textblock import TextBlockWindow
 from typeset import EXTRA_FONTS, font_spec
 
@@ -240,7 +241,8 @@ class RenderWindow(tk.Toplevel):
         c.bind('<ButtonPress-1>', self._press_event)
         c.bind('<B1-Motion>', self._motion_event)
         c.bind('<ButtonRelease-1>', self._release_event)
-        bind_wheel(c, self._wheel)
+        self.zoomer = PageZoom(c, lambda: self._img and self._photo and (self._img, self._origin, self._scale), self._zoomed,
+                               lambda: (ZOOM_MIN, ZOOM_MAX, self._fit_scale()))
         debug_events(c, 'render canvas')
         c.bind('<Enter>', lambda _e: c.focus_set())
         for key, fn in (('plus', lambda: self.zoom_by(ZOOM_STEP)), ('equal', lambda: self.zoom_by(ZOOM_STEP)),
@@ -296,7 +298,7 @@ class RenderWindow(tk.Toplevel):
     def _tab_changed(self):
         self.move_tab.shown()
         self.hint_lbl.configure(text=self.move_tab.HINT if self.move_tab.active() else
-                                'click: select a block   drag: scroll   %s + wheel: zoom   PageUp/Down: pages' % MOD_LABEL)
+                                'click: select a block   drag or two fingers: move   pinch or %s + wheel: zoom   PageUp/Down: pages' % MOD_LABEL)
         self._overlay()
 
     def _initial_sashes(self, tries=40):
@@ -768,6 +770,7 @@ class RenderWindow(tk.Toplevel):
             if isinstance(at, list) and len(at) == 2 and all(view_state.number(v) is not None for v in at):
                 c.xview_moveto(at[0])
                 c.yview_moveto(at[1])
+        self.zoomer.settle(self._origin, (iw, ih))
         self._overlay()
 
     def _overlay(self):
@@ -825,20 +828,19 @@ class RenderWindow(tk.Toplevel):
             self.move_tab.overlay()
 
     # ------------------------------------------------------------------ zoom and mouse
-    def set_zoom(self, value):
-        self.zoom = None if value is None else max(ZOOM_MIN, min(ZOOM_MAX, value))
+    def _zoomed(self, value):
+        self.zoom = value
         self._schedule_redraw(30)
+
+    def set_zoom(self, value):
+        """``value``: display pixels per working pixel (clamped); ``None``: the whole page."""
+        if value is None or self._photo is None:
+            self._zoomed(None if value is None else max(ZOOM_MIN, min(ZOOM_MAX, value)))
+        else:
+            self.zoomer.zoom_to(value)
 
     def zoom_by(self, factor):
         self.set_zoom(self._scale * factor)
-
-    def _wheel(self, e, direction=None):
-        if direction is None:
-            direction = 1 if e.delta > 0 else -1
-        if e.state & (0x4 | 0x8 if MOD == 'Command' else 0x4):
-            self.zoom_by(ZOOM_STEP if direction > 0 else 1 / ZOOM_STEP)
-        else:
-            self.canvas.yview_scroll(-direction * 3, 'units')
 
     def _press_event(self, e):
         self.canvas.focus_set()
@@ -1133,7 +1135,7 @@ class RenderWindow(tk.Toplevel):
                 return
             self._say = said(r)
             self._select_after = r['block']
-            self.app.reload()                                # the page views and the OCR correction windows
+            self.app.reload()                                # the page views and the OCR correction
             self._after_layout()
             if self._new_settings:
                 self.settings_changed()

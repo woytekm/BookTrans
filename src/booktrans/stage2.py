@@ -285,7 +285,7 @@ def join_lines(a, b):
 def fill_holes(lines, read, page):
     """Words OCR lost inside a text line, or at its end, are read again on their own (``read``: bbox -> words) and put
     in their place.  A hole is a gap wider than 2.2 glyph heights - justified spaces stay below 1.5 - with ink in it; the
-    words keep the confidence of that reading, so a doubtful one is marked in the correction window."""
+    words keep the confidence of that reading, so a doubtful one is marked for the OCR correction."""
     body=[l for l in lines if l['type']=='body_line' and l['word_count']>=3]
     for ln in body:
         h=ln['glyph_height']; x1,y1,x2,y2=ln['bbox']; ws=ln.get('words') or []

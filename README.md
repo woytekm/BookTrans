@@ -23,7 +23,7 @@ A Python-based document reconstruction and translation project for historical bo
 - `src/booktrans/marks.py` — page numbers, printer's marks and rules (kept as image crops).
 - `src/booktrans/stage4.py` — cross-page paragraph links, dehyphenation and translation units (`units.json`).
 - `examples/` — representative JSON and diagnostic outputs from the Stage 2.1 experiments. These are examples, not golden test fixtures.
-- `src/booktrans/gui.py` (+ `gui_*.py`, `project.py`, `envcheck.py`, `pageindex.py`) — **GUI** (Tkinter): projects, environment check, the list of processed pages with their OCR-correction marks and JSON; the per-page OCR correction window is being built in stages (`docs/GUI.md`).
+- `src/booktrans/gui.py` (+ `gui_*.py`, `project.py`, `envcheck.py`, `pageindex.py`) — **GUI** (Tkinter): projects, environment check, the list of processed pages with their OCR-correction marks and JSON; the correction of the marked words beside the page (`docs/GUI.md`).
 - `docs/` — architecture, pipeline, data model, decisions and development status.
 
 ## Environment

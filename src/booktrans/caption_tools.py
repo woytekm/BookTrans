@@ -1,7 +1,7 @@
-"""Caption help for the OCR correction window (no GUI toolkit, testable alone).
+"""Caption help for the *Correct words* screen (no GUI toolkit, testable alone).
 
 Captions are short, small and often letter-spaced: the OCR reads them worst of all, and a caption may come out in
-pieces (several units).  The correction window's *Captions…* dialog shows each caption of the page enlarged, lets a
+pieces (several units).  Its *Captions…* dialog shows each caption of the page enlarged, lets a
 human read it again (``read_again``: the caption strip alone, enlarged, as one text line), join a piece with the next
 caption piece (``join_texts``: the next unit is emptied - an empty unit is not translated and nothing is drawn for
 it) and write the result into the page's review JSON (``apply_to_review``), which is then saved as usual.

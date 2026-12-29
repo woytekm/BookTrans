@@ -9,8 +9,8 @@ Status: **stage A done** (2026-11-15); **stage B done and the marks part of stag
    check that the environment is intact (Tesseract and its `deu` model, Python modules, dictionaries, glossary).
 2. Show the **processed pages** and, for each, the JSON the pipeline made (read-only), with a count of what the OCR
    correction did on that page.
-3. For every page an **OCR correction window**: the original page with the detected errors marked in colour, and below it
-   the page's text as JSON that a human corrects against the scan and saves.
+3. For every page the **OCR correction** (*Correct words*): the original page with the detected errors marked in colour, and beside it
+   the words and the page's text as JSON that a human corrects against the scan and saves.
 
 Not in scope (for now): running the pipeline from the window (command shown instead, stage E), editing layout/blocks
 (roles, merging or splitting paragraphs), translation review, rendering preview.
@@ -23,7 +23,7 @@ deserve the owner's confirmation (they shape everything after them); they are al
 
 **D1. Toolkit: Tkinter (+ Pillow `ImageTk`), not Dear PyGui, not PyQt.**
 Reason: the central widget is a *text editor* with programmatic positioning (jump to the JSON of the word that was clicked on
-the page, highlight a range, undo, find) and the correction window must be a real, separate OS window. Tk's `Text` widget does
+the page, highlight a range, undo, find) and (at that time) the correction window had to be a real, separate OS window. Tk's `Text` widget does
 all of it (tags, marks, `see`, undo stack); Dear PyGui's multiline input has no tags, no selection or scroll control and all
 its "windows" live inside one viewport. PyQt was rejected earlier for its MacPorts dependency list. Cost: on MacPorts Tk is a
 separate package (`sudo port install py3NN-tkinter`, NN = your Python minor version); Pillow must have Tk support. A Tk
@@ -84,8 +84,8 @@ checks both, and the contrast). Import colours by name as usual: `set_scheme` re
 window has `style='Accent.TButton'`. On macOS the title bar has the colour of the window (`gui_macos.py`). Mark colours are in
 `gui_widgets.CLASS_COLORS`, the same in every scheme.
 
-**D12. Windows are per page and reused.** The main window keeps at most one correction window per page; selecting the same page
-again raises it; closing the project closes them.
+**D12. One page is corrected at a time** (since 0.142; before that one window per page). *Correct words* is a screen of the main window; choosing
+another page changes it, after asking about unsaved text.
 
 ## 3. Project folder and who writes what
 
@@ -226,20 +226,20 @@ the demo (real `ocrfix.run` output) that the fragments of every mark spell exact
 folder; Page: OCR correction, find); the name of the book and of the screen that is shown; the bar at the left; the page
 list (page, side, source TIFF, text blocks, figures, then counts per class; sortable; rows tinted red when a page has uncertain
 words, amber when only watch words); right the three JSON views with a search box (Find: highlights all matches, Return = next,
-Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens its correction window.
+Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens it in *Correct words*.
 
 **The bar at the left** (0.140, `gui_rail.py`; states of the steps from `workflow.py`): *Pages*, the steps *Run pipeline, Correct words,
 Apply to text, Translate, Render*, then *Scan settings, Glossary, Settings*; also Cmd+1 … Cmd+9. Each can be pressed at any time. A mark
 says what the files show: a number of things to do, a dot for the next step without a number, a tick for a finished one, dimmed when it
 waits for another step, a turning arc while its program runs (`MainWindow._running_step`); name and remark appear on hover. The icons are
 a font (`gui_icons.py`, `assets/booktrans_icons.ttf`); without it the bar shows numbers.
-**The page** (`gui_pages.PagePicture`) is the first tab beside the list, with the marks of the correction window; before the first run
+**The page** (`gui_pages.PagePicture`) is the first tab beside the list, with the marks of the correction; before the first run
 it shows the selected scan. Search, *Copy JSON* and the explanation stand below the JSON tabs only.
 
-**Screens** (0.141, `gui_screen.Screen`): *Run pipeline, Apply to text, Translate, Settings, Glossary* are frames in the main window
+**Screens** (0.141, `gui_screen.Screen`): *Run pipeline, Apply to text, Translate, Settings, Glossary*, since 0.142 also *Correct words* and
+*Scan settings*, are frames in the main window
 (`MainWindow.screens`, `show_screen`), made when they are first shown; they keep their state until the project is closed. An icon only shows
-its screen; a program starts with the *Start* there. *Correct words, Scan settings* and *Render* still open windows (parts 4 and 5 of
-`design/INTERFACE.md`).
+its screen; a program starts with the *Start* there. Only *Render* still opens windows (part 5 of `design/INTERFACE.md`).
 
 **The foot** (0.141, `gui_foot.py`): everything that reports is here. Row 1: the figures of the screen that is shown (`Screen.figures`, labels
 grey, values bright, warnings coloured, shares with a small bar; what does not fit is counted, "+3"). Row 2: the message of the screen (`status`,
@@ -289,7 +289,7 @@ What is chosen for one run stays on its screen; settings of single scans, pages 
 (`--force`: ignore cached answers for these pages; with no pages it asks first, since the whole book is sent again).
 Before starting it says, on the screen and again in a question, when the translation would not see your work: no
 `document.corrected.json`, or `review/unit_edits.json` / `ocr_decisions.json` newer than it (press *Apply to text*
-first); and it asks about unsaved correction windows like the other runs. Live log, Stop; at the end the header shows
+first); and it asks about unsaved corrections like the other runs. Live log, Stop; at the end the header shows
 "Translated N of M" and "Flagged K". A page run keeps the other pages' translations (translate.py merges, section 7 of
 `TRANSLATION.md`). Pipeline, OCR correction and translation never run at the same time (`ProcessScreen._other_runs`); the other screens can be looked at meanwhile.
 
@@ -310,22 +310,23 @@ mm; the coordinates of the debug images) is used instead, on the outer side(s) o
 cuts content or misses the edge; `0` ignores nothing. Takes effect when stage 1 runs (from scratch, or *redo* for the
 spreads concerned).
 
-**Scan settings** (since 0.75, `gui_scans.ScanSettingsWindow`, `scan_settings.py`): what is different about single scans. Before the
-first run the main window lists the scans of the input folder and a double click opens the window; afterwards a double click opens the
+**Scan settings** (since 0.75, `gui_scans.ScanSettingsScreen`, `scan_settings.py`; a screen since 0.142: the scans at the left, the tools under the scan, the settings in a
+panel at the right): what is different about single scans. Before the
+first run the main window lists the scans of the input folder and a double click opens them; afterwards a double click opens the
 OCR correction, and the settings are in the right-click menu, *Page › Settings of its scan…* and *Project › Scan settings…*. The
-window lists all scans, also those left out; what is set applies to all selected ones. *Page layout* overrides the project's; *Keep as
+list has all scans, also those left out; what is set applies to all selected ones. *Page layout* overrides the project's; *Keep as
 a picture* (whole scan, or one page of a spread) skips OCR and translation, and the render shows the scan as it is; *Straighten* takes
 degrees per page (positive: the lines run down to the right; empty: measured by the pipeline; 0: leave it; since 0.84 the
 pipeline measures what is left after your value and corrects it by up to 1.5°, if the page has six or more long lines) or a line dragged along the
 text in the preview; *Page type* (since 0.93, per page: automatic,
-text, contents; also for several scans at once) says what a page is instead of leaving it to `contents.detect`. *Leave this scan out of the book* keeps its finished stages. OK stores `scans` in `project.json`; closing the window in any other way asks about
-changes that are not saved, and so does starting the pipeline while it is open with some (since 0.90, `ScanSettingsWindow.unsaved`). Each scan
+text, contents; also for several scans at once) says what a page is instead of leaving it to `contents.detect`. *Leave this scan out of the book* keeps its finished stages. *Save* stores `scans` in `project.json`, *Revert* goes back to them. Changes that are
+not saved stay on the screen while another one is shown; closing the project and starting the pipeline ask about them (`ScanSettingsScreen.unsaved`). Each scan
 notes the settings it was read with in `stages/<scan>/reading.json`; a run with *Keep finished spreads* redoes those where they differ
 (`Project.scans_to_redo`), and the run window names them. A scan read before 0.75 has no note and counts as read without settings,
 except that a layout it already has is no change.
 
-**Marked areas** (since 0.77, `areas.py`): a drag on the preview does what the selected tool says: *Measure tilt*, *Mark text area* or
-*Mark picture area*. A click selects an area; *Delete area* (or the Delete key), *Undo*, and for a text area its type and *Read now* act on
+**Marked areas** (since 0.77, `areas.py`): a drag on the preview does what the selected tool says: *Measure tilt*, *Mark text* or
+*Mark picture*. A click selects an area; *Delete area* (or the Delete key), *Undo*, and for a text area its type and *Read now* act on
 it. A new area replaces the older ones of its kind it crosses; text and picture may overlap (since 0.89). Automatic detection stays on for the rest of the page: it works on a copy with the
 areas painted over; a picture it finds across a picture area is dropped. A text area on a picture, found or marked, never belongs to the running text, whatever its type (0.120), and is a hole in the picture: the
 text is read, and that rectangle of the picture's crop gets the paper tone found there (`docmodel`, `areas.blank`; block fields `holes`
@@ -418,10 +419,10 @@ entry go with it; running text moves paragraph by paragraph (0.107; the end of o
 the selected text block with the text block before or after it: the nearest one of its column, else the last or first one of the
 page before or after (running text skips footnotes). On one page the pieces become one block, over a page break two blocks of one
 unit. `document.json` is written again with the join, the OCR correction runs again (a few seconds), and the main window and the
-correction windows show the one paragraph. Human texts of the pieces are put together; word decisions go along (`carry.py`); the two
+*Correct words* show the one paragraph. Human texts of the pieces are put together; word decisions go along (`carry.py`); the two
 translations stand one after the other, marked `old`, until the text is translated again; a Polish correction of a piece makes the
 joined text a correction. The adjustments of the pieces are put aside. *Split again* takes back the last join of the block and gives
-all this back. Either everything is written or nothing. Not while a run is going or a correction window has unsaved text.
+all this back. Either everything is written or nothing. Not while a run is going or *Correct words* has unsaved text.
 
 **Illustrations taken from text** (`figure_edits.py`, `review/figure_edits.json`). Stage 1 sometimes takes text for a
 drawing; OCR is not run on drawings by itself (real drawings carry labels and letters), so a human decides: click the
@@ -437,23 +438,27 @@ when a re-run of stage 1 finds it elsewhere.
 resolution, *book.pdf*, then `render.py` as a subprocess -> `<project>/render/`; *Output folder* opens it. Page images
 of earlier renders that are no page of the book any more are removed (`render.remove_old_pages`).
 
-**OCR correction window** (`gui_correction.py`): target design for stage C, one window per page, top to bottom:
-1. *Header*: page, side, source TIFF, counts, legend, previous/next page, "next mark".
-2. *Page image* (about two thirds of the height): fit / zoom / pan; marks as translucent boxes in the four colours with a thin outline
-   (PIL-composited, since a Tk canvas has no alpha); hovering a mark shows a tooltip (token, rule or reason, candidates), clicking it
-   selects it in the list and puts the cursor on the word in the JSON below; an optional layer for low-confidence lines.
-3. *Mark list* (narrow, right of the image): the marks of the page in reading order with the class colour; Enter on one jumps to it.
-4. *JSON editor* (bottom): the review JSON of the page in a `Text` widget with undo; **Save** (validates, writes the edit, re-marks),
-   **Revert**, a status line with JSON errors (line/column). Accepting a candidate of a flag with one key press writes it into the
-   text.
-Stage A already has the window as a separate, per-page, reused toplevel with the page image fitted to it.
+**Correct words** (a screen since 0.142, before that a window per page; `gui_correction.CorrectionScreen`): one page at a time, the one selected
+in the page list; *◀ Prev* / *Next ▶* or PageUp / PageDown go through the pages and the list follows. Unsaved text is asked about before
+another page is shown, and the screen keeps its page, zoom and unsaved text while another screen is shown.
+1. *At the left*: the page with its marks as translucent boxes in the colours of their classes (PIL-composited, since a Tk canvas has no alpha).
+   What is under the pointer (token, rule or reason, candidates) is said in the foot; a click takes the word into the panel, a right click has the
+   decisions. The counts of the page, positions that are missing or estimated and the zoom are figures of the foot.
+2. *Words* (`gui_word.WordPanel`): the printed word enlarged, its status in the class colour, the word as it is in the text now, candidates (or
+   what the OCR read), and all visible marks of the page as a list, with a switch for each class. *Write* replaces the word, saves the page like
+   *Save* (`review/unit_edits.json`) and corrects the later same words (section 6). *Mark as correct* accepts a flagged word as it is
+   (`review/ocr_decisions.json`) and goes on like *Next*. *Previous* / *Next* go through the visible marks in reading order; without a chosen word
+   *Next* takes the first one to check, after the last mark the first open flag of the next page that has one.
+   Enter = Write, Cmd/Ctrl+Enter = Mark as correct, Up / Down = Previous / Next, Esc = no word.
+3. *Text of the page*: the review JSON in a `Text` widget with undo and a search (Cmd/Ctrl+F); **Save** (Cmd/Ctrl+S; validates, writes the edit,
+   re-marks) and **Revert** stand at the top. *Claude Help!* shows its changes here, highlighted.
 
-**Word window** (since 0.61; `gui_word.WordWindow`): a click on a mark opens it, one per correction window, over the text pane so
-that the page stays visible. Status in the class colour, the word as it is in the text now, candidates (or what the OCR read).
-*Write* replaces the word, saves the page like *Save* (`review/unit_edits.json`) and corrects the later same words (section 6), and the window stays; *Previous* / *Next* go
-through the visible marks in reading order; *Close* writes nothing. Since 0.63 *Mark as correct* accepts a flagged word as it is
-(`review/ocr_decisions.json`) and goes on like *Next* (since 0.64), and *Next* after the last mark goes on to the first open flag of the next page that has one.
-Enter = Write, Cmd/Ctrl+Enter = Mark as correct, Up / Down = Previous / Next, Esc = Close.
+**Zooming and moving a page picture** (0.142, `gui_zoom.PageZoom`; *Pages, Correct words, Scan settings, Render*): pinch zooms at the pointer, two
+fingers move in both directions, a double tap with two fingers changes between near and the whole page; Ctrl/Cmd + wheel zooms at the pointer,
+the wheel moves. During a pinch the picture that is there is stretched; 0.14 s after the last movement it is drawn anew, sharp. Tk 8.6 knows
+no pinch: on a Mac `gui_touch.py` adds `magnifyWithEvent:` and `smartMagnifyWithEvent:` to Tk's view class through the Objective-C runtime and
+notes the exact distance of a scroll; these functions only write to a pipe, the work is done as an ordinary Tk event. When that fails (another Tk) the
+wheel events remain. Windows sends a pinch as Ctrl + wheel.
 
 **Correcting the translation by hand** (since 2026-11-19): *Format text block…* in the render window's Block tab opens the Polish of the
 selected block in a window of its own (since 0.95, `gui_textblock.TextBlockWindow`; one per render window, it follows the selection and asks about an
@@ -506,15 +511,17 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `text_edits.py` | yes | human corrections of the translation, keyed by the German text, set over `translations.json` |
 | `claude_areas.py` | yes | the areas of a page suggested by Claude: measuring the tilt, the question, drawing the rectangles to the print |
 | `claude_page.py` | yes | a page read by Claude: what is sent, the checked answer, merging it into the paragraphs |
-| `caption_tools.py` | yes | the correction window's caption helper: caption units of a page, the enlarged row, read again, join, apply to the review JSON |
+| `caption_tools.py` | yes | the caption helper of *Correct words*: caption units of a page, the enlarged row, read again, join, apply to the review JSON |
 | `gui_demo.py` | yes | synthetic demo project (real stage 4 units, real `ocrfix.run`) |
 | `gui.py` | no | main window, menu, page list, JSON tabs, recent projects |
 | `workflow.py` | yes | the state of the five steps: done, next, waiting |
 | `gui_dialogs.py` | no | new project, environment window, command dialog |
 | `gui_settings.py` | no | `SettingsScreen`: all settings of the project; `summary`: a line of them for the run screens |
 | `gui_prompt.py` | no | `PromptEditor`: the translation prompt and rules of one book (*Settings › Prompt*) |
-| `gui_word.py` | no | the word window: correct the marked words of a page one after another |
-| `gui_correction.py` | no | the OCR correction window: page image with marks (editor in stage C); `compose_marks` needs only PIL |
+| `gui_word.py` | no | `WordPanel`: correct the marked words of a page one after another |
+| `gui_zoom.py` | no | `PageZoom`: zoom and move the picture of a page, with fingers, wheel or buttons |
+| `gui_touch.py` | no | macOS: pinch, double tap and exact scrolling of the touch pad for Tk 8.6 |
+| `gui_correction.py` | no | `CorrectionScreen` (*Correct words*): page image with marks, word panel, review JSON; `compose_marks` needs only PIL |
 | `forward.py` | yes | forward autocorrect: the later flags with the same OCR word get a human's correction |
 | `unit_edits.py` | no | the edit store: hash-tied edits, `apply_edits`, `validate_review` (also used by `ocrfix.py run --edits`) |
 | `gui_run.py` | no | `ProcessScreen` (Start/Stop, live log); `RunScreen`: Run pipeline, mode `ocrfix`: Apply to text (stage 5 only); `TranslateScreen`: Run translation; `RenderRunWindow`: Render book |
@@ -542,7 +549,7 @@ without a real book.
 |---|---|---|
 | **A** | this document; project and environment check; page list with counts; page JSON in three views; correction window as a shell; demo project; tests | **done** |
 | **B** | word boxes: stage 2 keeps `words` per line, `docmodel.py` passes them on (document schema 1.1), `pageindex.line_box` maps a mark to word boxes, with the estimate as fallback; the demo gets words | **done** 2026-11-17 |
-| **C** | the correction window: image with marks (**done**), prev/next page (**done**), JSON editor with validation and save to `review/unit_edits.json` (**done**), click a mark to find the word (**done**), find box in the editor (**done**), accept / replace / accept everywhere for a flag and accept-all on a page (**done**, `ocr_decisions.py`); next/previous mark (**done** 0.61, word window); open: mark list, accept a candidate with one key, page status (todo / reviewed) | mostly done |
+| **C** | the correction window: image with marks (**done**), prev/next page (**done**), JSON editor with validation and save to `review/unit_edits.json` (**done**), click a mark to find the word (**done**), find box in the editor (**done**), accept / replace / accept everywhere for a flag and accept-all on a page (**done**, `ocr_decisions.py`); next/previous mark (**done** 0.61); mark list (**done** 0.142); open: accept a candidate with one key, page status (todo / reviewed) | mostly done |
 | **D** | `unit_edits.apply_edits` in `ocrfix.py run --edits` (**done**; staleness by hash; `booktrans.py --edits`, passed by the GUI); open: accept-a-candidate writes a `resolution` into `ocr_review.json`, the **Re-run OCR correction** button (**done** 2026-11-17: header button, Project menu, Cmd/Ctrl+Shift+O; the run window in mode `ocrfix` runs `project.ocrfix_command()` = `ocrfix.py run <book>/document.json [--aggressive] [--no-suggest] --edits … --decisions …`, seconds instead of a stage-4-onwards run; asks first when a correction window has unsaved changes) | partly done |
 | **E** | run the pipeline from the GUI (**done** 2026-11-17: `gui_run.RunScreen`, `project.PipelineRun`; parameters edited in the window and saved to `project.json`, live log, Stop, `--resume`, reloads the result when done); open: progress per stage, backup of `ocr_review.json` before a destructive run | partly done |
 | **F** | run the translation from the GUI (**done** 2026-11-18: translation settings in `project.json`, `TranslateScreen`, pages and dry run per run, stale-correction warning, summary in the header); open: translation review (German and Polish side by side, flags), anything the first real use shows is missing | started |

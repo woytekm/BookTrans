@@ -1,4 +1,4 @@
-"""The OCR correction window: one separate window per page.
+"""The *Correct words* screen: the OCR correction, one page at a time.
 
 The page image (the deskewed page the pipeline made from the TIFF; the TIFF itself is never touched) is shown fitted
 to the window with every mark of the page drawn on it in the colour of its class: blue = corrected automatically,
@@ -7,10 +7,10 @@ earlier word (``forward.py``).  Hovering over a mark shows what it is.  Position
 exact (Tesseract word boxes) for documents of schema 1.1, and estimated for older ones; estimated marks are
 drawn as outlines only.
 
-Below the image is the *review JSON* of the page: the units (paragraphs) with ``text_raw`` (what the OCR read) and
+Beside it are two tabs.  *Words* (``gui_word.py``): the marked words of the page and the one that is being corrected; a click on a mark
+shows it there.  *Text of the page*: the *review JSON*: the units (paragraphs) with ``text_raw`` (what the OCR read) and
 ``text`` (the corrected text).  Only ``text`` may be edited; *Save* checks the JSON, stores the changed texts as
-edits (``unit_edits.py``, ``review/unit_edits.json``) and re-marks the page.  Clicking a mark puts the cursor on its word
-in the text and opens the word window (``gui_word.py``) to correct it.  Prev / Next move through the pages in the same window.
+edits (``unit_edits.py``, ``review/unit_edits.json``) and re-marks the page.
 """
 import difflib
 import json
@@ -25,10 +25,13 @@ import claude_page
 import forward
 import ocr_decisions
 import unit_edits
-from gui_word import WordWindow
-from gui_widgets import (bind_wheel, debug_events, CANVAS_BG, CLASS_COLORS, CLASS_LABELS, FIND_CUR_BG, MAC, MOD, MOD_LABEL, MUTED, NOTE_FG, SEL_BG,
-                         FIND_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, SafePhoto, mono_font, release_pending_images,
-                         run_async)
+from gui_foot import Fact
+from gui_screen import Screen
+from gui_word import WordPanel
+from gui_widgets import (debug_events, CANVAS_BG, CLASS_COLORS, CLASS_LABELS, FIND_CUR_BG, MAC, MOD, MOD_LABEL, MUTED, NOTE_FG, SEL_BG,
+                         FIND_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, WORD_OUTLINE, SafePhoto, mono_font, release_pending_images,
+                         run_async, wrapped)
+from gui_zoom import PageZoom
 
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 1.25, 0.1, 6.0       # a click on + / - multiplies by this; limits of the scale
 FLAGGED = ('uncertain', 'watch')                     # the classes of a flag nobody has decided yet
@@ -89,72 +92,63 @@ def describe_mark(m):
     return s
 
 
-class CorrectionWindow(tk.Toplevel):
-    def __init__(self, app, page_no):
-        super().__init__(app)
-        self.app, self.page_no = app, page_no
-        self.geometry('920x1020')
-        self.minsize(460, 520)
-        self._photo = None
+class CorrectionScreen(Screen):
+    NAME, TITLE = 'correct', 'Correct words'
+
+    def __init__(self, master, app, page_no):
+        super().__init__(master, app)
+        self.page_no = page_no
+        self._photo = self._pic = None
         self._img = None
         self._marks, self._hits, self._origin = [], [], (0, 0)
         self.zoom = None                                     # None: the page fitted to the window; else display px per page px
         self._scale = 1.0                                    # the scale in use
         self._orig = None                                    # the review JSON (dict) the editor was filled from
         self._press = None
-        self.word_win = None                                 # the word window, while it is open
-        self._selected = None                                # the mark it is on (outlined on the page)
-        self.show = {c: tk.BooleanVar(value=True) for c in CLASS_COLORS}
-
-        top = ttk.Frame(self, padding=(10, 8))
-        top.pack(fill='x')
-        self.prev_btn = ttk.Button(top, text='◀ Prev', width=7, command=lambda: self.go(-1))
-        self.prev_btn.pack(side='left')
-        self.next_btn = ttk.Button(top, text='Next ▶', width=7, command=lambda: self.go(1))
-        self.next_btn.pack(side='left', padx=(4, 10))
-        self.head = ttk.Label(top, text='', font=('TkDefaultFont', 12, 'bold'))
-        self.head.pack(side='left')
-        self.counts = ttk.Label(top, text='')
-        self.counts.pack(side='right')
-        bar = ttk.Frame(self)
-        bar.pack(fill='x', padx=10)
-        for c in ('auto', 'uncertain', 'watch', 'human', 'forward'):          # the legend doubles as the show/hide switches
-            tk.Label(bar, text='■', fg=CLASS_COLORS[c], font=('TkDefaultFont', 14)).pack(side='left')
-            ttk.Checkbutton(bar, text=c, variable=self.show[c], command=self._show_changed).pack(side='left', padx=(0, 10))
-        self.note = ttk.Label(bar, text='', foreground=NOTE_FG)
-        self.note.pack(side='right')
-        self.accept_btn = ttk.Menubutton(bar, text='Accept as is')
-        am = tk.Menu(self.accept_btn, tearoff=False)
-        am.add_command(label='all watch words on this page', command=lambda: self.accept_page(('watch',)))
-        am.add_command(label='all uncertain and watch words on this page', command=lambda: self.accept_page(('uncertain', 'watch')))
-        self.accept_btn.configure(menu=am)
-        self.accept_btn.pack(side='right', padx=(0, 10))
-        self.caption_btn = ttk.Button(bar, text='Captions…', command=self.open_captions)
-        self.caption_btn.pack(side='right', padx=(0, 10))
-        self.claude_btn = ttk.Button(bar, text='Claude Help!', command=self.claude_help)
-        self.claude_btn.pack(side='right', padx=(0, 10))
+        self._selected = None                                # the mark of the word panel (outlined on the page)
         self._asking = False                                 # Claude is reading this page
         self._claude_note = None                             # what Claude did, shown while its change is unsaved
         self._carried = ''                                   # what the last save corrected further on in the book
         self._confirmed = {}                                 # flag key -> word that Claude confirmed; accepted by Save
-        zb = ttk.Frame(self)
-        zb.pack(fill='x', padx=10, pady=(6, 0))
-        ttk.Button(zb, text='−', width=3, command=lambda: self.zoom_by(1 / ZOOM_STEP)).pack(side='left')
-        ttk.Button(zb, text='+', width=3, command=lambda: self.zoom_by(ZOOM_STEP)).pack(side='left', padx=4)
-        ttk.Button(zb, text='Fit', width=4, command=self.zoom_fit).pack(side='left')
-        ttk.Button(zb, text='100%', width=5, command=lambda: self.set_zoom(1.0)).pack(side='left', padx=4)
-        self.zoom_lbl = ttk.Label(zb, text='', foreground=MUTED)
-        self.zoom_lbl.pack(side='left', padx=8)
-        ttk.Label(zb, text='%s + wheel: zoom   drag: move   click a mark: correct the word' % MOD_LABEL,
-                  foreground=MUTED).pack(side='right')
+        self._matches, self._cur = [], -1
+        self.show = {c: tk.BooleanVar(value=True) for c in CLASS_COLORS}
 
-        self.paned = ttk.PanedWindow(self, orient='vertical')
-        self.paned.pack(fill='both', expand=True, padx=10, pady=8)
-        imgf = ttk.Frame(self.paned)
-        self.paned.add(imgf, weight=3)
-        box = ttk.Frame(imgf)
+        top = ttk.Frame(self, padding=(18, 0, 14, 8))
+        top.pack(fill='x')
+        self.prev_btn = ttk.Button(top, text='\u25c0 Prev', width=7, command=lambda: self.go(-1))
+        self.prev_btn.pack(side='left')
+        self.next_btn = ttk.Button(top, text='Next \u25b6', width=7, command=lambda: self.go(1))
+        self.next_btn.pack(side='left', padx=(4, 10))
+        self.save_btn = ttk.Button(top, style='Accent.TButton', text='Save', command=self.save)
+        self.save_btn.pack(side='right')
+        self.revert_btn = ttk.Button(top, text='Revert', command=self.revert)
+        self.revert_btn.pack(side='right', padx=6)
+        self.accept_btn = ttk.Menubutton(top, text='Accept as is')
+        am = tk.Menu(self.accept_btn, tearoff=False)
+        am.add_command(label='all watch words on this page', command=lambda: self.accept_page(('watch',)))
+        am.add_command(label='all uncertain and watch words on this page', command=lambda: self.accept_page(('uncertain', 'watch')))
+        self.accept_btn.configure(menu=am)
+        self.accept_btn.pack(side='right')
+        self.caption_btn = ttk.Button(top, text='Captions\u2026', command=self.open_captions)
+        self.caption_btn.pack(side='right', padx=6)
+        self.claude_btn = ttk.Button(top, text='Claude Help!', command=self.claude_help)
+        self.claude_btn.pack(side='right')
+        self.head = ttk.Label(top, text='', font=('TkDefaultFont', 12, 'bold'))
+        self.head.pack(side='left')
+
+        pan = ttk.PanedWindow(self, orient='horizontal')
+        pan.pack(fill='both', expand=True, padx=(18, 8))
+        left = ttk.Frame(pan)
+        pan.add(left, weight=1)
+        zb = ttk.Frame(left, padding=(0, 6, 8, 2))
+        zb.pack(side='bottom', fill='x')
+        for text, width, command in (('\u2212', 2, lambda: self.zoom_by(1 / ZOOM_STEP)), ('+', 2, lambda: self.zoom_by(ZOOM_STEP)),
+                                     ('Fit', 3, self.zoom_fit), ('100%', 5, lambda: self.set_zoom(1.0))):
+            ttk.Button(zb, text=text, width=width, command=command).pack(side='left', padx=(0, 4))
+        ttk.Label(zb, text='pinch or %s + wheel: zoom   drag: move' % MOD_LABEL, foreground=MUTED).pack(side='left', padx=(8, 0))
+        box = ttk.Frame(left, padding=(0, 0, 8, 0))
         box.pack(fill='both', expand=True)
-        self.canvas = tk.Canvas(box, bg=CANVAS_BG, highlightthickness=0)
+        self.canvas = tk.Canvas(box, bg=CANVAS_BG, highlightthickness=0, width=300, height=200)
         ys = ttk.Scrollbar(box, orient='vertical', command=self.canvas.yview)
         xs = ttk.Scrollbar(box, orient='horizontal', command=self.canvas.xview)
         self.canvas.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
@@ -163,37 +157,31 @@ class CorrectionWindow(tk.Toplevel):
         xs.grid(row=1, column=0, sticky='ew')
         box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
-        self.info = ttk.Label(imgf, text='Hover over a mark.', foreground=MUTED, padding=(0, 4, 0, 0), wraplength=800, justify='left')
-        self.info.pack(fill='x')
 
-        ef = ttk.Frame(self.paned)
-        self.paned.add(ef, weight=2)
-        eb = ttk.Frame(ef)
-        eb.pack(fill='x', pady=(0, 4))
-        ttk.Label(eb, text='Review JSON: edit only the "text" values, compare with the page above',
-                  font=('TkDefaultFont', 11, 'bold')).pack(side='left')
-        self.save_btn = ttk.Button(eb, style='Accent.TButton', text='Save', command=self.save)
-        self.save_btn.pack(side='right')
-        self.revert_btn = ttk.Button(eb, text='Revert', command=self.revert)
-        self.revert_btn.pack(side='right', padx=6)
+        self.nb = ttk.Notebook(pan, width=350)
+        pan.add(self.nb, weight=0)
+        self.words = WordPanel(self.nb, self)
+        self.nb.add(self.words, text='Words')
+        ef = self.text_tab = ttk.Frame(self.nb, padding=(4, 8, 4, 0))
+        self.nb.add(ef, text='Text of the page')
+        wrapped(ttk.Label(ef, text='Review JSON: edit only the "text" values, compare with the page.', justify='left')).pack(fill='x', pady=(0, 6))
         fb = ttk.Frame(ef)
-        fb.pack(fill='x', pady=(0, 4))
+        fb.pack(fill='x', pady=(0, 2))
         ttk.Label(fb, text='Find').pack(side='left', padx=(0, 4))
         self.find_var = tk.StringVar()
-        self.find_entry = ttk.Entry(fb, textvariable=self.find_var, width=28)
+        self.find_entry = ttk.Entry(fb, textvariable=self.find_var, width=14)
         self.find_entry.pack(side='left')
-        ttk.Button(fb, text='\u25b2', width=3, command=lambda: self.find_next(-1)).pack(side='left', padx=(6, 2))
-        ttk.Button(fb, text='\u25bc', width=3, command=lambda: self.find_next(1)).pack(side='left')
+        ttk.Button(fb, text='\u25b2', width=2, command=lambda: self.find_next(-1)).pack(side='left', padx=(6, 2))
+        ttk.Button(fb, text='\u25bc', width=2, command=lambda: self.find_next(1)).pack(side='left')
         self.find_count = ttk.Label(fb, text='', foreground=MUTED)
         self.find_count.pack(side='left', padx=8)
-        ttk.Label(fb, text='Enter: next   Shift+Enter: previous   %s+F: here   Esc: back to the text' % MOD_LABEL,
-                  foreground=MUTED).pack(side='right')
-        self._matches, self._cur = [], -1
+        wrapped(ttk.Label(ef, text='Enter: next   Shift+Enter: previous   %s+F: here   Esc: back to the text' % MOD_LABEL,
+                          foreground=MUTED, justify='left')).pack(fill='x', pady=(0, 4))
         wrap = ttk.Frame(ef)
         wrap.pack(fill='both', expand=True)
         self.editor = tk.Text(wrap, wrap='word', undo=True, maxundo=-1, font=mono_font(), bg=TEXT_BG, fg=TEXT_FG,
                               insertbackground=TEXT_FG, selectbackground=SEL_BG, selectforeground=SEL_FG, relief='flat',
-                              borderwidth=0, padx=6, pady=4, highlightthickness=0, height=8)
+                              borderwidth=0, padx=6, pady=4, highlightthickness=0, height=8, width=20)
         ey = ttk.Scrollbar(wrap, orient='vertical', command=self.editor.yview)
         self.editor.configure(yscrollcommand=ey.set)
         self.editor.grid(row=0, column=0, sticky='nsew')
@@ -209,33 +197,73 @@ class CorrectionWindow(tk.Toplevel):
         self.find_entry.bind('<Return>', lambda _e: self.find_next(1))
         self.find_entry.bind('<Shift-Return>', lambda _e: self.find_next(-1))
         self.find_entry.bind('<Escape>', lambda _e: self.editor.focus_set())
-        self.bind('<%s-f>' % MOD, lambda _e: (self.find_entry.focus_set(), self.find_entry.selection_range(0, 'end'), 'break')[2])
         self.editor.bind('<<Modified>>', self._modified)
-        self.status = ttk.Label(ef, text='', foreground=MUTED, wraplength=800, justify='left')
-        self.status.pack(fill='x', pady=(4, 0))
 
-        self.canvas.bind('<Configure>', lambda _e: self._draw() if self.zoom is None else self._place())
-        self.canvas.bind('<Motion>', self._hover)
-        self.canvas.bind('<Leave>', lambda _e: self.info.configure(text=''))
-        self.canvas.bind('<ButtonPress-1>', self._press_event)
-        self.canvas.bind('<B1-Motion>', lambda e: self.canvas.scan_dragto(e.x, e.y, gain=1))
-        self.canvas.bind('<ButtonRelease-1>', self._release_event)
+        c = self.canvas
+        self.zoomer = PageZoom(c, lambda: self._pic and (self._pic, self._origin, self._scale), self._zoomed,
+                               lambda: (min(ZOOM_MIN, self._fit_scale()), ZOOM_MAX, self._fit_scale()))
+        c.bind('<Configure>', lambda _e: self._draw() if self.zoom is None else self._place())
+        c.bind('<Motion>', self._hover)
+        c.bind('<Leave>', lambda _e: self.point_at(''))
+        c.bind('<ButtonPress-1>', self._press_event)
+        c.bind('<B1-Motion>', lambda e: c.scan_dragto(e.x, e.y, gain=1))
+        c.bind('<ButtonRelease-1>', self._release_event)
         for ev in (('<Button-2>', '<Control-Button-1>') if MAC else ('<Button-3>',)):      # right click: decide about a flag
-            self.canvas.bind(ev, self._popup)
-        bind_wheel(self.canvas, self._wheel)                              # wheel; buttons 4 / 5 only on X11
-        debug_events(self.canvas, 'correction canvas')
+            c.bind(ev, self._popup)
+        debug_events(c, 'correction canvas')
         # the keys must not fire while typing in the editor: they are bound to the canvas side only
         for key, fn in (('plus', lambda: self.zoom_by(ZOOM_STEP)), ('equal', lambda: self.zoom_by(ZOOM_STEP)),
                         ('minus', lambda: self.zoom_by(1 / ZOOM_STEP)), ('0', self.zoom_fit), ('1', lambda: self.set_zoom(1.0))):
-            self.canvas.bind('<Key-%s>' % key, lambda _e, fn=fn: fn())   # '<1>' alone would be a mouse click
-        self.canvas.bind('<KP_Add>', lambda _e: self.zoom_by(ZOOM_STEP))
-        self.canvas.bind('<KP_Subtract>', lambda _e: self.zoom_by(1 / ZOOM_STEP))
-        self.canvas.bind('<Enter>', lambda _e: self.canvas.focus_set())
-        self.bind('<Prior>', lambda _e: self.go(-1))                      # PageUp / PageDown: previous / next page
-        self.bind('<Next>', lambda _e: self.go(1))
-        self.bind('<%s-s>' % MOD, lambda _e: (self.save(), 'break')[1])
-        self.protocol('WM_DELETE_WINDOW', self.close)
+            c.bind('<Key-%s>' % key, lambda _e, fn=fn: fn())   # '<1>' alone would be a mouse click
+        c.bind('<KP_Add>', lambda _e: self.zoom_by(ZOOM_STEP))
+        c.bind('<KP_Subtract>', lambda _e: self.zoom_by(1 / ZOOM_STEP))
+        c.bind('<Enter>', self._entered)
         self.load()
+
+    # ------------------------------------------------------------------ the screen
+    def turn(self, step):
+        self.go(step)
+
+    def find(self):
+        self.nb.select(self.text_tab)
+        self.find_entry.focus_set()
+        self.find_entry.selection_range(0, 'end')
+
+    def shown(self):
+        (self.words.entry if self.words.mark else self.canvas).focus_set()
+
+    def _entered(self, _e):
+        """The pointer comes over the page: its keys work, unless something is being typed beside it."""
+        if getattr(self.focus_get(), 'winfo_class', str)() not in ('TEntry', 'Text'):
+            self.canvas.focus_set()
+
+    def figures(self):
+        row = next((r for r in self.app.rows if r['page'] == self.page_no), None)
+        if row is None:
+            return []
+        page = self.app.index.page_by_no.get(self.page_no) or {}
+        facts = [Fact(k, k.capitalize(), row[k], 'warn' if k == 'uncertain' and row[k] else None)
+                 for k in ('uncertain', 'watch', 'auto', 'human', 'forward')]
+        drawn = [m for m in self._marks if m['where']]
+        estimated = sum(1 for m in drawn if not all(w['exact'] for w in m['where']))
+        if len(drawn) < len(self._marks):
+            facts.append(Fact('unaligned', 'Without a position', len(self._marks) - len(drawn), 'warn'))
+        if estimated:
+            facts.append(Fact('estimated', 'Position estimated', '%d (outlines)' % estimated))
+        if self._img is not None:
+            facts.append(Fact('zoom', 'Zoom', '%d%%%s' % (round(self._scale * 100), ' (fit)' if self.zoom is None else '')))
+        return facts + [Fact('left', 'Uncertain in the book', sum(r['uncertain'] for r in self.app.rows)),
+                        Fact('source', 'Scan', page.get('source_tiff') or '\u2013')]
+
+    def hint(self):
+        if self.dirty:
+            return 'Unsaved changes.  Save: %s+S' % MOD_LABEL, 'warn'
+        if self.words.mark is None:
+            return 'Click a marked word to correct it', None
+        return 'Return: write \u00b7 %s+Return: mark as correct \u00b7 \u2191 \u2193: other words \u00b7 Esc: none' % MOD_LABEL, None
+
+    def leave(self):
+        return self._confirm_leave()
 
     # ------------------------------------------------------------------ loading and pages
     @property
@@ -248,34 +276,20 @@ class CorrectionWindow(tk.Toplevel):
 
     def load(self, keep_editor=False):
         """(Re)read the page from the main window's index.  ``keep_editor``: leave what is being typed in the editor
-        alone (another window saved something) when it has unsaved changes."""
+        alone when it has unsaved changes."""
         ix = self.app.index
         n = self.page_no
         page = ix.page_by_no.get(n) if ix else None
         if page is None:
             self.head.configure(text='Page %d: not in the document any more' % n)
-            self.counts.configure(text='')
             self._img, self._marks, self._orig = None, [], None
             self._set_editor(None)
             self._nav_state()
             self._draw()
-            if self.word_win is not None:
-                self.word_win.destroy()
+            self.words.refresh()
             return
-        self.title('OCR correction – page %d – %s' % (n, self.app.project.name))
-        self.head.configure(text='Page %d of %d (%s)  ·  %s' % (n, len(ix.page_by_no), page.get('side', ''), page.get('source_tiff') or ''))
-        row = next(r for r in self.app.rows if r['page'] == n)
-        self.counts.configure(text='auto %d   uncertain %d   watch %d   human %d   forward %d' % (
-            row['auto'], row['uncertain'], row['watch'], row['human'], row['forward']))
+        self.head.configure(text='Page %d of %d%s' % (n, len(ix.page_by_no), ' (%s)' % page['side'] if page.get('side') else ''))
         self._marks = ix.page_marks(n)
-        drawn = [m for m in self._marks if m['where']]
-        estimated = sum(1 for m in drawn if not all(w['exact'] for w in m['where']))
-        notes = []
-        if len(drawn) < len(self._marks):
-            notes.append('%d without a position' % (len(self._marks) - len(drawn)))
-        if estimated:
-            notes.append('%d positions estimated (outlines)' % estimated)
-        self.note.configure(text='; '.join(notes))
         self._orig = ix.page_review(n)
         if not (keep_editor and self.dirty):
             self._set_editor(self._orig)
@@ -287,8 +301,7 @@ class CorrectionWindow(tk.Toplevel):
             self._img, self._error = None, 'Cannot open the page image:\n%s\n%s' % (path, e)
         self._nav_state()
         self._draw()
-        if self.word_win is not None:
-            self.word_win.refresh()
+        self.words.refresh()
 
     def _nav_state(self):
         pages = self._pages()
@@ -297,7 +310,7 @@ class CorrectionWindow(tk.Toplevel):
         self.next_btn.configure(state='normal' if 0 <= i < len(pages) - 1 else 'disabled')
 
     def go(self, delta):
-        """Show the previous (-1) / next (+1) page in this window."""
+        """Show the previous (-1) / next (+1) page."""
         pages = self._pages()
         if self.page_no not in pages:
             return
@@ -307,30 +320,23 @@ class CorrectionWindow(tk.Toplevel):
         self.go_to(pages[i])
 
     def go_to(self, n):
-        """Show page ``n`` in this window.  -> False when it is not: the page has its own window (now in front), or the user
-        cancelled because of unsaved changes."""
+        """Show page ``n``.  -> False when it is not: the user cancelled because of unsaved changes, or Claude is reading."""
+        if n == self.page_no:
+            return True
         if self._asking:
-            self.status.configure(text='Claude is still reading page %d: wait for the answer, or close the window to drop it.'
-                                       % self.page_no, foreground=NOTE_FG)
-            return False
-        other = self.app.windows.get(n)
-        if other is not None and other is not self:             # that page already has its window: show that one
-            other.deiconify()
-            other.lift()
-            other.focus_force()
+            self.say('Claude is still reading page %d: wait for the answer.' % self.page_no, 'warn')
             return False
         if not self._confirm_leave():
             return False
-        if self.word_win is not None:
-            self.word_win.destroy()
-        self.app.windows.pop(self.page_no, None)
+        self.words.clear()
         self.page_no = n
-        self.app.windows[n] = self
         self.app.select_page(n)
+        self.say('')
         self._set_editor(None)
         self.load()
         self.canvas.xview_moveto(0)
         self.canvas.yview_moveto(0)
+        self.app.refresh_foot()
         return True
 
     # ------------------------------------------------------------------ the editor
@@ -346,7 +352,6 @@ class CorrectionWindow(tk.Toplevel):
         self._find_update(jump=False)
         self.save_btn.configure(state='normal' if review is not None else 'disabled')
         self.revert_btn.configure(state='normal' if review is not None else 'disabled')
-        self.status.configure(text='', foreground=MUTED)
 
     # ------------------------------------------------------------------ find in the editor text
     def _collect(self):
@@ -409,7 +414,7 @@ class CorrectionWindow(tk.Toplevel):
 
     def _modified(self, _e=None):
         if self.editor.edit_modified():                      # Tk sends <<Modified>> late: it must not hide Claude's note
-            self.status.configure(text=self._claude_note or 'Unsaved changes.  Save: %s+S' % MOD_LABEL, foreground=NOTE_FG)
+            self.say(self._claude_note or '', 'warn' if self._claude_note else None)
         else:
             self._claude_note = None
 
@@ -424,31 +429,30 @@ class CorrectionWindow(tk.Toplevel):
         word)`` of a word just written by hand; the later same words are corrected with it (``forward.py``)."""
         changes, errors = self.check()
         if errors:
-            self.status.configure(text='Not saved: ' + '   '.join(errors[:3]), foreground=STATUS_COLORS['fail'])
+            self.say('Not saved: ' + '   '.join(errors[:3]), 'fail')
             return False
         confirmed = self._confirmed                              # reloading the page forgets them
         if not changes and confirmed:
             return self._accept_confirmed(confirmed, '')
         if not changes:
             self.editor.edit_modified(False)
-            self.status.configure(text='Nothing to save: no "text" was changed.', foreground=MUTED)
+            self.say('Nothing to save: no "text" was changed.')
             return True
         try:
             self.editor.edit_modified(False)                     # so that load(keep_editor=True) refreshes this editor
             carried, note = {'texts': {}, 'forward': {}}, ''
             if corrected:
                 m, new = corrected
-                busy = [w.page_no for w in self.app.windows.values() if w is not self and w.dirty]
-                carried = forward.carry(self.app.index, m, new, changes, busy)
+                carried = forward.carry(self.app.index, m, new, changes, [])
                 note = forward.summary(carried, new, back=new == m['token'])
             n = self.app.commit_edits({**changes, **carried['texts']}, carried['forward'])
         except (OSError, ValueError, KeyError) as e:
             self.editor.edit_modified(True)
-            self.status.configure(text='Not saved: %s' % e, foreground=STATUS_COLORS['fail'])
+            self.say('Not saved: %s' % e, 'fail')
             return False
         saved = 'Saved %d unit%s to review/unit_edits.json.' % (n, '' if n == 1 else 's') + ('  ' + note if note else '')
         self._carried = note
-        self.status.configure(text=saved, foreground=STATUS_COLORS['ok'])
+        self.say(saved, 'ok')
         return self._accept_confirmed(confirmed, saved + '  ') if confirmed else True
 
     def _accept_confirmed(self, confirmed, saved):
@@ -464,11 +468,11 @@ class CorrectionWindow(tk.Toplevel):
         except (OSError, ValueError) as e:
             self._confirmed = confirmed
             self.editor.edit_modified(True)
-            self.status.configure(text='%sThe words Claude confirmed were not saved: %s' % (saved, e), foreground=STATUS_COLORS['fail'])
+            self.say('%sThe words Claude confirmed were not saved: %s' % (saved, e), 'fail')
             return False
         self._confirmed = {}
-        self.status.configure(text='%s%d word%s confirmed by Claude accepted as they are (review/ocr_decisions.json).' % (
-            saved, len(keys), '' if len(keys) == 1 else 's'), foreground=STATUS_COLORS['ok'])
+        self.say('%s%d word%s confirmed by Claude accepted as they are (review/ocr_decisions.json).' % (
+            saved, len(keys), '' if len(keys) == 1 else 's'), 'ok')
         return True
 
     def _open_flags(self):
@@ -493,6 +497,11 @@ class CorrectionWindow(tk.Toplevel):
         if a is None:
             return False
         return self.save() if a else True
+
+    def show_in_text(self, mark):
+        self.nb.select(self.text_tab)
+        self.locate(mark)
+        self.editor.focus_set()
 
     def locate(self, mark):
         """Put the cursor on the word of ``mark`` in the editor text, as it is spelled now (``unit_edits.word_range``)."""
@@ -538,32 +547,20 @@ class CorrectionWindow(tk.Toplevel):
         w, h = max(c.winfo_width(), 50), max(c.winfo_height(), 50)
         return min(w / self._img.width, h / self._img.height) if self._img is not None else 1.0
 
-    def set_zoom(self, value, keep=True):
-        """``value``: display pixels per page pixel (clamped); ``None``: fit the page to the window."""
-        if self._img is None:
-            return
-        c = self.canvas
-        fx = (c.xview()[0] + c.xview()[1]) / 2          # keep the middle of the visible part where it is
-        fy = (c.yview()[0] + c.yview()[1]) / 2
-        self.zoom = None if value is None else max(ZOOM_MIN, min(ZOOM_MAX, value))
+    def _zoomed(self, value):
+        self.zoom = value
         self._draw()
-        if keep and self.zoom is not None:
-            c.xview_moveto(fx - (c.xview()[1] - c.xview()[0]) / 2)
-            c.yview_moveto(fy - (c.yview()[1] - c.yview()[0]) / 2)
+
+    def set_zoom(self, value):
+        """``value``: display pixels per page pixel (clamped); ``None``: fit the page to the window."""
+        if self._img is not None:
+            self.zoomer.zoom_to(value)
 
     def zoom_by(self, factor):
         self.set_zoom(self._scale * factor)
 
     def zoom_fit(self):
         self.set_zoom(None)
-
-    def _wheel(self, e, direction=None):
-        if direction is None:
-            direction = 1 if e.delta > 0 else -1
-        if e.state & (0x4 | 0x8 if MAC else 0x4):                       # Ctrl (Ctrl or Cmd on macOS): zoom
-            self.zoom_by(ZOOM_STEP if direction > 0 else 1 / ZOOM_STEP)
-        else:
-            self.canvas.yview_scroll(-direction * 3, 'units')
 
     # ------------------------------------------------------------------ drawing
     def _draw(self):
@@ -573,7 +570,8 @@ class CorrectionWindow(tk.Toplevel):
             c.delete('all')
             w, h = max(c.winfo_width(), 50), max(c.winfo_height(), 50)
             c.create_text(w // 2, h // 2, text=getattr(self, '_error', '') or 'No image', fill=STATUS_COLORS['fail'], justify='center')
-            self.zoom_lbl.configure(text='')
+            self._pic = None
+            c.configure(scrollregion=(0, 0, w, h))
             return
         self._scale = self._fit_scale() if self.zoom is None else self.zoom
         size = (max(1, int(self._img.width * self._scale)), max(1, int(self._img.height * self._scale)))
@@ -581,8 +579,9 @@ class CorrectionWindow(tk.Toplevel):
         img, self._hits = compose_marks(self._img, size, self._marks, shown)
         release_pending_images()
         self._photo = SafePhoto(img, master=self.canvas)      # explicit master: tkinter's default root may be another
-        self.zoom_lbl.configure(text='%d%%%s' % (round(self._scale * 100), '  (fit)' if self.zoom is None else ''))
+        self._pic = img
         self._place()
+        self.app.refresh_foot()
 
     def _place(self):
         """Position the rendered image: centred when smaller than the window, scrollable when larger."""
@@ -595,6 +594,7 @@ class CorrectionWindow(tk.Toplevel):
         c.delete('all')
         c.create_image(self._origin[0], self._origin[1], image=self._photo, anchor='nw')
         c.configure(scrollregion=(0, 0, max(w, iw), max(h, ih)))
+        self.zoomer.settle(self._origin, (iw, ih))
         self._outline()
 
     def _mark_at(self, e):
@@ -605,7 +605,7 @@ class CorrectionWindow(tk.Toplevel):
     # ------------------------------------------------------------------ decisions about flags
     def menu_for(self, m):
         """The actions for a mark: ``[(label, callable)]`` (``None`` is a separator)."""
-        items = [('Find in the text', lambda: self.locate(m))]
+        items = [('Find in the text', lambda: self.show_in_text(m))]
         if self.is_ligature(m):
             if m.get('decision'):
                 return items + [None, ('Undo my decision', lambda: self.decide(m, None))]
@@ -644,14 +644,14 @@ class CorrectionWindow(tk.Toplevel):
             menu.grab_release()
 
     def _decided(self, text):
-        self.status.configure(text=text + '  Stored in review/ocr_decisions.json; the next pipeline run (Run pipeline with --resume) '
-                                          'applies it to the corrected document.', foreground=STATUS_COLORS['ok'])
+        self.say(text + '  Stored in review/ocr_decisions.json; the next pipeline run (Run pipeline with --resume) '
+                                          'applies it to the corrected document.', 'ok')
 
     def _update(self, mutate, message):
         try:
             changed = self.app.update_decisions(mutate)
         except (OSError, ValueError) as e:
-            self.status.configure(text='Not saved: %s' % e, foreground=STATUS_COLORS['fail'])
+            self.say('Not saved: %s' % e, 'fail')
             return False
         if changed:
             self._decided(message)
@@ -678,7 +678,7 @@ class CorrectionWindow(tk.Toplevel):
         flags = {m['key']: m for m in self._marks if (m['kind'] == 'flag' or self.is_ligature(m)) and m['cls'] in classes
                  and not m.get('decision')}
         if not flags:
-            self.status.configure(text='No open %s words on this page.' % ' or '.join(classes), foreground=MUTED)
+            self.say('No open %s words on this page.' % ' or '.join(classes))
             return False
         if 'uncertain' in classes and not messagebox.askyesno(
                 'Accept uncertain words', 'Accept %d flagged words (%d uncertain) on page %d as they are?\n\n'
@@ -692,7 +692,7 @@ class CorrectionWindow(tk.Toplevel):
 
     def _hover(self, e):
         m = self._mark_at(e)
-        self.info.configure(text=describe_mark(m) if m else '')
+        self.point_at(describe_mark(m) if m else '')
 
     def _press_event(self, e):
         self._press = (e.x, e.y)
@@ -700,21 +700,18 @@ class CorrectionWindow(tk.Toplevel):
         self.canvas.scan_mark(e.x, e.y)
 
     def _release_event(self, e):
-        """A click (the pointer hardly moved) on a mark opens the word window on it; a drag only moved the page."""
+        """A click (the pointer hardly moved) on a mark shows it in the word panel; a drag only moved the page."""
         if self._press is None or abs(e.x - self._press[0]) > 4 or abs(e.y - self._press[1]) > 4:
             return
         m = self._mark_at(e)
         if m is not None:
             self.open_word(m)
 
-    # ------------------------------------------------------------------ the word window (gui_word.WordWindow)
-    def open_word(self, m):
-        """The word window on mark ``m``; one per page window, a click on another mark moves it there."""
-        if self.word_win is None:
-            self.word_win = WordWindow(self, m)
-        else:
-            self.word_win.show(m)
-            self.word_win.lift()
+    # ------------------------------------------------------------------ the word panel (gui_word.WordPanel)
+    def open_word(self, m, note='', level=None):
+        """Mark ``m`` in the word panel."""
+        self.nb.select(self.words)
+        self.words.show(m, note, level)
 
     @staticmethod
     def same_mark(a, b):
@@ -751,27 +748,14 @@ class CorrectionWindow(tk.Toplevel):
         return next((r['page'] for r in sorted(self.app.rows, key=lambda r: r['page'])
                      if r['page'] > self.page_no and any(r[c] for c in classes)), None)
 
-    def next_page_word(self):
-        """Take the word window to the first open flag of the next page that has one.  -> False when the page was not
-        left.  A page that is open in its own window gets the word window there."""
+    def next_page_word(self, note='', level=None):
+        """On to the first open flag of the next page that has one.  -> False when there is none, or the page was not left."""
         n = self.next_flagged_page()
-        if n is None:
+        if n is None or not self.go_to(n):
             return False
-        ww, self.word_win = self.word_win, None                  # it goes along instead of closing with the page
-        moved = self.go_to(n)
-        self.word_win = ww
-        win = self if moved else self.app.windows.get(n)
-        if win is None:                                          # cancelled: unsaved changes on this page
-            return False
-        flags = sorted((m for m in win._marks if m['cls'] in FLAGGED and (win is not self or self.show[m['cls']].get())),
-                       key=win._order)
-        note = 'Continued on page %d.' % n
-        if win is self:
-            ww.show(flags[0], note)
-        else:
-            ww.destroy()
-            win.open_word(flags[0])
-            win.word_win._say(note, NOTE_FG)
+        flags = [m for m in self.word_marks() if m['cls'] in FLAGGED]
+        if flags:
+            self.open_word(flags[0], '%sContinued on page %d.' % (note + '   ' if note else '', n), level)
         return True
 
     def mark_correct(self, m):
@@ -783,21 +767,20 @@ class CorrectionWindow(tk.Toplevel):
                 self.app.commit_edits({m['unit']: unit['text']},
                                       {m['unit']: [e for e in unit.get('ocr_forward', []) if e['offset'] != m['offset']]})
             except (OSError, ValueError, KeyError) as e:
-                self.status.configure(text='Not saved: %s' % e, foreground=STATUS_COLORS['fail'])
+                self.say('Not saved: %s' % e, 'fail')
                 return False, 'Not saved: %s' % e
             text = '\u201e%s\u201d is confirmed.' % m['after']
-            self.status.configure(text=text, foreground=STATUS_COLORS['ok'])
+            self.say(text, 'ok')
             return True, text
         if self.is_ligature(m):
-            return self.decide(m, m['after']), self.status.cget('text')
+            return self.decide(m, m['after']), self.said
         if not self.decide(m, ocr_decisions.ACCEPT):
-            return False, self.status.cget('text') or 'Not saved.'
+            return False, self.said or 'Not saved.'
         return True, '\u201e%s\u201d is marked as correct.' % m['token']
 
     def _show_changed(self):
         self._draw()
-        if self.word_win is not None:
-            self.word_win.refresh()
+        self.words.refresh()
 
     def word_at(self, m):
         """The word of a mark in the text as it stands in the editor -> ``(unit id, unit text, start, end)`` or ``None``."""
@@ -819,17 +802,17 @@ class CorrectionWindow(tk.Toplevel):
     def put_back(self, m):
         """Undo one forward correction: the OCR word again, and its flag is open.  The later ones stay."""
         ok, text = self.write_word(m, m['after'], m['token'], carry=False)
-        self.status.configure(text=text, foreground=STATUS_COLORS['ok' if ok else 'fail'])
+        self.say(text, 'ok' if ok else 'fail')
         return ok
 
     def write_word(self, m, shown, new, carry=True):
         """Replace the word of a mark, which read ``shown`` when it was offered, and save; for a flagged word also the later
         same words of the book (``carry``, see ``forward.py``).  -> ``(ok, message)``."""
         if not new:
-            return False, 'Not written: the box is empty.  To take a word out, delete it in the text below.'
+            return False, 'Not written: the box is empty.  To take a word out, delete it in the text of the page.'
         cur = self.word_at(m)
         if cur is None:
-            return False, 'Not written: the word was not found in the text (is the JSON below valid?).'
+            return False, 'Not written: the word was not found in the text (is the JSON of the text valid?).'
         uid, text, s, _e = cur
         k = unit_edits.nearest_word(text, shown, s)
         if k is None:
@@ -837,7 +820,7 @@ class CorrectionWindow(tk.Toplevel):
         self._replace_editor(caption_tools.apply_to_review(self.editor.get('1.0', 'end-1c'),
                                                            {uid: text[:k] + new + text[k + len(shown):]}))
         if not self.save((m, new) if carry and m['kind'] == 'flag' else None):
-            return False, self.status.cget('text')
+            return False, self.said
         return True, 'Written: \u201e%s\u201d \u2192 \u201e%s\u201d' % (shown, new) + ('\n' + self._carried if self._carried else '')
 
     def show_mark(self, m):
@@ -865,7 +848,7 @@ class CorrectionWindow(tk.Toplevel):
         for w in self._selected['where']:
             x1, y1, x2, y2 = [v * self._scale for v in w['bbox']]
             ox, oy = self._origin
-            c.create_rectangle(ox + x1 - 6, oy + y1 - 6, ox + x2 + 6, oy + y2 + 6, outline=CANVAS_BG, width=3, tags='selected')
+            c.create_rectangle(ox + x1 - 6, oy + y1 - 6, ox + x2 + 6, oy + y2 + 6, outline=WORD_OUTLINE, width=3, tags='selected')
 
     # ------------------------------------------------------------------ Claude reads the page (claude_page.py)
     def _editor_texts(self):
@@ -880,8 +863,7 @@ class CorrectionWindow(tk.Toplevel):
         if self._asking or self._orig is None or self._img is None:
             return
         if self.check()[1]:
-            self.status.configure(text='Claude was not asked: the review JSON has an error; fix it or press Revert first.',
-                                  foreground=STATUS_COLORS['fail'])
+            self.say('Claude was not asked: the review JSON has an error; fix it or press Revert first.', 'fail')
             return
         sent, ix, n, project = self._editor_texts(), self.app.index, self.page_no, self.app.project
         parts = claude_page.page_parts(ix, n, sent)
@@ -896,7 +878,7 @@ class CorrectionWindow(tk.Toplevel):
         lang, timeout = project.ocr_lang(), t.get('timeout') or 600
         self._asking = True
         self.claude_btn.configure(state='disabled', text='Claude reads…')
-        self.status.configure(text='Page %d was sent to Claude; the answer usually takes less than a minute.' % n, foreground=MUTED)
+        self.say('Page %d was sent to Claude; the answer usually takes less than a minute.' % n)
 
         def done(answer, error):
             if self.winfo_exists():
@@ -910,7 +892,7 @@ class CorrectionWindow(tk.Toplevel):
         if error is None and now is None:
             error = 'the review JSON was changed and is not valid any more'
         if error is not None:
-            self.status.configure(text='Claude Help! did not work: %s' % error, foreground=STATUS_COLORS['fail'])
+            self.say('Claude Help! did not work: %s' % error, 'fail')
             return
         changes, skipped = claude_page.merge(parts, answer, sent, now)
         if changes:
@@ -919,6 +901,7 @@ class CorrectionWindow(tk.Toplevel):
                 self._tag_changes(uid, now[uid], new)
             first = self.editor.tag_nextrange('claude', '1.0')
             if first:
+                self.nb.select(self.text_tab)
                 self.editor.see(first[0])
         s = 'Claude changed %d of %d paragraphs (highlighted).  Compare with the page, then Save; Revert drops them.' % (
             len(changes), len(parts)) if changes else 'Claude read %d paragraphs and changed nothing.' % len(parts)
@@ -931,9 +914,8 @@ class CorrectionWindow(tk.Toplevel):
         if self._confirmed:                                      # something to save, also when no text was changed
             self.editor.edit_modified(True)
         self._claude_note = s if changes or self._confirmed else None
-        self.status.configure(text=s, foreground=NOTE_FG if changes or self._confirmed or skipped or lost else MUTED)
-        if self.word_win is not None:
-            self.word_win.refresh()
+        self.say(s, 'warn' if changes or self._confirmed or skipped or lost else None)
+        self.words.refresh()
 
     def _judge_words(self, words, answer):
         """Keep the flagged words Claude confirmed for Save.  -> what to say about the flagged words."""
@@ -984,8 +966,7 @@ class CorrectionWindow(tk.Toplevel):
             messagebox.showerror('Captions', str(e), parent=self)
             return False
         self._replace_editor(new)
-        self.status.configure(text='%d caption text(s) changed in the review JSON: Save to keep them.' % len(changes),
-                              foreground=NOTE_FG)
+        self.say('%d caption text(s) changed in the review JSON: Save to keep them.' % len(changes), 'warn')
         return True
 
     def _replace_editor(self, new):
@@ -998,16 +979,8 @@ class CorrectionWindow(tk.Toplevel):
         self.editor.edit_modified(True)
         self._modified()
 
-    def close(self):
-        if not self._confirm_leave():
-            return
-        self.app.correction_closed(self.page_no)
-        self.destroy()
-
     def destroy(self):
-        if self.word_win is not None:                # first: it clears its outline on this window's canvas
-            self.word_win.destroy()
-        self._photo = None                           # freed here, in the main thread, not by a later garbage collection
+        self._photo = self._pic = None               # freed here, in the main thread, not by a later garbage collection
         self._img = None
         super().destroy()
 
@@ -1025,7 +998,7 @@ class CaptionDialog(tk.Toplevel):
         self._photo = None
         self.title('Captions – page %d' % win.page_no)
         self.geometry('820x560')
-        self.transient(win)
+        self.transient(win.winfo_toplevel())
         lst = ttk.Frame(self, padding=(10, 8))
         lst.pack(fill='x')
         self.listbox = tk.Listbox(lst, height=min(6, len(caps)), exportselection=False, font=mono_font())

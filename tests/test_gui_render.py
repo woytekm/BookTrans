@@ -78,6 +78,21 @@ def test_navigation_views_and_zoom(win):
     assert w._photo.width() == w._img.width and '100%' in w.zoom_lbl.cget('text')
 
 
+def test_a_pinch_zooms_the_rendered_page(win):
+    app, w = win
+    w.set_zoom(None)
+    pump(app, lambda: w._redraw_job is None and w._scale == w._fit_scale() and w.canvas.winfo_width() > 100)      # drawn at its real size
+    scale, z = w._scale, w.zoomer
+    for _ in range(3):
+        z.pinch(1.2, 60, 60)
+    pump(app, lambda: abs(w._scale - scale * 1.2 ** 3) < .01 * scale)
+    pump(app, lambda: z._drawing is None)
+    assert w.zoom == pytest.approx(scale * 1.2 ** 3, rel=.01) and not w.canvas.find_withtag('pinch')
+    w.canvas.focus_set()
+    w.set_zoom(None)
+    pump(app, lambda: abs(w._scale - scale) < 1e-6)
+
+
 def test_click_selects_a_block_and_adjustments_apply(win, monkeypatch):
     app, w = win
     s = w.session

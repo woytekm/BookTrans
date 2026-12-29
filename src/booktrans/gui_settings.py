@@ -493,12 +493,11 @@ class SettingsScreen(Screen):
             self.refresh()
             self.on_saved({'program'})
 
-    def close(self):
+    def leave(self):
         """-> False when the user stays because of changes that are not stored."""
         dirty = self.dirty_areas()
         if dirty:
             a = messagebox.askyesnocancel('Unsaved settings', 'Save the changed settings (%s)?' % ', '.join(NAMES[k] for k in dirty), parent=self)
             if a is None or (a and not self.apply()):
                 return False
-        self.destroy()
         return True

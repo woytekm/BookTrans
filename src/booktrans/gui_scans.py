@@ -1,10 +1,10 @@
-"""The scan settings window: what is different about single scans of the book (``scan_settings.py``).
+"""The *Scan settings* screen: what is different about single scans of the book (``scan_settings.py``).
 
 The list has all scans of the input folder, also those left out; the settings shown belong to the selected scans and are
 changed for all of them at once.  The preview shows where a spread is divided, the straightened page, and which pages stay
 pictures.  Dragging on it measures the tilt along a line of text, or marks an area as text or as a picture (``areas.py``);
 thin dashed outlines are what the program found by itself; with *Strong markings* they are solid, one colour for each
-kind of block, with a legend.  Nothing is stored before OK.
+kind of block, with a legend.  Nothing is stored before *Save*; until then the changes stay here, also while another screen is shown.
 """
 import copy
 import json
@@ -18,8 +18,11 @@ import areas as A
 import claude_areas
 import scan_settings as S
 import spreads
-from gui_widgets import (AREA_COLORS, BLOCK_OUTLINE, CANVAS_BG, FG, FOUND_COLORS, MOD, MUTED, SELECT_OUTLINE, STATUS_COLORS, TREE_FG, SafePhoto,
-                         bind_wheel, release_pending_images, run_async)
+from gui_foot import Fact
+from gui_screen import Screen
+from gui_widgets import (AREA_COLORS, BLOCK_OUTLINE, CANVAS_BG, FG, FOUND_COLORS, MOD, MOD_LABEL, MUTED, SELECT_OUTLINE, STATUS_COLORS, TREE_FG,
+                         SafePhoto, ScrollFrame, release_pending_images, run_async, wrapped)
+from gui_zoom import STEP, PageZoom
 from project import ProjectError, tiffs_in
 
 LAYOUT_TEXT = {'spread': 'spread', 'page': 'single page', 'crop': 'crop'}
@@ -30,7 +33,7 @@ TYPE_TEXT = {'': 'automatic', 'text': 'text', 'contents': 'contents'}
 TURN_TEXT = {'': 'runs: auto', 'across': 'runs across', 'up': 'runs up', 'down': 'runs down'}
 FACE_TEXT = {'': 'font: as the book', 'antiqua': 'Antiqua', 'fraktur': 'Fraktur'}
 ROLE_TEXT = {'': 'decide by itself', 'entry': 'entry', 'heading': 'heading', 'caption': 'caption', 'paragraph': 'paragraph', 'footnote': 'footnote'}
-MODES = [('tilt', 'Measure tilt'), ('text', 'Mark text area'), ('picture', 'Mark picture area')]
+MODES = [('tilt', 'Measure tilt'), ('text', 'Mark text'), ('picture', 'Mark picture')]
 MODE_HELP = {'tilt': 'Drag along a line of text to straighten the page.',
              'text': 'Drag a rectangle around one paragraph, heading or caption: it becomes one block. On a drawing it cuts a hole: '
                      'the text is translated and gone from the drawing. Click an area to select it.',
@@ -40,7 +43,6 @@ CONTENTS_HELP = 'Drag a rectangle around one entry (all its lines, with or witho
 LEGEND = [('text', 'Text'), ('heading', 'Heading'), ('caption', 'Caption'), ('footnote', 'Footnote'), ('entry', 'Contents entry'),
           ('picture', 'Picture'), ('out', 'Not translated')]
 LEGEND_MARKED = [('text', 'Marked by hand: text'), ('picture', 'Marked by hand: picture')]
-ZOOMS = (1, 1.5, 2, 3, 4)
 PREVIEW = 2600                     # px: the longer side of the copy the preview is drawn from
 CLICK = 5                          # px on screen: less than this in both directions is a click, not a drag
 MIN_LINE = 40                      # px on screen: a shorter drag is a click
@@ -93,112 +95,193 @@ def turned(x, y, w, h, degrees):
     return w / 2 + dx * c + dy * s, h / 2 - dx * s + dy * c
 
 
-class ScanSettingsWindow(tk.Toplevel):
-    def __init__(self, master, project, select=(), on_done=None):
-        super().__init__(master)
+class ScanSettingsScreen(Screen):
+    NAME, TITLE = 'scans', 'Scan settings'
+
+    def __init__(self, master, app, project, select=(), on_done=None):
+        super().__init__(master, app)
         self.project, self.on_done = project, on_done
-        self.title('Scan settings: %s' % project.name)
-        self.geometry('1240x860')
-        self.tiffs = {t.stem: t for t in tiffs_in(project.input_dir)}
         self.scans = copy.deepcopy(project.scans)
         self._saved = copy.deepcopy(self.scans)  # what is in project.json
-        self.default = project.params['layout']
         self._current = []                       # the selected scans
         self._shown = None                       # (stem, image, fold) of the preview
         self._cache = {}
         self._loading = None
-        self._filling = False
         self._drag = None
         self._geo = []                           # [(side, x, y, width, height)] of the pages on the canvas
         self._area = None                        # number of the selected area of the scan shown
         self._undo = []                          # [(stem, its settings before the last change of an area)]
         self._found = {}                         # stem -> what the program found (areas.found)
         self._final = None                       # the blocks of the finished book (areas.final_blocks), read when needed
-        self._pages = {}                         # drawn pages by (stem, side, tilt, size)
-        self._zoom = 0
+        self._drawn = None                       # (what it shows, the pages as one image, its photo, [(side, x, width)])
+        self._at, self._scale, self._fit = (0, 0), 1.0, 1.0
+        self.zoom = None                         # None: the whole scan; else display px per px of the preview
+        self._redo = []                          # the scans the next pipeline run reads again
         self._asking = False                     # Claude is looking at a scan
+        self.tiffs, self._files, self.default = {}, None, None
         self._build()
-        self.update_idletasks()                  # never narrower than the list and the row of tools
-        self.minsize(max(980, self.tree.master.winfo_reqwidth() + self.tools.winfo_reqwidth() + 60), 620)
+        self._fill_list()
+        self.select([s for s in select if s in self.tiffs] or list(self.tiffs)[:1])
+
+    def _fill_list(self):
+        """The scans in the folder and the layout of the project, as they are now.  -> whether something is new"""
+        tiffs = {t.stem: t for t in tiffs_in(self.project.input_dir)}
+        files = {s: t.stat().st_mtime for s, t in tiffs.items()}
+        if files == self._files and self.default == self.project.params['layout']:
+            return False
+        self.tiffs, self._files, self.default = tiffs, files, self.project.params['layout']
+        self._cache.clear()
+        self._drawn = None
+        self.layout_box.configure(values=[self._as_project()] + [LAYOUT_TEXT[x] for x in S.LAYOUTS])
+        self.tree.delete(*self.tree.get_children())
         for stem in self.tiffs:
             self.tree.insert('', 'end', iid=stem)
             self._row(stem)
-        sel = [s for s in select if s in self.tiffs] or list(self.tiffs)[:1]
-        self.bind('<Escape>', lambda _e: self.close())
-        self.protocol('WM_DELETE_WINDOW', self.close)
-        if sel:
-            self.tree.selection_set(sel)
-            self.tree.see(sel[0])
+        return True
+
+    def select(self, stems):
+        if stems:
+            self.tree.selection_set(stems)
+            self.tree.see(stems[0])
         self._selected()
+
+    def shown(self):
+        """The folder of the scans or the layout of the project may have been changed meanwhile."""
+        keep = self._current
+        if self._fill_list():
+            self.select([s for s in keep if s in self.tiffs] or list(self.tiffs)[:1])
+
+    def book_changed(self):
+        """The pipeline ran: what it found is another."""
+        self._found, self._final = {}, None
+        self._fill_list()
+        for stem in self.tiffs:
+            self._row(stem)
+        self._count_redo()
+        self._draw()
+
+    def turn(self, step):
+        self.go(step)
+
+    def figures(self):
+        if not self.tiffs:
+            return []
+        facts, n = [Fact('unsaved', 'Not saved', 'changes', 'warn')] if self.scans != self._saved else [], len(self._current)
+        if n == 1:
+            items = (self.scans.get(self._current[0]) or {}).get('areas') or []
+            facts += [Fact('text', 'Text areas', sum(a['kind'] == 'text' for a in items)),
+                      Fact('picture', 'Picture areas', sum(a['kind'] == 'picture' for a in items))]
+            if self._shown:
+                facts.append(Fact('zoom', 'Zoom', '%d%%' % round(100 * self._scale / self._fit) if self.zoom else 'whole scan'))
+        out = sum(1 for s in self.tiffs if (self.scans.get(s) or {}).get('leave_out'))
+        return facts + [Fact('scans', 'Scans', len(self.tiffs)), Fact('own', 'With settings', sum(1 for s in self.tiffs if s in self.scans)),
+                        Fact('out', 'Left out', out), Fact('redo', 'To read again', len(self._redo), 'warn' if self._redo else None)]
+
+    def hint(self):
+        redo = 'The next pipeline run redoes %s: %s' % ('1 scan' if len(self._redo) == 1 else '%d scans' % len(self._redo),
+                                                        spreads.compact(self._redo, list(self.tiffs))) if self._redo else ''
+        if self.scans != self._saved:
+            return 'Not saved yet (%s+S).%s' % (MOD_LABEL, '  ' + redo if redo else ''), 'warn'
+        return redo or 'Scans without settings are processed as the project says', None
 
     # ------------------------------------------------------------------ construction
     def _build(self):
-        bar = ttk.Frame(self, padding=(12, 6, 12, 10))
-        bar.pack(side='bottom', fill='x')
-        self.note = ttk.Label(bar, text='', foreground=MUTED, wraplength=820, justify='left')
-        self.note.pack(side='left')
-        ttk.Button(bar, text='Cancel', command=self.close).pack(side='right')
-        self.ok_btn = ttk.Button(bar, style='Accent.TButton', text='OK', command=self.ok)
-        self.ok_btn.pack(side='right', padx=6)
-
-        pan = ttk.PanedWindow(self, orient='horizontal')
-        pan.pack(fill='both', expand=True, padx=8, pady=(8, 0))
-        lf = ttk.Frame(pan)
-        pan.add(lf, weight=0)
-        self.tree = ttk.Treeview(lf, columns=('settings',), selectmode='extended')
-        self.tree.heading('#0', text='Scan')
-        self.tree.heading('settings', text='Settings')
-        self.tree.column('#0', width=120, stretch=False)
-        self.tree.column('settings', width=220)
-        self.tree.tag_configure('plain', foreground=MUTED)
-        self.tree.tag_configure('set', foreground=TREE_FG)
-        ys = ttk.Scrollbar(lf, orient='vertical', command=self.tree.yview)
-        self.tree.configure(yscrollcommand=ys.set)
-        self.tree.pack(side='left', fill='both', expand=True)
-        ys.pack(side='left', fill='y')
-        self.tree.bind('<<TreeviewSelect>>', lambda _e: self._selected())
-
-        rf = ttk.Frame(pan, padding=(10, 0, 4, 0))
-        pan.add(rf, weight=1)
-        top = ttk.Frame(rf)
+        top = ttk.Frame(self, padding=(18, 0, 14, 8))
         top.pack(fill='x')
-        self.prev_btn = ttk.Button(top, text='◀ Prev', width=7, command=lambda: self.go(-1))
+        self.prev_btn = ttk.Button(top, text='\u25c0 Prev', width=7, command=lambda: self.go(-1))
         self.prev_btn.pack(side='left')
-        self.next_btn = ttk.Button(top, text='Next ▶', width=7, command=lambda: self.go(1))
+        self.next_btn = ttk.Button(top, text='Next \u25b6', width=7, command=lambda: self.go(1))
         self.next_btn.pack(side='left', padx=(4, 10))
+        self.save_btn = ttk.Button(top, style='Accent.TButton', text='Save', command=self.save)
+        self.save_btn.pack(side='right')
+        self.revert_btn = ttk.Button(top, text='Revert', command=self.revert)
+        self.revert_btn.pack(side='right', padx=6)
         self.claude_btn = ttk.Button(top, text='Claude Help!', command=self.claude_help)
         self.claude_btn.pack(side='right')
         self.head = ttk.Label(top, text='', font=('TkDefaultFont', 12, 'bold'))
         self.head.pack(side='left')
         self.pos_lbl = ttk.Label(top, text='', foreground=MUTED)
         self.pos_lbl.pack(side='left', padx=(10, 0))
-        self.bind('<Prior>', lambda _e: self.go(-1))                      # PageUp / PageDown, as in OCR correction
-        self.bind('<Next>', lambda _e: self.go(1))
-        g = ttk.Frame(rf)
-        g.pack(fill='x', pady=(6, 4))
+
+        pan = ttk.PanedWindow(self, orient='horizontal')
+        pan.pack(fill='both', expand=True, padx=(8, 0))
+        lf = ttk.Frame(pan)
+        pan.add(lf, weight=0)
+        self.tree = ttk.Treeview(lf, columns=('settings',), selectmode='extended')
+        self.tree.heading('#0', text='Scan')
+        self.tree.heading('settings', text='Settings')
+        self.tree.column('#0', width=74, stretch=False)
+        self.tree.column('settings', width=88)
+        self.tree.tag_configure('plain', foreground=MUTED)
+        self.tree.tag_configure('set', foreground=TREE_FG)
+        ys = ttk.Scrollbar(lf, orient='vertical', command=self.tree.yview)
+        self.tree.configure(yscrollcommand=ys.set)
+        ys.pack(side='right', fill='y')
+        self.tree.pack(side='left', fill='both', expand=True)
+        self.tree.bind('<<TreeviewSelect>>', lambda _e: self.selected() != self._current and self._selected())
+
+        mid = ttk.Frame(pan, padding=(8, 0, 4, 0))
+        pan.add(mid, weight=1)
+        self._build_tools(mid)
+        cf = ttk.Frame(mid)
+        cf.pack(fill='both', expand=True)
+        cf.rowconfigure(0, weight=1)
+        cf.columnconfigure(0, weight=1)
+        c = self.canvas = tk.Canvas(cf, bg=CANVAS_BG, highlightthickness=0, cursor='crosshair', width=300, height=200)
+        c.grid(row=0, column=0, sticky='nsew')
+        ys = ttk.Scrollbar(cf, orient='vertical', command=c.yview)
+        xs = ttk.Scrollbar(cf, orient='horizontal', command=c.xview)
+        ys.grid(row=0, column=1, sticky='ns')
+        xs.grid(row=1, column=0, sticky='ew')
+        c.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        self.zoomer = PageZoom(c, lambda: self._shown and self._geo and (self._drawn[1], self._at, self._scale), self._zoomed,
+                               lambda: (self._fit, max(self._fit * 4, 1.5), self._fit))
+        c.bind('<Configure>', lambda _e: self._draw())
+        for k in ('<Delete>', '<BackSpace>'):
+            c.bind(k, lambda _e: self._delete_area())
+        c.bind('<%s-z>' % MOD, lambda _e: self._undo_area())
+        c.bind('<ButtonPress-1>', self._press)
+        c.bind('<B1-Motion>', self._move)
+        c.bind('<ButtonRelease-1>', self._release)
+        side = self.side = ScrollFrame(pan, width=296)
+        pan.add(side, weight=0)
+        p = ttk.Frame(side.inner, padding=(6, 0, 12, 10))
+        p.pack(fill='both', expand=True)
+        p.columnconfigure(1, weight=1)
+        self._build_side(p)
+
+    def _build_side(self, p):
+        """The panel at the right: the scan, its pages, the selected area, what was found."""
+        def title(r, text, above=16):
+            ttk.Label(p, text=text, font=('TkDefaultFont', 12, 'bold')).grid(row=r, column=0, columnspan=2, sticky='w', pady=(above, 4))
+
+        def choice(r, label, var, command, values=(), **kw):
+            ttk.Label(p, text=label, foreground=MUTED).grid(row=r, column=0, sticky='w', padx=(0, 8))
+            box = ttk.Combobox(p, textvariable=var, state='readonly', width=14, values=values, **kw)
+            box.grid(row=r, column=1, sticky='we', pady=2)
+            box.bind('<<ComboboxSelected>>', lambda _e: command())
+            return box
         self.v_layout, self.v_picture, self.v_out = tk.StringVar(), tk.StringVar(), tk.BooleanVar()
+        title(0, 'This scan', 0)
+        self.layout_box = choice(1, 'Page layout', self.v_layout, self._set_layout)
+        self.picture_box = choice(2, 'Keep as picture', self.v_picture, self._set_picture)
+        self.out_box = ttk.Checkbutton(p, text='Leave this scan out of the book', variable=self.v_out, command=self._set_out)
+        self.out_box.grid(row=3, column=0, columnspan=2, sticky='w', pady=2)
+        self.reset_btn = ttk.Button(p, text='As the project', command=self._reset)
+        self.reset_btn.grid(row=4, column=0, columnspan=2, sticky='w', pady=(4, 0))
+
+        title(5, 'Pages')
+        t = ttk.Frame(p)
+        t.grid(row=6, column=0, columnspan=2, sticky='we')
         self.v_tilt = {k: tk.StringVar() for k in S.SIDES}
-        ttk.Label(g, text='Page layout').grid(row=0, column=0, sticky='w')
-        self.layout_box = ttk.Combobox(g, textvariable=self.v_layout, state='readonly', width=24,
-                                       values=[self._as_project()] + [LAYOUT_TEXT[x] for x in S.LAYOUTS])
-        self.layout_box.grid(row=0, column=1, sticky='w', padx=(8, 20), pady=2)
-        self.layout_box.bind('<<ComboboxSelected>>', lambda _e: self._set_layout())
-        ttk.Label(g, text='Keep as a picture').grid(row=1, column=0, sticky='w')
-        self.picture_box = ttk.Combobox(g, textvariable=self.v_picture, state='readonly', width=24)
-        self.picture_box.grid(row=1, column=1, sticky='w', padx=(8, 20), pady=2)
-        self.picture_box.bind('<<ComboboxSelected>>', lambda _e: self._set_picture())
-        self.out_box = ttk.Checkbutton(g, text='Leave this scan out of the book', variable=self.v_out, command=self._set_out)
-        self.out_box.grid(row=2, column=0, columnspan=2, sticky='w', pady=2)
-        t = ttk.LabelFrame(g, text='Pages', padding=(8, 4))
-        t.grid(row=0, column=2, rowspan=4, sticky='nw')
-        self.tilt_rows, self.type_boxes = {}, {}
         self.v_type = {k: tk.StringVar() for k in S.SIDES}
-        for col, text in ((1, 'Page type'), (2, 'Straighten (degrees)')):
+        self.tilt_rows, self.type_boxes = {}, {}
+        for col, text in ((1, 'Page type'), (2, 'Straighten')):
             ttk.Label(t, text=text, foreground=MUTED).grid(row=0, column=col, sticky='w', padx=(8, 0))
         for i, side in enumerate(S.SIDES):
             lab = ttk.Label(t, text=SIDE_TEXT[side])
-            e = ttk.Entry(t, textvariable=self.v_tilt[side], width=8)
-            box = self.type_boxes[side] = ttk.Combobox(t, textvariable=self.v_type[side], state='readonly', width=11, values=list(TYPE_TEXT.values()))
+            e = ttk.Entry(t, textvariable=self.v_tilt[side], width=6)
+            box = self.type_boxes[side] = ttk.Combobox(t, textvariable=self.v_type[side], state='readonly', width=8, values=list(TYPE_TEXT.values()))
             box.bind('<<ComboboxSelected>>', lambda _e, s=side: self._set_type(s))
             lab.grid(row=i + 1, column=0, sticky='w')
             box.grid(row=i + 1, column=1, sticky='w', padx=(8, 0), pady=1)
@@ -206,84 +289,60 @@ class ScanSettingsWindow(tk.Toplevel):
             e.bind('<Return>', lambda _e, s=side: self._set_tilt(s))
             e.bind('<FocusOut>', lambda _e, s=side: self._set_tilt(s))
             self.tilt_rows[side] = (lab, e)
-        ttk.Label(t, text='Degrees: empty is measured by the pipeline; a rough\nvalue is enough, it is adjusted; 0 leaves the page as it is.',
-                  foreground=MUTED, justify='left').grid(row=4, column=0, columnspan=3, sticky='w', pady=(4, 0))
-        self.reset_btn = ttk.Button(g, text='As the project', command=self._reset)
-        self.reset_btn.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
-        self._build_tools(rf)
-        cf = ttk.Frame(rf)
-        cf.pack(fill='both', expand=True)
-        cf.rowconfigure(0, weight=1)
-        cf.columnconfigure(0, weight=1)
-        self.canvas = tk.Canvas(cf, bg=CANVAS_BG, highlightthickness=0, cursor='crosshair')
-        self.canvas.grid(row=0, column=0, sticky='nsew')
-        ys = ttk.Scrollbar(cf, orient='vertical', command=self.canvas.yview)
-        xs = ttk.Scrollbar(cf, orient='horizontal', command=self.canvas.xview)
-        ys.grid(row=0, column=1, sticky='ns')
-        xs.grid(row=1, column=0, sticky='ew')
-        self.canvas.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
-        bind_wheel(self.canvas, self._wheel)
-        self.canvas.bind('<Configure>', lambda _e: self._draw())
-        for k in ('<Delete>', '<BackSpace>'):
-            self.canvas.bind(k, lambda _e: self._delete_area())
-        self.canvas.bind('<%s-z>' % MOD, lambda _e: self._undo_area())
-        self.canvas.bind('<ButtonPress-1>', self._press)
-        self.canvas.bind('<B1-Motion>', self._move)
-        self.canvas.bind('<ButtonRelease-1>', self._release)
+        wrapped(ttk.Label(p, text='Degrees: empty is measured by the pipeline; a rough value is enough, it is adjusted; 0 leaves the page '
+                                  'as it is.', foreground=MUTED, justify='left')).grid(row=7, column=0, columnspan=2, sticky='we', pady=(4, 0))
 
-    def _build_tools(self, rf):
-        t = self.tools = ttk.Frame(rf)
-        t.pack(fill='x', pady=(2, 0))
+        title(8, 'Selected area')
+        self.area_lbl = ttk.Label(p, text='')
+        self.area_lbl.grid(row=9, column=0, columnspan=2, sticky='w', pady=(0, 2))
+        self.v_role, self.v_turn, self.v_face = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.role_box = choice(10, 'Kind', self.v_role, self._set_role, list(ROLE_TEXT.values()))
+        self.turn_box = choice(11, 'Direction', self.v_turn, self._set_turn, list(TURN_TEXT.values()))
+        self.face_box = choice(12, 'Font', self.v_face, self._set_face, list(FACE_TEXT.values()))
+        b = ttk.Frame(p)
+        b.grid(row=13, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        self.read_btn = ttk.Button(b, text='Read now', command=self._read_now)
+        self.del_btn = ttk.Button(b, text='Delete area', command=self._delete_area)
+        self.undo_btn = ttk.Button(b, text='Undo', command=self._undo_area)
+        for x in (self.read_btn, self.del_btn, self.undo_btn):
+            x.pack(side='left', padx=(0, 6))
+
+        title(14, 'Blocks')
+        self.found_box = ttk.Checkbutton(p, text='Show what was found', variable=self.v_found, command=self._found_changed)
+        self.found_box.grid(row=15, column=0, columnspan=2, sticky='w')
+        self.v_strong = tk.BooleanVar(value=self.app.remembered('strong_blocks') is True)
+        self.strong_box = ttk.Checkbutton(p, text='Strong markings, a colour for each kind', variable=self.v_strong, command=self._strong_changed)
+        self.strong_box.grid(row=16, column=0, columnspan=2, sticky='w', pady=2)
+        self.legend = ttk.Frame(p)
+        rows = [(FOUND_COLORS[k], text) for k, text in LEGEND] + [(AREA_COLORS[k], text) for k, text in LEGEND_MARKED]
+        for i, (color, text) in enumerate(rows):
+            r, col = (i // 2, i % 2 * 2) if i < 6 else (i - 3, 0)               # the long names have a row of their own
+            tk.Frame(self.legend, bg=color, width=18, height=4).grid(row=r, column=col, padx=(0, 6))
+            ttk.Label(self.legend, text=text).grid(row=r, column=col + 1, columnspan=1 if i < 6 else 3, sticky='w', padx=(0, 12))
+        self._show_legend()
+
+    def _build_tools(self, mid):
+        """Under the scan: what a drag does, the zoom, and in words what the tool does or what was read."""
         self.v_mode, self.v_found = tk.StringVar(value='tilt'), tk.BooleanVar(value=True)
+        self.read_lbl = wrapped(ttk.Label(mid, text=MODE_HELP['tilt'], foreground=MUTED, justify='left'))
+        self.read_lbl.pack(side='bottom', fill='x', pady=(0, 4))
+        t = self.tools = ttk.Frame(mid)
+        t.pack(side='bottom', fill='x', pady=(6, 4))
         self.mode_btns = {}
         for m, text in MODES:
             self.mode_btns[m] = ttk.Radiobutton(t, text=text, value=m, variable=self.v_mode, command=self._mode_changed)
-            self.mode_btns[m].pack(side='left', padx=(0, 10))
-        ttk.Checkbutton(t, text='Show what was found', variable=self.v_found, command=self._found_changed).pack(side='left', padx=(6, 0))
-        self.v_strong = tk.BooleanVar(value=self.master.remembered('strong_blocks') is True)
-        self.strong_box = ttk.Checkbutton(t, text='Strong markings', variable=self.v_strong, command=self._strong_changed)
-        self.strong_box.pack(side='left', padx=(10, 0))
-        ttk.Button(t, text='+', width=2, command=lambda: self._set_zoom(1)).pack(side='right')
-        self.zoom_lbl = ttk.Label(t, text='100%', width=6, anchor='center')
-        self.zoom_lbl.pack(side='right')
-        ttk.Button(t, text='\u2212', width=2, command=lambda: self._set_zoom(-1)).pack(side='right')
-        a = ttk.Frame(rf)
-        a.pack(fill='x', pady=(4, 2))
-        self.area_lbl = ttk.Label(a, text='')
-        self.v_role = tk.StringVar()
-        self.role_box = ttk.Combobox(a, textvariable=self.v_role, state='disabled', width=16, values=list(ROLE_TEXT.values()))
-        self.role_box.bind('<<ComboboxSelected>>', lambda _e: self._set_role())
-        self.v_turn = tk.StringVar()
-        self.turn_box = ttk.Combobox(a, textvariable=self.v_turn, state='disabled', width=10, values=list(TURN_TEXT.values()))
-        self.turn_box.bind('<<ComboboxSelected>>', lambda _e: self._set_turn())
-        self.v_face = tk.StringVar()
-        self.face_box = ttk.Combobox(a, textvariable=self.v_face, state='disabled', width=13, values=list(FACE_TEXT.values()))
-        self.face_box.bind('<<ComboboxSelected>>', lambda _e: self._set_face())
-        self.read_btn = ttk.Button(a, text='Read now', width=8, command=self._read_now)
-        self.del_btn = ttk.Button(a, text='Delete area', command=self._delete_area)
-        self.undo_btn = ttk.Button(a, text='Undo', width=6, command=self._undo_area)
-        for b in (self.undo_btn, self.del_btn, self.read_btn):            # from the right; a narrow window cuts the text, no button
-            b.pack(side='right', padx=(6, 0))
-        self.face_box.pack(side='right', padx=(4, 2))
-        self.turn_box.pack(side='right', padx=(4, 0))
-        self.role_box.pack(side='right', padx=(4, 0))
-        self.area_lbl.pack(side='left')
-        self.read_lbl = ttk.Label(rf, text=MODE_HELP['tilt'], foreground=MUTED, wraplength=880, justify='left')
-        self.read_lbl.pack(fill='x', pady=(0, 4))
-        self.legend = ttk.Frame(rf)
-        rows = [(FOUND_COLORS[k], text) for k, text in LEGEND] + [(AREA_COLORS[k], text) for k, text in LEGEND_MARKED]
-        for i, (color, text) in enumerate(rows):
-            tk.Frame(self.legend, bg=color, width=22, height=4).grid(row=i // 5, column=i % 5 * 2, padx=(0, 6))
-            ttk.Label(self.legend, text=text).grid(row=i // 5, column=i % 5 * 2 + 1, sticky='w', padx=(0, 16))
-        self._show_legend()
+            self.mode_btns[m].pack(side='left', padx=(0, 4))
+        for text, command in (('+', lambda: self.zoomer.zoom_by(STEP)), ('Fit', lambda: self.zoomer.zoom_to(None)),
+                              ('\u2212', lambda: self.zoomer.zoom_by(1 / STEP))):
+            ttk.Button(t, text=text, width=max(2, len(text)), command=command).pack(side='right', padx=(4, 0))
 
     def _show_legend(self):
         on = self.v_found.get()
         self.strong_box.configure(state='normal' if on else 'disabled')
         if on and self.v_strong.get():
-            self.legend.pack(fill='x', pady=(0, 6), after=self.read_lbl)
+            self.legend.grid(row=17, column=0, columnspan=2, sticky='w', pady=(6, 0))
         else:
-            self.legend.pack_forget()
+            self.legend.grid_remove()
 
     def _found_changed(self):
         self._show_legend()
@@ -292,7 +351,7 @@ class ScanSettingsWindow(tk.Toplevel):
     def _strong_changed(self):
         self._found_changed()
         try:
-            self.master.remember(strong_blocks=self.v_strong.get())
+            self.app.remember(strong_blocks=self.v_strong.get())
         except OSError:                                                    # the tick still holds for this window
             pass
 
@@ -388,17 +447,18 @@ class ScanSettingsWindow(tk.Toplevel):
             v = (self.scans.get(sel[0], {}).get('straighten') or {}).get(side) if n == 1 else None
             self.v_tilt[side].set('' if v is None else '%g' % v)
         self._fill_area()
-        self._note()
+        self._count_redo()
+        self.say('')
 
-    def _note(self, text=None, level=None):
-        if text is None:
-            redo = [s for s in self.tiffs if not (self.scans.get(s) or {}).get('leave_out')
-                    and (self._stage_dir(s) / 's3' / 'page_structure_stage3.json').exists()
-                    and S.changed(self._stage_dir(s), self.scans.get(s), self.default)]
-            text = 'The next pipeline run redoes %s: %s.' % ('1 scan' if len(redo) == 1 else '%d scans' % len(redo),
-                                                             spreads.compact(redo, list(self.tiffs))) if redo else \
-                   'Scans without settings are processed as the project says.'
-        self.note.configure(text=text, foreground=STATUS_COLORS.get(level, MUTED))
+    def _count_redo(self):
+        self._redo = [s for s in self.tiffs if not (self.scans.get(s) or {}).get('leave_out')
+                      and (self._stage_dir(s) / 's3' / 'page_structure_stage3.json').exists()
+                      and S.changed(self._stage_dir(s), self.scans.get(s), self.default)]
+
+    def _tell(self, text, level=None):
+        """The answer to something asked for: in the foot, and in full below the scan."""
+        self.read_lbl.configure(text=text, foreground=STATUS_COLORS[level] if level else FG)
+        self.say(text, level)
 
     def _change(self, key, value, stems=None):
         """Set (``value`` empty: remove) one setting of the selected scans."""
@@ -476,7 +536,7 @@ class ScanSettingsWindow(tk.Toplevel):
             try:
                 tilt.update(S.check({'straighten': {side: text}})['straighten'])
             except S.ScanSettingsError as e:
-                self._note(str(e), 'fail')
+                self.say(str(e), 'fail')
                 return False
         else:
             tilt.pop(side, None)
@@ -588,7 +648,7 @@ class ScanSettingsWindow(tk.Toplevel):
 
     def _add_area(self, side, x1, y1, x2, y2):
         if S.picture_of(self.scans.get(self._shown[0]), side):
-            self._note('This page is kept as a picture: areas on it have no effect.', 'warn')
+            self.say('This page is kept as a picture: areas on it have no effect.', 'warn')
             return
         box = self._to_scan(side, x1, y1, x2, y2)
         if box[2] <= box[0] or box[3] <= box[1]:
@@ -597,9 +657,8 @@ class ScanSettingsWindow(tk.Toplevel):
         items = A.add(old, {'kind': self.v_mode.get(), 'box': box})
         self._set_areas(items, len(items) - 1)
         gone = len(old) + 1 - len(items)
-        self.read_lbl.configure(foreground=MUTED, text='%d older area%s crossed the new one and %s replaced (Undo brings %s back).' % (
-            gone, '' if gone == 1 else 's', 'was' if gone == 1 else 'were', 'it' if gone == 1 else 'them') if gone else
-            self._help())
+        self._tell('%d older area%s crossed the new one and %s replaced (Undo brings %s back).' % (
+            gone, '' if gone == 1 else 's', 'was' if gone == 1 else 'were', 'it' if gone == 1 else 'them')) if gone else self._mode_changed()
 
     # ------------------------------------------------------------------ Claude looks at the scan (claude_areas.py)
     def _pages_to_ask(self):
@@ -630,7 +689,7 @@ class ScanSettingsWindow(tk.Toplevel):
         timeout = float(t.get('timeout') or 600)
         self._asking = True
         self.claude_btn.configure(state='disabled', text='Claude looks\u2026')
-        self.read_lbl.configure(text='%s was sent to Claude; the answer usually takes a few seconds.' % stem, foreground=MUTED)
+        self._tell('%s was sent to Claude; the answer usually takes a few seconds.' % stem)
 
         def work():
             from concurrent.futures import ThreadPoolExecutor
@@ -644,15 +703,14 @@ class ScanSettingsWindow(tk.Toplevel):
             self.claude_btn.configure(text='Claude Help!')
             self._fill_area()
             self._claude_answer(stem, fold, layout, sent, pages, res, err)
-        run_async(self.master, work, done)
+        run_async(self.app, work, done)
 
     def _claude_answer(self, stem, fold, layout, sent, pages, res, err):
         if err:
-            self.read_lbl.configure(text='Claude Help! did not work: %s' % err, foreground=STATUS_COLORS['fail'])
+            self._tell('Claude Help! did not work: %s' % err, 'fail')
             return
         if (self.scans.get(stem) or {}) != sent or self.layout_of(stem) != layout:
-            self.read_lbl.configure(text='Claude\u2019s answer for %s was dropped: its settings were changed meanwhile.' % stem,
-                                    foreground=STATUS_COLORS['warn'])
+            self._tell('Claude\u2019s answer for %s was dropped: its settings were changed meanwhile.' % stem, 'warn')
             return
         new = copy.deepcopy(sent)
         tilt, types = dict(new.get('straighten') or {}), dict(new.get('page_type') or {})
@@ -696,10 +754,10 @@ class ScanSettingsWindow(tk.Toplevel):
             self._area = None
             self._fill()
             self._draw()
-        self.read_lbl.configure(foreground=FG, text='%s: %s. %s' % (
+        self._tell('%s: %s. %s' % (
             stem, '; '.join((['Claude suggests %d text and %d picture area%s' % (count['text'], count['picture'], '' if count['picture'] == 1 else 's')]
                              if any(count.values()) else []) + said),
-            'Check it; nothing is stored before OK, Undo takes all of it back.' if new != sent else 'Nothing was changed.'))
+            'Check it; nothing is stored before Save, Undo takes all of it back.' if new != sent else 'Nothing was changed.'))
 
     def _lang(self):
         """The OCR language of the book: the project's, or what the pipeline found."""
@@ -721,7 +779,7 @@ class ScanSettingsWindow(tk.Toplevel):
         side = ('L' if mid < fold else 'R') if self.layout_of(stem) == 'spread' else 'P'
         lang, scale = self._lang(), float(self.project.params['ocr_scale'])
         self.read_btn.configure(state='disabled')
-        self.read_lbl.configure(text='Reading\u2026', foreground=MUTED)
+        self._tell('Reading\u2026')
 
         def done(lines, err):
             if not self.winfo_exists():
@@ -730,39 +788,22 @@ class ScanSettingsWindow(tk.Toplevel):
             if self._current != [stem] or self._area is None or self._areas()[self._area] != area:
                 return                                      # another area is selected by now, or this one was changed
             if err:
-                self.read_lbl.configure(text='Cannot read it: %s' % err, foreground=STATUS_COLORS['fail'])
+                self._tell('Cannot read it: %s' % err, 'fail')
             elif not lines:
-                self.read_lbl.configure(text='Nothing could be read here. Try a slightly larger area.', foreground=STATUS_COLORS['warn'])
+                self._tell('Nothing could be read here. Try a slightly larger area.', 'warn')
             else:
                 conf = sum(l['confidence'] for l in lines) / len(lines)
                 turn = lines[0].get('turn')
-                self.read_lbl.configure(text='Read (%d line%s%s, confidence %d%%): %s' % (
-                    len(lines), '' if len(lines) == 1 else 's', ' running %s the page' % turn if turn else '', conf, ' / '.join(l['text'] for l in lines)), foreground=FG)
+                self._tell('Read (%d line%s%s, confidence %d%%): %s' % (
+                    len(lines), '' if len(lines) == 1 else 's', ' running %s the page' % turn if turn else '', conf, ' / '.join(l['text'] for l in lines)))
         run_async(self, lambda: A.read_now(self.tiffs[stem], area, lang, (s.get('straighten') or {}).get(side),
                                            self._stage_dir(stem), scale), done)
 
     # ------------------------------------------------------------------ the preview
-    def _set_zoom(self, step):
-        c = self.canvas
-        old = ZOOMS[self._zoom]
-        self._zoom = min(max(self._zoom + step, 0), len(ZOOMS) - 1)
-        new = ZOOMS[self._zoom]
-        if new == old:
-            return
-        W, H = c.winfo_width(), c.winfo_height()
-        x, y = (c.canvasx(W / 2)) / (W * old), (c.canvasy(H / 2)) / (H * old)        # keep the middle where it is
-        self.zoom_lbl.configure(text='%d%%' % (new * 100))
+    def _zoomed(self, scale):
+        self.zoom = scale
         self._draw()
-        c.xview_moveto(max(0, x - .5 / new))
-        c.yview_moveto(max(0, y - .5 / new))
-
-    def _wheel(self, e, direction=None):
-        if direction is None:
-            direction = 1 if e.delta > 0 else -1
-        if e.state & (0x4 | 0x8 if MOD == 'Command' else 0x4):
-            self._set_zoom(direction)
-        elif self._zoom:
-            (self.canvas.xview_scroll if e.state & 0x1 else self.canvas.yview_scroll)(-direction * 3, 'units')
+        self.app.refresh_foot()
 
     def _load(self):
         stem = self._current[0] if len(self._current) == 1 else None
@@ -815,11 +856,10 @@ class ScanSettingsWindow(tk.Toplevel):
         self._fill_area()
         c = self.canvas
         c.delete('all')
-        self._photos, self._geo = [], []
-        z = ZOOMS[self._zoom]
-        c.configure(scrollregion=(0, 0, c.winfo_width() * z, c.winfo_height() * z))
-        W, H = c.winfo_width() * z, c.winfo_height() * z
+        self._geo = []
+        W, H = c.winfo_width(), c.winfo_height()
         if self._shown is None or W < 40 or H < 40:
+            c.configure(scrollregion=(0, 0, W, H))
             c.create_text(W // 2, H // 2, fill=MUTED, width=max(100, W - 40),
                           text=message or ('Select one scan to see it.' if len(self._current) != 1 else ''))
             return
@@ -827,30 +867,35 @@ class ScanSettingsWindow(tk.Toplevel):
         s = self.scans.get(stem) or {}
         spread = self.layout_of(stem) == 'spread'
         gap = 6 if spread else 0
-        k = min((W - 16 - gap) / im.width, (H - 30) / im.height)
-        x, y = (W - im.width * k - gap) / 2, 4
-        for side, part in page_parts(im, fold, spread):
-            tilt = (s.get('straighten') or {}).get(side) or 0
-            size = (max(1, int(part.width * k)), max(1, int(part.height * k)))
-            key = (stem, side, spread, tilt, size)
-            photo = self._pages.get(key)
-            if photo is None:
-                part = part.resize(size, Image.LANCZOS)
-                if tilt:
-                    part = part.rotate(tilt, Image.BICUBIC, fillcolor=part.getpixel((part.width // 2, part.height // 2)))
-                photo = SafePhoto(part, master=self)
-                while len(self._pages) >= 2:
-                    self._pages.pop(next(iter(self._pages)))
-                self._pages[key] = photo
-            self._photos.append(photo)
-            c.create_image(x, y, image=photo, anchor='nw')
-            self._geo.append((side, x, y, size[0], size[1]))
+        self._fit = max(0.01, min((W - 16 - gap) / im.width, (H - 30) / im.height))
+        k = self._scale = self._fit if self.zoom is None else max(self.zoom, self._fit)
+        tilts = {side: (s.get('straighten') or {}).get(side) or 0 for side in S.SIDES}
+        key = stem, spread, tilts, k
+        if self._drawn is None or self._drawn[0] != key:
+            parts, x = [], 0
+            for side, part in page_parts(im, fold, spread):
+                part = part.resize((max(1, int(part.width * k)), max(1, int(part.height * k))), Image.LANCZOS)
+                if tilts[side]:
+                    part = part.rotate(tilts[side], Image.BICUBIC, fillcolor=part.getpixel((part.width // 2, part.height // 2)))
+                parts.append((side, x, part))
+                x += part.width + gap
+            pic = Image.new('RGB', (x - gap, parts[0][2].height), CANVAS_BG)
+            for _side, x, part in parts:
+                pic.paste(part, (x, 0))
+            self._drawn = key, pic, SafePhoto(pic, master=self), [(side, x, part.width) for side, x, part in parts]
+        pic, photo, sides = self._drawn[1:]
+        ox, oy = self._at = max(8, (W - pic.width) // 2), max(4, (H - 26 - pic.height) // 2)
+        c.configure(scrollregion=(0, 0, max(W, pic.width + 16), max(H, pic.height + 30)))
+        c.create_image(ox, oy, image=photo, anchor='nw')
+        for side, x, width in sides:
+            x += ox
+            self._geo.append((side, x, oy, width, pic.height))
             what = 'left out' if s.get('leave_out') else 'picture' if S.picture_of(s, side) else ''
             if what:
-                c.create_rectangle(x + 1, y + 1, x + size[0] - 1, y + size[1] - 1, outline=SELECT_OUTLINE, width=2)
-            c.create_text(x + size[0] / 2, y + size[1] + 12, fill=FG if what else MUTED,
-                          text=' · '.join(t for t in (SIDE_TEXT[side], what) if t))
-            x += size[0] + gap
+                c.create_rectangle(x + 1, oy + 1, x + width - 1, oy + pic.height - 1, outline=SELECT_OUTLINE, width=2)
+            c.create_text(x + width / 2, oy + pic.height + 12, fill=FG if what else MUTED,
+                          text=' \u00b7 '.join(t for t in (SIDE_TEXT[side], what) if t))
+        self.zoomer.settle(self._at, pic.size)
         self._draw_areas(stem, s)
 
     def _draw_areas(self, stem, s):
@@ -922,7 +967,7 @@ class ScanSettingsWindow(tk.Toplevel):
         old = dict((self.scans.get(stem) or {}).get('straighten') or {})
         new = (old.get(side) or 0) + tilt_of(x, y, ex, ey)       # the page on the screen is straightened by the old value
         if abs(new) > S.MAX_TILT:
-            self._note('That line is too steep for a line of text (up to %g°).' % S.MAX_TILT, 'warn')
+            self.say('That line is too steep for a line of text (up to %g°).' % S.MAX_TILT, 'warn')
             return
         self._change('straighten', dict(old, **{side: round(new, 2)}))
         self._refresh()
@@ -946,21 +991,28 @@ class ScanSettingsWindow(tk.Toplevel):
             messagebox.showerror('Scan settings', str(e), parent=self)
             return False
         self._saved = copy.deepcopy(self.scans)
+        self._count_redo()
+        self.say('')
         if self.on_done:
             self.on_done()
         return True
 
-    def ok(self):
-        if self.save():
-            self.destroy()
+    def revert(self):
+        """Back to the settings that are stored."""
+        if not self.unsaved():
+            return
+        if not messagebox.askyesno('Revert', 'Drop all changes of the scan settings and marked areas since the last Save?', icon='warning', parent=self):
+            return
+        self.scans, self._undo, self._area = copy.deepcopy(self._saved), [], None
+        for stem in self.tiffs:
+            self._row(stem)
+        self._refresh()
 
-    def close(self):
-        """Cancel, Esc, the close button, and closing the project.  -> False when the user stays because of unsaved changes."""
-        if self.unsaved():
-            a = messagebox.askyesnocancel(
-                'Unsaved changes', 'The scan settings and marked areas have changes that are not saved.\n\nSave them?\n\n'
-                                   'No discards them, Cancel goes back to the window.', icon='warning', parent=self)
-            if a is None or (a and not self.save()):
-                return False
-        self.destroy()
-        return True
+    def leave(self):
+        """-> False when the user stays because of changes that are not saved."""
+        if not self.unsaved():
+            return True
+        a = messagebox.askyesnocancel(
+            'Unsaved changes', 'The scan settings and marked areas have changes that are not saved.\n\nSave them?\n\n'
+                               'No discards them, Cancel goes back to the scan settings.', icon='warning', parent=self)
+        return a is not None and (not a or self.save())

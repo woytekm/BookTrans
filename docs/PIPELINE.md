@@ -83,7 +83,7 @@ This document distinguishes the intended pipeline from the currently implemented
     ink (`join_split_rows`; blank paper is the space between two columns). What is still missing - a gap wider than 2.2
     glyph heights with ink in it, inside a line or before the edge of the column - is cut out close, read alone and put in
     its place (`fill_holes`, `captions.read_gap`; the line gets `recovered`). These words keep their confidence, so the
-    doubtful ones are marked in the correction window.
+    doubtful ones are marked in *Correct words*.
    **A second look** (`second_look.py`, 0.127): under a picture that still has no caption the foot is read again, from its edge to 60 px below and then
    with up to 90 px of the picture, in two reading modes; on a page without running text also with the page turned. Only a line that begins like a
    caption counts (`captions.begins`), with the small lines under it. It becomes a text area as if marked by hand as a caption: a hole in the picture,
@@ -96,7 +96,7 @@ This document distinguishes the intended pipeline from the currently implemented
     its own strip (enlarged so the glyphs are ~32 px, replicated border, `--psm 7`); the new reading is kept when it
     scores better (confidence, less for few letters and junk characters; the first reading stays in `ocr_first`).
     Short pieces that still make no sense are dropped. On the test book this repaired page 55 (`45 RAUDEN OS,
-    WESTPORTAL DER KIRCHE`; the printed number is 43 - a 3/5 confusion left to the correction window), page 62
+    WESTPORTAL DER KIRCHE`; the printed number is 43 - a 3/5 confusion left to the OCR correction), page 62
     (`49 ZIEGENHALS OS, HAUPTPORTAL ...`, whose first word had been taken for a rule) and several letters elsewhere.
 7b. **Caption height and pieces** (since 0.71). The box of a word right under a picture can include a strip of the picture. Capitals
     are about as wide as tall, so a height more than 1 / 0.65 of the letters' width (or a collapsed one) is replaced by

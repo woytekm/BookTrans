@@ -8,7 +8,7 @@
 Stage A of docs/GUI.md.  The window is a viewer over the files the pipeline wrote: it never changes them.
 The page list shows, per processed page, how many words ``ocrfix.py`` corrected (auto) or flagged (uncertain,
 watch) and how many a human decided; the tabs show the page JSON in three views.  Double-click a page (or Return)
-opens its OCR correction window.  Before the first run it lists the scans, and a double click opens their settings.
+opens it in *Correct words*.  Before the first run it lists the scans, and a double click opens their settings.
 
 Needs tkinter and Pillow's ImageTk (``python envcheck.py`` says what is missing).
 """
@@ -33,13 +33,14 @@ except ImportError as e:
              '  MacPorts:  sudo port install py%d%d-tkinter\n  Pillow:    pip install Pillow\n'
              'Check everything with:  python envcheck.py' % (e, sys.version_info[0], sys.version_info[1]))
 
-from gui_correction import CorrectionWindow          # noqa: E402
+from gui_correction import CorrectionScreen          # noqa: E402
 from gui_dialogs import AboutDialog, ClearDataDialog, CommandDialog, EnvWindow, NewProjectDialog, change_input_dir   # noqa: E402
 from gui_run import RunScreen, TranslateScreen                          # noqa: E402
 from gui_widgets import (MAC, MOD, MOD_LABEL, MUTED, ROW_TINT, STATUS_COLORS, TREE_FG, JsonView, copy_to_clipboard,   # noqa: E402
                          CLASS_COLORS, SafePhoto, human_bytes, redraw_shown, reveal_in_file_manager, run_async)
 import gui_theme                                       # noqa: E402
 import gui_widgets                                     # noqa: E402
+import gui_zoom                                        # noqa: E402
 from gui_foot import Fact, Foot                         # noqa: E402
 from gui_pages import PagePicture                       # noqa: E402
 from gui_rail import Rail                              # noqa: E402
@@ -66,7 +67,7 @@ TABS = [('page', 'Page'), ('model', 'Page model'), ('review', 'Review JSON'), ('
 TAB_HELP = {
     'page': '',
     'model': 'The page as stored in document.json: geometry, typography, blocks and OCR lines (raw OCR, never edited).',
-    'review': 'What the OCR correction window will let you edit: the units on this page; change "text", keep "text_raw" as the OCR evidence.',
+    'review': 'What Correct words lets you edit: the units on this page; change "text", keep "text_raw" as the OCR evidence.',
     'marks': 'Every automatic correction and open flag on this page, with the line and character range it was found at.',
 }
 
@@ -134,13 +135,13 @@ class MainWindow(tk.Tk):
         self.project = None
         self.index = None
         self.rows = []
-        self.windows = {}                        # page number -> CorrectionWindow
         # Cyclic garbage (a closed window with its Tk variables and images) must be freed by the main thread: finalising
         # a tkinter Variable or image in the loading thread calls Tk from that thread and hangs.  So the collector is
         # off and the main loop runs it (also when a window is closed).
         gc.disable()
         self._gc_tick()
         self._sort = ('page', False)
+        self._scan_of_page = None                # the scan of the selected page when the scan settings were shown last
         self._build_style()
         self._build_menu()
         self._build_ui()
@@ -194,7 +195,7 @@ class MainWindow(tk.Tk):
         g = tk.Menu(m, tearoff=False)
         m.add_cascade(label='Page', menu=g)
         g.add_command(label='OCR correction for the selected page', accelerator='Return', command=self.open_correction)
-        g.add_command(label='Settings of its scan…', command=self.open_scans)
+        g.add_command(label='Settings of its scan…', command=lambda: self.open_scans(True))
         g.add_command(label='Find in JSON', accelerator='%s+F' % MOD_LABEL, command=self.find_in_json)
         self.page_menu = g
         v = tk.Menu(m, tearoff=False)
@@ -217,6 +218,8 @@ class MainWindow(tk.Tk):
         for key, fn in (('n', self.new_project), ('o', self.open_dialog), ('e', self.check_env), ('r', self.reload),
                         ('comma', self.open_settings), ('f', self._find_here)):
             self.bind_all('<%s-%s>' % (MOD, key), lambda _e, fn=fn: fn())
+        self.bind('<Prior>', lambda _e: self._turn(-1))                   # PageUp / PageDown: the page or scan before / after
+        self.bind('<Next>', lambda _e: self._turn(1))
         self.bind('<%s-s>' % MOD, lambda _e: self.current in self.screens and self.screens[self.current].save())     # this window only
         if not MAC:
             self.bind_all('<Control-q>', lambda _e: self.quit_app())
@@ -324,9 +327,14 @@ class MainWindow(tk.Tk):
         self.help_lbl = ttk.Label(self.json_bar, text='', foreground=MUTED, wraplength=500, justify='left')
         self.help_lbl.pack(fill='x', pady=(4, 0))
         self.json_bar.bind('<Configure>', lambda e: self.help_lbl.configure(wraplength=max(200, e.width - 20)))
+        gui_zoom.install(self)
         self._watch_runs()
 
     # ------------------------------------------------------------------ the screens and the foot
+    def _turn(self, step):
+        if self.current in self.screens:
+            self.screens[self.current].turn(step)
+
     def show_screen(self, name):
         """Show the page list ('pages') or a screen that was made (``self.screens``)."""
         if not self.project:
@@ -386,7 +394,9 @@ class MainWindow(tk.Tk):
         text, level, when = self.messages.get(self.current, ('', None, 0))
         if not text and screen:
             text, level = screen.hint()
-        if run and (screen is run or time.monotonic() - when > MESSAGE_SECONDS):
+        if screen and screen.passing:
+            text, level = screen.passing, None
+        elif run and (screen is run or time.monotonic() - when > MESSAGE_SECONDS):
             text, level = run.now(), None
         self.foot.say(text, level)
         self.foot.progress(bool(run) or getattr(self, '_busy_shown', False), run.progress.share if run and run.progress else None,
@@ -710,8 +720,10 @@ class MainWindow(tk.Tk):
             which, self.index, self.rows, self.edits, self.stale_edits, self.decisions = res
             self._header()                       # again: the translation summary needs the loaded document
             self._fill_tree(self.rows, keep)
-            for w in list(self.windows.values()):
-                w.load()
+            if self.correction:
+                self.correction.load()
+            if 'scans' in self.screens:
+                self.screens['scans'].book_changed()
             self._menu_state()
             if self.stale_edits:
                 n = len(self.stale_edits)
@@ -782,8 +794,8 @@ class MainWindow(tk.Tk):
         self.rows = ix.page_rows()
         self._fill_tree(self.rows, self._selected_page())
         self._on_select()
-        for w in list(self.windows.values()):
-            w.load(keep_editor=True)
+        if self.correction:
+            self.correction.load(keep_editor=True)
         return len(changes)
 
     def update_decisions(self, mutate):
@@ -800,8 +812,8 @@ class MainWindow(tk.Tk):
         self.rows = self.index.page_rows()
         self._fill_tree(self.rows, self._selected_page())
         self._on_select()
-        for w in list(self.windows.values()):
-            w.load(keep_editor=True)
+        if self.correction:
+            self.correction.load(keep_editor=True)
         return True
 
     def why_not_change_blocks(self):
@@ -809,8 +821,13 @@ class MainWindow(tk.Tk):
         w = self.active_run()
         if w is not None:
             return 'Wait until the running %s has finished.' % w.WHAT
-        dirty = [str(w.page_no) for w in self.windows.values() if w.dirty]
-        return 'Unsaved corrections on page %s: save them first (OCR correction window).' % ', '.join(dirty) if dirty else None
+        w = self.correction
+        return 'Unsaved corrections on page %d: save them first (Correct words).' % w.page_no if w and w.dirty else None
+
+    @property
+    def correction(self):
+        """The *Correct words* screen, or None while it was not opened."""
+        return self.screens.get('correct')
 
     def _can_close_windows(self):
         """False when the user cancels because a program is running or something has unsaved changes."""
@@ -818,23 +835,12 @@ class MainWindow(tk.Tk):
         if w is not None and not w.run.stopped and not messagebox.askyesno('%s is running' % w.WHAT.capitalize(), 'Stop the %s?' % w.WHAT,
                                                                            icon='warning', parent=self):
             return False
-        for w in (self.screens.get('settings'), getattr(self, 'scans_window', None)):
-            if w is not None and w.winfo_exists() and not w.close():
-                return False
         w = getattr(self, 'render_window', None)
         if w is not None and w.winfo_exists() and not w._leave_text():
             return False
-        dirty = [w for w in self.windows.values() if w.dirty]
-        if not dirty:
-            return True
-        pages = ', '.join(str(w.page_no) for w in dirty)
-        return messagebox.askyesno('Unsaved changes', 'Unsaved changes on page %s will be lost.\n\nContinue?' % pages,
-                                   icon='warning', parent=self)
+        return all(w.leave() for w in list(self.screens.values()))
 
     def _close_windows(self):
-        for w in list(self.windows.values()):
-            w.destroy()
-        self.windows.clear()
         gc.collect()
         w = getattr(self, 'render_window', None)
         if w is not None and w.winfo_exists():
@@ -843,10 +849,6 @@ class MainWindow(tk.Tk):
                 rw.run.stop()
             w.destroy()
         self.render_window = None
-        w = getattr(self, 'scans_window', None)
-        if w is not None and w.winfo_exists():
-            w.destroy()
-        self.scans_window = None
         self.current = 'pages'
         for w in list(self.screens.values()):
             w.destroy()                            # a run belongs to the project that is being closed: it stops
@@ -974,7 +976,7 @@ class MainWindow(tk.Tk):
         """Double click or Return in the list: the page's OCR correction, or the settings of a scan not processed yet."""
         if self.index is None:
             if self.tree.selection():
-                self.open_scans()
+                self.open_scans(True)
         else:
             self.open_correction()
 
@@ -986,23 +988,23 @@ class MainWindow(tk.Tk):
         m = tk.Menu(self, tearoff=False)
         if self.index is not None:
             m.add_command(label='OCR correction…', command=self.open_correction)
-        m.add_command(label='Scan settings…', command=self.open_scans)
+        m.add_command(label='Scan settings…', command=lambda: self.open_scans(True))
         m.tk_popup(event.x_root, event.y_root)
 
-    def open_scans(self):
-        """The settings of single scans (one window), with the scan of the selected page selected."""
+    def open_scans(self, of_page=False):
+        """The settings of single scans.  ``of_page``: at the scan of the selected page, also when the screen was open at another one;
+        else that happens only when another page was selected since."""
         if not self.project:
-            return
-        w = getattr(self, 'scans_window', None)
-        if w is not None and w.winfo_exists():
-            w.deiconify()
-            w.lift()
             return
         if not tiffs_in(self.project.input_dir):
             messagebox.showinfo('Scan settings', 'No TIFF files in %s.' % self.project.input_dir, parent=self)
             return
-        from gui_scans import ScanSettingsWindow
-        self.scans_window = ScanSettingsWindow(self, self.project, [self._selected_scan()], on_done=self._scans_changed)
+        from gui_scans import ScanSettingsScreen
+        stem, new = self._selected_scan(), 'scans' not in self.screens
+        w = self._open_screen('scans', lambda: ScanSettingsScreen(self.stage, self, self.project, [stem], on_done=self._scans_changed))
+        if not new and (of_page or stem != self._scan_of_page) and stem in w.tiffs:
+            w.select([stem])
+        self._scan_of_page = stem
 
     def _scans_changed(self):
         if self.index is None:
@@ -1020,7 +1022,7 @@ class MainWindow(tk.Tk):
         if self.index is None:
             return
         row = {r['page']: r for r in self.rows}
-        if not row.get(self._selected_page(), {}).get('uncertain'):
+        if self.correction is None and not row.get(self._selected_page(), {}).get('uncertain'):
             n = next((r['page'] for r in self.rows if r['uncertain']), None)
             if n is not None:
                 self.select_page(n)
@@ -1028,28 +1030,22 @@ class MainWindow(tk.Tk):
         self.open_correction()
 
     def open_correction(self):
+        """The *Correct words* screen at the selected page."""
         n = self._selected_page()
         if n is None or self.index is None:
             return
-        w = self.windows.get(n)
-        if w is not None:
-            w.deiconify()
-            w.lift()
-            w.focus_force()
-            return
-        self.windows[n] = CorrectionWindow(self, n)
+        w = self._open_screen('correct', lambda: CorrectionScreen(self.stage, self, n))
+        if not w.go_to(n):
+            self.select_page(w.page_no)
 
     def select_page(self, n):
-        """Select page ``n`` in the list (the correction windows follow when they move through the pages)."""
+        """Select page ``n`` in the list (the correction calls this when it moves through the pages)."""
         if self.tree.exists(str(n)):
             self.tree.selection_set(str(n))
             self.tree.see(str(n))
 
-    def correction_closed(self, n):
-        self.windows.pop(n, None)
-
     def show_about(self):
-        w = getattr(self, '_about', None)                    # one About window; not in self.windows (page editors)
+        w = getattr(self, '_about', None)                    # one About window
         if w is not None and w.winfo_exists():
             w.lift()
             return
@@ -1088,6 +1084,8 @@ class MainWindow(tk.Tk):
         w = getattr(self, 'render_window', None)
         if w is not None and w.winfo_exists() and 'render' in groups:
             w.settings_changed()
+        if 'scans' in self.screens:
+            self.screens['scans'].book_changed()
         if 'glossary' in self.screens and 'program' in groups:
             self.screens['glossary'].reload()
 
@@ -1106,7 +1104,7 @@ class MainWindow(tk.Tk):
         only one of them runs at a time (``ProcessScreen._other_runs``)."""
         if not self.project:
             return
-        unsaved = lambda: sorted(n for n, cw in self.windows.items() if cw.dirty)
+        unsaved = lambda: [self.correction.page_no] if self.correction and self.correction.dirty else []
 
         def make():
             if mode == 'translate':
