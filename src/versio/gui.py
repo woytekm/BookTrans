@@ -732,6 +732,8 @@ class MainWindow(tk.Tk):
                 self.correction.load()
             if 'scans' in self.screens:
                 self.screens['scans'].book_changed()
+            if 'settings' in self.screens:
+                self.screens['settings'].refresh_sample()
             self._menu_state()
             if self.stale_edits:
                 n = len(self.stale_edits)

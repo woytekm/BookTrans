@@ -12,18 +12,21 @@ glossary folder are stored at once.  ``on_saved(groups)`` gets what was stored: 
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import font_sample
 import glossary_store
 from added import ADDED_PAGES, FITTING
 from gui_prompt import PromptEditor
 from gui_foot import Fact
 from gui_screen import Screen
 from gui_theme import SchemePicker
-from gui_widgets import DEFAULT_SCHEME, MUTED, SCHEME_TITLES, ScrollFrame, STATUS_COLORS, reveal_in_file_manager
+from gui_widgets import DEFAULT_SCHEME, MUTED, SCHEME_TITLES, SafePhoto, ScrollFrame, STATUS_COLORS, reveal_in_file_manager, run_async
 from project import (BACKGROUNDS, FONT_KEYS, FONT_SETS, LAYOUTS, OCR_LANGS, OCRFIX_MODES, PAGE_POSITIONS, PROVIDERS, RESOLUTIONS,
                      TR_SOURCES, ProjectError, check_params, check_render, check_translation, tiffs_in)
 from typeset import DEFAULT_EXTRA, EXTRA_FONTS, LIBRARY, default_fonts, default_fonts_file, font_spec
 
 FONT_DEFAULT = '(default)'           # in the font lists: an empty setting
+SAMPLE_NOTE = {font_sample.SET: '. The book has no such word in capitals: put together from its capital letters',
+               font_sample.INITIAL: '. The book has no long words in capitals'}
 WRAP = 560                           # px: the width of the explanations
 DOT = '  •'                          # behind the name of an area with changes that are not stored
 
@@ -107,6 +110,7 @@ class SettingsScreen(Screen):
 
     def shown(self):
         self.refresh()
+        self.refresh_sample()
 
     def hint(self):
         return 'All settings are saved', None
@@ -257,10 +261,18 @@ class SettingsScreen(Screen):
 
     def _build_fonts(self, p):
         a, g = 'fonts', 'render'
-        self._row(p, 2, 'Font set', ttk.Combobox(p, textvariable=self._var(a, g, 'font_set'), values=FONT_SETS, state='readonly', width=12),
+        ttk.Label(p, text='In the book').grid(row=2, column=0, sticky='nw', padx=(0, 14), pady=4)
+        box = ttk.Frame(p)
+        box.grid(row=2, column=1, columnspan=2, sticky='w', pady=(0, 12))
+        self.sample_box = ttk.Frame(box)
+        self.sample_box.pack(anchor='w')
+        self.sample_btn = ttk.Button(box, text='Another page', command=self.new_sample)
+        self.sample_btn.pack(anchor='w', pady=(6, 0))
+        self.samples, self._sampled, self._sampling = [], None, 0       # [(kind, page, word, picture)], from this index, the latest request
+        self._row(p, 3, 'Font set', ttk.Combobox(p, textvariable=self._var(a, g, 'font_set'), values=FONT_SETS, state='readonly', width=12),
                   'auto: antiqua or fraktur, like the original')
         self.font_boxes = {}
-        r = 3
+        r = 4
         for key, label in (('font', 'Default font'), ('bold_font', 'Bold'), ('italic_font', 'Italic')) + tuple(
                 (k + '_font', name) for k, name in EXTRA_FONTS.items()):
             box = ttk.Frame(p)
@@ -280,6 +292,38 @@ class SettingsScreen(Screen):
         self._note(p, r, 'A font chosen from a list or a file is used at once. Blank fields: the default font follows the font set '
                          '(antiqua: %s, fraktur: %s, from %s), bold and italic are of the same family, the alt fonts are %s.'
                    % (names + (default_fonts_file().name, ', '.join(DEFAULT_EXTRA.values()))))
+
+    def new_sample(self):
+        """Two long words from a page of the book chosen at random, as they are printed."""
+        index = self._sampled = self.app.index
+        self._sampling += 1
+        if index is None:
+            self._show_samples([], 'Words from the scans are shown here once the book has been read (Run pipeline).')
+            return
+        this, fraktur, last = self._sampling, self.project.typeface() == 'fraktur', [s[1] for s in self.samples]
+        self.sample_btn.configure(state='disabled')
+        if not self.samples:
+            self._show_samples([], 'Looking for two long words in the scans…')
+
+        def done(found, error):
+            if self.winfo_exists() and this == self._sampling:
+                self._show_samples(found or [], 'The scan could not be read: %s' % error if error else
+                                   'No long word was read well enough to be shown.')
+        run_async(self.app, lambda: font_sample.samples(index, fraktur, last), done)
+
+    def _show_samples(self, found, nothing):
+        for w in self.sample_box.winfo_children():
+            w.destroy()
+        self.samples, self._sample_pics = found, []
+        for kind, n, word, im in found:
+            pic = SafePhoto(im, master=self)
+            self._sample_pics.append(pic)
+            ttk.Label(self.sample_box, image=pic).pack(anchor='w', pady=(4, 0))
+            ttk.Label(self.sample_box, text='%s, page %s%s' % (word, n, SAMPLE_NOTE.get(kind, '')),
+                      foreground=MUTED).pack(anchor='w', pady=(0, 4))
+        if not found:
+            ttk.Label(self.sample_box, text=nothing, foreground=MUTED, wraplength=WRAP - 130, justify='left').pack(anchor='w', pady=4)
+        self.sample_btn.configure(state='normal' if found else 'disabled')
 
     def _build_text(self, p):
         a, g = 'text', 'render'
@@ -370,9 +414,15 @@ class SettingsScreen(Screen):
             self.panels[self.area].grid_remove()
         self.area = area
         self.panels[area].grid()
+        self.refresh_sample()
         self.scroll.canvas.yview_moveto(0)
         if self.list.selection() != (area,):
             self.list.selection_set(area)
+
+    def refresh_sample(self):
+        """The first words when the fonts are looked at, others when the book was read again."""
+        if self.area == 'fonts' and (self._sampled is not self.app.index or not self._sampling):
+            self.new_sample()
 
     def refresh(self):
         """What is not a field: the folders."""

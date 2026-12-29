@@ -276,7 +276,7 @@ TIFF count and size, first TIFF opens, free disk space). Statuses `ok`, `warn`, 
 screens and in the render window): every setting that holds for the whole book, each in this one place. At the left the areas, at the right the
 settings of the chosen one, with a line that says what a change costs: *Project* (input folder, one or two pages on a scan), *Reading*
 (language, scale, OCR scale, edge margin), *OCR correction* (mode, suggestions), *Translation* (engine, model with a hint about the engine's
-default, endpoint and "no thinking" only where the engine uses them, source text, timeout, retries, glossary files), *Prompt* (below), *Fonts* (font set: auto /
+default, endpoint and "no thinking" only where the engine uses them, source text, timeout, retries, glossary files), *Prompt* (below), *Fonts* (since 0.150 with two long words from a random page of the scan; font set: auto /
 antiqua / fraktur, by the typeface of the original; default font, bold, italic and alt fonts 1 to 3 with lists and file choosers), *Text* (size,
 H1 to H8, letter-spacing, word space, paragraph indent, ink), *Fitting* (what a page may change when its text is too long; added pages), *Page and PDF* (page position, background, output DPI,
 final resolution) and *Program* (shared by all books: the central glossary folder, the question about scans that can be read better).
@@ -524,6 +524,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui_settings.py` | no | `SettingsScreen`: all settings of the project; `summary`: a line of them for the run screens |
 | `gui_prompt.py` | no | `PromptEditor`: the translation prompt and rules of one book (*Settings › Prompt*) |
 | `gui_word.py` | no | `WordPanel`: correct the marked words of a page one after another |
+| `font_sample.py` | yes | two long words cut from the scan for *Settings › Fonts*: chosen at random, cut from the page at full size; `set_capitals` puts a word in capitals together from the first letters of other words, where a book (Fraktur) has none: whole letters only, of at least three prints the most typical one, only from words without a doubt in `ocr_words.json`, and no letter whose prints are of two shapes (misread) |
 | `gui_primer.py` | no | `PrimerWindow`: the printed Fraktur letters beside *Correct words* |
 | `primer.py` | yes | the letters (`assets/fraktur_letters.png`, `.json`), the notes on them, words set from them, words with a letter from the open book |
 | `assets/fraktur_letters.png`, `.json` | - | single letters cut from three printed books, one height and one baseline, and STIX Two Math; made by `tools/fraktur_letters/collect.py` |

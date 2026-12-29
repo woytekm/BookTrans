@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.150 — Words from the book in the font settings
+
+- ***Settings › Fonts* shows two long words from the scan**: one in capitals and one in small letters, from a page chosen at random, to compare a font with. *Another page* shows others.
+- Books in Fraktur, and some others, have no long words in capitals. There a word of the text with many different letters is **put together from the book's own capital letters**, cut from the beginnings of words; the line below says so. Nothing has to be done again.
+
 ## 0.149 — The project name stands out
 
 - **The name of the project at the top of the window** now begins with *Project:* and has a colour of its own in each colour scheme: one that goes with the lead colour of the scheme but is not the same. It is shown so on every screen. Nothing has to be done again.
