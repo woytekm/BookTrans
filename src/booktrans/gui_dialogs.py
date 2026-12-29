@@ -269,11 +269,11 @@ class CommandDialog(tk.Toplevel):
 
 
 class AboutDialog(tk.Toplevel):
-    """Help > About BookTrans (on macOS: BookTrans > About BookTrans): the version, the commit and the toolkit."""
+    """Help > About Versio (on macOS: Versio > About Versio): the version, the commit and the toolkit."""
 
     def __init__(self, master, icon=None):
         super().__init__(master)
-        self.title('About BookTrans')
+        self.title('About Versio')
         self.resizable(False, False)
         self.transient(master)
         f = ttk.Frame(self, padding=(28, 22, 28, 16))
@@ -284,7 +284,7 @@ class AboutDialog(tk.Toplevel):
                 ttk.Label(f, image=self._icon).pack(pady=(0, 10))
             except tk.TclError:
                 pass
-        ttk.Label(f, text='BookTrans', font=('TkDefaultFont', 20, 'bold')).pack()
+        ttk.Label(f, text='Versio', font=('TkDefaultFont', 20, 'bold')).pack()
         ttk.Label(f, text='Version %s' % version.__version__, font=('TkDefaultFont', 13)).pack(pady=(2, 0))
         commit = version.git_commit()
         self.details = '\n'.join(filter(None, [

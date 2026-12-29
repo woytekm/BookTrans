@@ -1,4 +1,4 @@
-"""The BookTrans version.
+"""The version of Versio (BookTrans before 0.145; the repository, its folders and the files of a project keep that name).
 
 Versions are ``0.N``, where N is the number of the GitHub pull request that produced them: every pull request sets
 ``__version__`` to ``0.<its number>`` and opens its CHANGELOG entry with ``## 0.<number> — …``.  Numbers only grow
@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = '0.144'
+__version__ = '0.145'
 
 # The last pull request that changed what stages 1-3 make of a scan (lines, regions, OCR text).  Raise it with such a
 # change: the run window then says that the finished scans of a book were read by an older version.
@@ -50,9 +50,9 @@ def git_commit():
 
 
 def version_string(with_commit=True):
-    """'BookTrans 0.50 (commit c2f90bc)'."""
+    """'Versio 0.50 (commit c2f90bc)'."""
     c = git_commit() if with_commit else None
-    return 'BookTrans %s%s' % (__version__, ' (commit %s)' % c if c else '')
+    return 'Versio %s%s' % (__version__, ' (commit %s)' % c if c else '')
 
 
 if __name__ == '__main__':

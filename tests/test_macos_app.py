@@ -27,10 +27,10 @@ def made(tmp_path_factory):
 
 def _run(app, home, *args):
     (home / 'Library' / 'Logs').mkdir(parents=True, exist_ok=True)
-    r = subprocess.run([str(app / 'Contents' / 'MacOS' / 'BookTrans')] + list(args), stdin=subprocess.DEVNULL,
+    r = subprocess.run([str(app / 'Contents' / 'MacOS' / 'Versio')] + list(args), stdin=subprocess.DEVNULL,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                        env={'HOME': str(home), 'PATH': '/usr/bin:/bin', 'BOOKTRANS_NO_ALERT': '1'})
-    return r.returncode, (home / 'Library' / 'Logs' / 'BookTrans.log').read_text(encoding='utf-8')
+    return r.returncode, (home / 'Library' / 'Logs' / 'Versio.log').read_text(encoding='utf-8')
 
 
 def test_the_app_runs_the_script_with_this_python(made, tmp_path):
@@ -41,7 +41,7 @@ def test_the_app_runs_the_script_with_this_python(made, tmp_path):
     assert os.path.realpath(cwd) == os.path.realpath(script.parent)
     with open(app / 'Contents' / 'Info.plist', 'rb') as f:
         i = plistlib.load(f)
-    assert i['CFBundleName'] == 'BookTrans' and i['CFBundleShortVersionString'] == make_app.version.__version__
+    assert i['CFBundleName'] == 'Versio' and i['CFBundleShortVersionString'] == make_app.version.__version__
     assert (app / 'Contents' / 'Resources' / (i['CFBundleIconFile'] + '.icns')).stat().st_size > 10000
     assert subprocess.run(['codesign', '--verify', str(app)]).returncode == 0
 
@@ -49,7 +49,7 @@ def test_the_app_runs_the_script_with_this_python(made, tmp_path):
 def test_errors_are_told_and_logged(made, tmp_path):
     app, script = made
     code, log = _run(app, tmp_path, 'fail')
-    assert code == 1 and 'no tkinter' in log and 'BookTrans stopped' in log
+    assert code == 1 and 'no tkinter' in log and 'Versio stopped' in log
     moved = script.with_suffix('.moved')
     script.rename(moved)
     try:
@@ -59,10 +59,21 @@ def test_errors_are_told_and_logged(made, tmp_path):
     assert code == 1 and 'run macos/make_app.py in it again' in log
 
 
+def test_the_app_under_its_earlier_name_is_replaced(made, tmp_path):
+    app, script = made
+    for name, ident in (('mine', make_app.ID), ('foreign', 'com.example.other')):
+        old = tmp_path / name / 'BookTrans.app' / 'Contents'
+        old.mkdir(parents=True)
+        (old / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier': ident}))
+        make_app.make(tmp_path / name, gui=script)
+    assert [p.name for p in (tmp_path / 'mine').iterdir()] == ['Versio.app']
+    assert sorted(p.name for p in (tmp_path / 'foreign').iterdir()) == ['BookTrans.app', 'Versio.app']
+
+
 def test_an_earlier_app_is_replaced_but_no_other_program(made, tmp_path):
     app, script = made
-    assert make_app.make(app.parent, gui=script) == app and sorted(p.name for p in app.parent.iterdir()) == ['BookTrans.app']
-    other = tmp_path / 'BookTrans.app' / 'Contents'
+    assert make_app.make(app.parent, gui=script) == app and sorted(p.name for p in app.parent.iterdir()) == ['Versio.app']
+    other = tmp_path / 'Versio.app' / 'Contents'
     other.mkdir(parents=True)
     (other / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier': 'com.example.other'}))
     with pytest.raises(SystemExit, match='another program'):

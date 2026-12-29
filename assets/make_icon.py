@@ -98,16 +98,16 @@ def stopwatch(img):
 
 
 def make_icns(img, m):
-    """assets/BookTrans.icns, the icon of the macOS app (macos/make_app.py): the tile in Apple's grid, 824 of 1024 px (another
+    """assets/Versio.icns, the icon of the macOS app (macos/make_app.py): the tile in Apple's grid, 824 of 1024 px (another
     shape gets a grey frame since macOS 26).  Needs ``iconutil`` (macOS)."""
     if not shutil.which('iconutil'):
         return
     k = 824 / (S - 2 * m)
     big = Image.new('RGBA', (S, S), (0, 0, 0, 0))
     big.paste(img.crop((m, m, S - m, S - m)).resize((round((S - 2 * m) * k),) * 2, Image.LANCZOS), (100, 100))
-    icns = OUT.with_name('BookTrans.icns')
+    icns = OUT.with_name('Versio.icns')
     with tempfile.TemporaryDirectory() as t:
-        d = Path(t) / 'BookTrans.iconset'
+        d = Path(t) / 'Versio.iconset'
         d.mkdir()
         for n in (16, 32, 128, 256, 512):
             big.resize((n, n), Image.LANCZOS).save(d / ('icon_%dx%d.png' % (n, n)))
