@@ -1,4 +1,5 @@
-"""Two long words cut from the scan, to compare fonts with (the Fonts settings): one in capitals and one in small letters.
+"""Two long words cut from the scan, to compare fonts with (the Fonts settings): one in capitals and one in small letters; and the same
+words in the fonts of the new edition (``in_fonts``).
 
 Toolkit-free; ``samples`` does it all.  ``choose`` picks the words from a page chosen at random, ``cut`` makes the pictures.  Fraktur is not
 set in capitals (such words in a Fraktur book are in another typeface, as in its imprint), and some books have none: ``set_capitals`` then
@@ -9,9 +10,10 @@ import random
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 import wordstore
+from typeset import load_font
 from pageindex import line_words_ok
 
 CAPITALS, SMALL, INITIAL, SET = 'capitals', 'small', 'initial', 'set'       # INITIAL and SET stand in for CAPITALS
@@ -22,6 +24,8 @@ BODY = ('paragraph', 'heading')                                  # rather than c
 ENOUGH = 5                                                       # pages with such words in the running text
 PAGES = 10                                                       # that capital letters are taken from: a second or two
 PRINTS = 3                                                       # of a letter, at least: one that was misread is outvoted
+WORDS = 'OBERSCHLESIEN', 'mittelalterlich'                         # in the fonts, before the book has been read
+LARGEST = 26                                                     # px: of the letters in the samples of the fonts
 HIGH, WIDE = 44, 440                                             # px: of a picture, at most
 
 
@@ -227,3 +231,28 @@ def samples(index, fraktur=False, other_than=(), rng=random):
     found = choose(index, fraktur, other_than, rng)
     made = None if any(f[0] == CAPITALS for f in found) else set_capitals(index, other_than, rng)
     return ([(SET, *made)] if made else []) + [(kind, n, text, cut(index, n, box)) for kind, n, text, box in found if not made or kind == SMALL]
+
+
+def in_fonts(words, specs, width, ink, paper):
+    """[picture or None]: the words in each of the fonts (``typeset.load_font``), all at one size so that they can be compared: the largest at
+    which every line is within ``width``.  None for a font that cannot be read."""
+    text = '   '.join(words)
+
+    def load(size):
+        out = []
+        for spec in specs:
+            try:
+                out.append(load_font(spec, size) if spec else None)
+            except (OSError, ValueError):
+                out.append(None)
+        return out
+    longest = max([f.getlength(text) for f in load(100) if f] or [1])
+    size = max(8, min(LARGEST, int(100 * (width - 4) / longest)))
+    out = []
+    for f in load(size):
+        im = None
+        if f:
+            im = Image.new('RGB', (min(width, round(f.getlength(text)) + 4), round(1.3 * size)), paper)
+            ImageDraw.Draw(im).text((2, round(0.96 * size)), text, font=f, fill=ink, anchor='ls')
+        out.append(im)
+    return out

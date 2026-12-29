@@ -515,6 +515,8 @@ class MainWindow(tk.Tk):
             self.foot.draw()
             if getattr(self, 'primer', None) is not None and self.primer.winfo_exists():
                 self.primer.recolour()
+            if 'settings' in self.screens:
+                self.screens['settings'].draw_lines_soon()
         self.scheme_var.set(gui_widgets.scheme())
 
     def _dont_ask_outdated(self):
