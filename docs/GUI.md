@@ -135,6 +135,11 @@ beside it unless `source` is `raw`, which adds `--raw`), `-o translation/transla
 `--endpoint` when set (no endpoint for `claude-code`), `--glossary` (paths separated by `;`, relative ones from the project
 folder), `--timeout`, `--retries`, `--no-think` (openai only), `--pages`, `--dry-run`.
 
+**Moving a project.** Close it, move or rename its folder as a whole, open it with *File › Open project…* at the new place. What is inside is found
+relative to `project.json`; the full paths in the files of the pipeline only say where something came from. The scans are not part of the folder:
+`input_dir` in `project.json` is a full path, so when *they* move, choose their new place in *Settings › Project › Input folder*; finished
+scans are kept. The same goes for font files of one's own and glossary files given by their full path.
+
 ## 4. Data flow
 
 ```
@@ -279,7 +284,7 @@ settings of the chosen one, with a line that says what a change costs: *Project*
 default, endpoint and "no thinking" only where the engine uses them, source text, timeout, retries, glossary files), *Prompt* (below), *Fonts* (since 0.150 with two long words from a random page of the scan, since 0.151 with the same words in each font beside its *…* button; font set: auto /
 antiqua / fraktur, by the typeface of the original; default font, bold, italic and alt fonts 1 to 3 with lists and file choosers), *Text* (size,
 H1 to H8, letter-spacing, word space, paragraph indent, ink), *Fitting* (what a page may change when its text is too long; added pages), *Page and PDF* (page position, background, output DPI,
-final resolution) and *Program* (shared by all books: the central glossary folder, the question about scans that can be read better).
+final resolution) and *Program* (shared by all books: the central glossary folder, the question about scans that can be read better, the colours, *Clear list* for the recent projects).
 *Apply* checks all areas (`project.check_params`, `check_translation`, `check_render`) and stores what was changed; with one wrong value nothing is stored
 and its area comes up. *Revert* goes back to what is stored. An area with changes that are not stored has a dot, and closing or changing the project
 and a run that would use them ask about them (`ProcessScreen._check_settings`). A font chosen from its list, the input folder and the glossary folder

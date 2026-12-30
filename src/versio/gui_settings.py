@@ -6,7 +6,7 @@ what belongs to one scan, page or block in *Scan settings* and the tabs of the r
 
 *Apply* checks and stores what was changed in all areas (``project.json``, ``prompts/``, for *Program* the program's own
 memory); an area with changes that are not stored has a dot in the list.  A font chosen from its list, the input folder and the
-glossary folder are stored at once.  ``on_saved(groups)`` gets what was stored: ``params``, ``translation``, ``render``,
+glossary folder are stored at once, and the list of recent projects is cleared at once.  ``on_saved(groups)`` gets what was stored: ``params``, ``translation``, ``render``,
 ``prompt``, ``program``.
 """
 import tkinter as tk
@@ -398,6 +398,8 @@ class SettingsScreen(Screen):
         self.central_lbl = self._folder(p, 2, 'Central glossary', ('Change…', self.change_glossary_dir),
                                         ('Show', lambda: reveal_in_file_manager(glossary_store.ensure_central())))
         self._check(p, 4, 'program', 'program', 'ask_outdated', 'Ask when finished scans could be read better by this version')
+        self.recent_lbl = self._folder(p, 7, 'Recent projects', ('Clear list', self.clear_recent))
+        self.recent_btn = p.grid_slaves(row=8, column=1)[0].winfo_children()[0]
         ttk.Label(p, text='Colours').grid(row=5, column=0, sticky='nw', padx=(0, 14), pady=(14, 4))
         SchemePicker(p, self._var('program', 'program', 'scheme')).grid(row=5, column=1, columnspan=2, sticky='w', pady=(12, 4))
 
@@ -476,6 +478,9 @@ class SettingsScreen(Screen):
         n = len(tiffs_in(self.project.input_dir))
         self.input_lbl.configure(text='%s\n%d TIFF file%s' % (self.project.input_dir, n, '' if n == 1 else 's'))
         self.central_lbl.configure(text=str(glossary_store.central_dir()))
+        n = len(self.app._recent())
+        self.recent_lbl.configure(text='%d in File › Open recent' % n if n else 'The list is empty')
+        self.recent_btn.configure(state='normal' if n else 'disabled')
         self.prompt.refresh()
 
     def _fill(self):
@@ -589,6 +594,14 @@ class SettingsScreen(Screen):
             glossary_store.set_central_dir(d)
             self.refresh()
             self.on_saved({'program'})
+
+    def clear_recent(self):
+        """At once, like the folders: there is nothing to apply."""
+        try:
+            self.app.clear_recent()
+        except OSError as e:
+            messagebox.showerror('Settings', 'The list could not be cleared: %s' % e, parent=self)
+        self.refresh()
 
     def leave(self):
         """-> False when the user stays because of changes that are not stored."""
