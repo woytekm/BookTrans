@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.154 — Decisions about illustrations stay when scans are added
+
+- **An illustration that was removed or turned into text stays so when new scans are added in front of it or between the others.** The decision was looked up by the number of the scan, which shifts then; now it is found by the file name of the scan and the place of the picture. This goes for the decisions made so far, too. The translation of a picture turned into text goes with it.
+- A decision whose picture is not there any more no longer stands in the way of one about another picture that got its number.
+- Nothing has to be done again.
+
 ## 0.153 — Clearing the list of recent projects
 
 - ***Settings › Program* has *Recent projects* with *Clear list***: it empties *File › Open recent* at once. The projects themselves are not touched; one that is opened again is back in the list.

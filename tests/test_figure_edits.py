@@ -144,3 +144,68 @@ def test_a_unit_without_a_translation_is_sent_to_the_model(tmp_path, monkeypatch
     from project import ProjectError
     with pytest.raises(ProjectError, match='no claude'):
         s.translate_unit(uid)
+
+
+def _renumbered(doc, new):
+    """The document as after a run with one more scan before this one: the same blocks under other numbers."""
+    doc = json.loads(json.dumps(doc))
+    for p in doc['pages']:
+        for b in p['blocks']:
+            b['block_id'] = new.get(b['block_id'], b['block_id'])
+    return doc
+
+
+def test_decisions_follow_their_picture_when_scans_are_renumbered(tmp_path):
+    figs = [_fig('s1-p1-ill-1', (40, 40, 200, 100), tmp_path), _fig('s1-p1-ill-2', (40, 140, 200, 200), tmp_path)]
+    doc = _doc(tmp_path, [figs, [_fig('s2-p1-ill-1', (40, 40, 200, 90), tmp_path)]])
+    p1, p2 = doc['pages']
+    data = FE.set_remove(FE.empty(), p1, p1['blocks'][0])
+    FE.set_text(data, p2, p2['blocks'][0], 'heading', 'Dritter Teil')
+    before = json.dumps(data)
+    # a scan was added before both: s1 -> s2, s2 -> s3.  Number s2-p1-ill-1 is another picture now, without a decision of its own
+    now = _renumbered(doc, {'s1-p1-ill-1': 's2-p1-ill-1', 's1-p1-ill-2': 's2-p1-ill-2', 's2-p1-ill-1': 's3-p1-ill-1'})
+    got = json.loads(json.dumps(now))
+    assert FE.apply(got, data) == {'removed': ['s2-p1-ill-1'], 'text': ['s3-p1-ill-1'], 'stale': []}
+    assert json.dumps(data) == before                                       # what was given is not changed
+    assert [b['kind'] for p in got['pages'] for b in p['blocks']] == ['removed', 'figure', 'text']
+    assert [u['unit_id'] for u in got['units'] if u.get('added_by_hand')] == ['h-s3-p1-ill-1']
+    again = FE.follow(got, data)                                            # also on a document that carries them already
+    assert set(again['figures']) == {'s2-p1-ill-1', 's3-p1-ill-1'} and FE.apply(got, data)['stale'] == []
+
+
+def test_a_decision_without_its_picture_keeps_out_of_the_way(tmp_path):
+    """Its number may belong to another picture now, which must be free for a decision of its own."""
+    doc = _doc(tmp_path, [[_fig('a', (40, 40, 200, 100), tmp_path), _fig('b', (40, 140, 200, 200), tmp_path)]])
+    page = doc['pages'][0]
+    data = FE.set_remove(FE.empty(), page, page['blocks'][0])
+    page['blocks'][0]['bbox'] = [300, 40, 460, 100]                         # read again: another box under the old number
+    page['blocks'][1]['bbox'] = [40, 40, 200, 100]                          # ... and the old box under another one
+    assert set(FE.follow(doc, data)['figures']) == {'b'}
+    page['blocks'][1]['bbox'] = [40, 340, 200, 400]                         # the old box is nowhere
+    kept = FE.follow(doc, data)
+    assert set(kept['figures']) == {'a~'} and FE.apply(doc, data)['stale'] == ['a']
+    assert set(FE.set_remove(kept, page, page['blocks'][0])['figures']) == {'a', 'a~'}
+    page['blocks'][0]['bbox'] = [300, 40, 460, 100]
+    page['blocks'][1]['bbox'] = [40, 40, 200, 100]                          # found again: back to it
+    assert set(FE.follow(doc, kept)['figures']) == {'a', 'b'}
+
+
+def test_a_session_after_a_scan_was_added_before_the_others(tmp_path):
+    """The picture turned into text keeps its translation, and what is decided next is stored under the new numbers."""
+    proj = gui_demo.make_demo(tmp_path / 'p', translate=True)
+    s = RS.RenderSession(proj).load()
+    s.figure_to_text(0, 's1-fig1', 'paragraph', 'Ein Absatz, der als Bild galt.')
+    trans = json.loads(proj.translations_file.read_text(encoding='utf-8'))
+    trans['units']['h-s1-fig1'] = {'source': 'Ein Absatz, der als Bild galt.', 'pl': 'Akapit wzięty za rysunek.', 'status': 'ok'}
+    proj.translations_file.write_text(json.dumps(trans), encoding='utf-8')
+    f = proj.book_dir() / 'document.json'
+    f.write_text(f.read_text(encoding='utf-8').replace('"s2-', '"s3-').replace('"s1-', '"s2-'), encoding='utf-8')
+    stored = proj.figure_edits_file.read_bytes()
+    s = RS.RenderSession(proj).load()
+    assert proj.figure_edits_file.read_bytes() == stored and s.figure_stale == []
+    assert s.figure_text('s2-fig1') == ('paragraph', 'Ein Absatz, der als Bild galt.')
+    assert s.text_of('h-s2-fig1')[1] == 'Akapit wzięty za rysunek.'
+    s.relayout()
+    assert 's2-fig1' in s.plan['pages'][0]['keep'] or any(ln.get('block') == 's2-fig1' for ln in s.plan['pages'][0]['lines'])
+    s.remove_figure(0, 's2-fig1')
+    assert set(json.loads(proj.figure_edits_file.read_text(encoding='utf-8'))['figures']) == {'s2-fig1'}

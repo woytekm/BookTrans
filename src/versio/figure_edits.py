@@ -18,8 +18,9 @@ The decisions live in ``review/figure_edits.json`` of the project::
                  "s11-p1-ill-1": {"base": "...", "action": "remove"}}}
 
 ``apply`` puts them on a document (render window, ``render.py``, ``translate.py``; after ``ocrfix``: the hand-typed text
-is not corrected again).  ``base`` ties a decision to the page and the box stage 1 found: when a re-run finds the
-drawing elsewhere (or not at all) the decision is *stale* and not applied.
+is not corrected again).  ``base`` ties a decision to the page (its TIFF and place in it) and the box stage 1 found, not to
+the block's number: numbers count the scans, so one more scan in front shifts them.  ``follow`` finds the drawing under
+its present number.  When a re-run finds the drawing elsewhere (or not at all) the decision is *stale* and not applied.
 """
 import hashlib
 import json
@@ -217,11 +218,36 @@ def _insert_unit(doc, pi, block, unit):
     units.insert(at, unit)
 
 
+def follow(doc, data):
+    """The decisions under the present numbers of their drawings (a copy; ``data`` stays as it is).  One whose drawing is not
+    there any more is kept with a ``~`` after its number, which may belong to another drawing now."""
+    figs = (data or {}).get('figures', {})
+    ids, by_base = {}, {}
+    for p in doc['pages']:
+        for b in p['blocks']:
+            ids[b['block_id']] = h = figure_hash(p, b) if b['kind'] in ('figure', 'removed') or b.get('from_figure') else None
+            if h:
+                by_base.setdefault(h, b['block_id'])
+    out, lost = {}, []
+    for bid, e in figs.items():
+        base = e.get('base')
+        now = bid if bid in ids and base in (None, ids[bid]) else by_base.get(base)
+        if now and now not in out:
+            out[now] = e
+        else:
+            lost.append((bid, e))
+    for bid, e in lost:
+        while bid in ids or bid in out:
+            bid += '~'
+        out[bid] = e
+    return dict(data or empty(), figures=out)
+
+
 def apply(doc, data):
     """Apply the decisions to ``doc`` in place.  -> ``{'removed': [...], 'text': [...], 'stale': [...]}``.
     Idempotent: a document that already carries a decision is left as it is."""
     res = {'removed': [], 'text': [], 'stale': []}
-    figs = (data or {}).get('figures', {})
+    figs = follow(doc, data)['figures']
     if not figs:
         return res
     where = {}
@@ -231,19 +257,19 @@ def apply(doc, data):
     for bid, entry in figs.items():
         hit = where.get(bid)
         if hit is None:
-            res['stale'].append(bid)
+            res['stale'].append(bid.rstrip('~'))
             continue
         pi, k = hit
         page = doc['pages'][pi]
         b = page['blocks'][k]
         done = b['kind'] == 'removed' or b.get('from_figure')
         if not done and (b['kind'] != 'figure' or entry.get('base') not in (None, figure_hash(page, b))):
-            res['stale'].append(bid)
+            res['stale'].append(bid.rstrip('~'))
             continue
         try:
             check({kk: v for kk, v in entry.items() if kk != 'base'})
         except ValueError:
-            res['stale'].append(bid)
+            res['stale'].append(bid.rstrip('~'))
             continue
         if done:
             res['removed' if b['kind'] == 'removed' else 'text'].append(bid)

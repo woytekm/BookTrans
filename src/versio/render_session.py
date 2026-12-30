@@ -565,6 +565,7 @@ class RenderSession:
     # ------------------------------------------------------------ illustrations (figure_edits.py)
     def _apply_figure_edits(self):
         doc = json.loads(json.dumps(self.doc_pipeline))
+        self.figure_edits = FE.follow(doc, self.figure_edits)          # stored with the next decision
         self.figure_stale = FE.apply(doc, self.figure_edits)['stale']
         evenscale.even_out(doc)
         self.doc = doc
