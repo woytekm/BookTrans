@@ -442,6 +442,8 @@ role - heading, paragraph, caption - and the text, one line per line; OK makes a
 illustration is removed or text) brings it back. The decisions are applied by the render window, `render.py --figure-edits` and
 `translate.py --figure-edits` (both passed by the project's commands); tied to the page and the drawing's box, stale
 when a re-run of stage 1 finds it elsewhere.
+A decision is tied to the scan's file name, the page in it and the box of the drawing (`base`); `follow` puts it under the block's present number, which
+shifts when scans are added in front (since 0.154). A drawing that is not found there any more leaves its decision *stale*: kept, not applied.
  *Render book…* (`gui_run.RenderRunWindow`): pages (as in the page list; blank = all),
 resolution, *book.pdf*, then `render.py` as a subprocess -> `<project>/render/`; *Output folder* opens it. Page images
 of earlier renders that are no page of the book any more are removed (`render.remove_old_pages`).
