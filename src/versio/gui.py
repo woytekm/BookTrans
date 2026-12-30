@@ -536,6 +536,10 @@ class MainWindow(tk.Tk):
         except OSError:
             pass
 
+    def clear_recent(self):
+        """Empty the list of recent projects.  The projects themselves are not touched."""
+        self.remember(recent=[])
+
     def _fill_recent(self):
         self.recent_menu.delete(0, 'end')
         rec = self._recent()

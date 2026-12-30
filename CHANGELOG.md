@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.153 — Clearing the list of recent projects
+
+- ***Settings › Program* has *Recent projects* with *Clear list***: it empties *File › Open recent* at once. The projects themselves are not touched; one that is opened again is back in the list.
+- The documentation says how a project folder is moved (`docs/GUI.md`, section 3): move it, then open it at its new place. Nothing has to be done again.
+
 ## 0.152 — Sparks on the Render icon
 
 - **The *Render* icon in the bar at the left has three sparks**, one large and two small, that rise from the open corner of the sheet: a new edition is made there. Lines and colours are those of the other icons. Nothing has to be done again.

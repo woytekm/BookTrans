@@ -276,6 +276,21 @@ def test_recent_projects_are_remembered_and_vanished_ones_dropped(app, tmp_path)
     assert app._recent() == [str(app.project.root)]            # a project that no longer exists is not offered
 
 
+def test_the_recent_projects_can_be_cleared(app):
+    app.remember(ask_outdated=False)
+    app.open_settings('program')
+    w = app.screens['settings']
+    assert w.recent_lbl.cget('text').startswith('1 in') and str(w.recent_btn.cget('state')) == 'normal'
+    w.recent_btn.invoke()
+    assert app._recent() == [] and w.recent_lbl.cget('text') == 'The list is empty' and str(w.recent_btn.cget('state')) == 'disabled'
+    app._fill_recent()
+    assert app.recent_menu.entrycget(0, 'label') == '(none)'
+    assert (app.project.root / 'project.json').exists() and app.remembered('ask_outdated') is False and not w.dirty_areas()
+    app._remember(app.project.root)                                            # opened again: back in the list
+    w.refresh()
+    assert w.recent_lbl.cget('text').startswith('1 in')
+
+
 def test_temporary_projects_never_reach_the_real_recent_list(app, tmp_path, monkeypatch):
     """A trial script without the fixture above wrote its projects over the user's list (2026-12-26)."""
     real = tmp_path / 'home.json'
