@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.155 — The last line of a paragraph is no footnote
+
+- **The last line of a paragraph near the foot of the page is no longer taken for a footnote.** The program judged the size of a line by the boxes around its words, which are lower for *das* or *land* than for *auch* or *schönen*; a short line could so pass for smaller print. Now such a line stays in its paragraph when it follows at the normal distance, has no note mark and its small letters are as high as those of the text. Real footnotes are found as before.
+- **A page number is no longer lost because of dirt below it** at the edge of the sheet that was read as text.
+- **What has to be done again:** the scans with such a line. *Run pipeline* names them, and *Redo changed pages* reads them again; after that *Apply* and *Translate* for the changed paragraphs. A missing page number comes back with any run of the pipeline.
+
 ## 0.154 — Decisions about illustrations stay when scans are added
 
 - **An illustration that was removed or turned into text stays so when new scans are added in front of it or between the others.** The decision was looked up by the number of the scan, which shifts then; now it is found by the file name of the scan and the place of the picture. This goes for the decisions made so far, too. The translation of a picture turned into text goes with it.

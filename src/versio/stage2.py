@@ -335,7 +335,47 @@ def named_captions(lines, images, body):
             for l in run: l.update({'type':'caption_line','named_caption':True,'classification_reason':'begins like a caption, right under an illustration','classification_confidence':.8})
 
 
-def classify_lines(lines, images, page_h, page=None):
+def letter_height(img, words, f=1.0):
+    """The height of the small letters (a, n, e) of a line, measured on the ink of its words in ``img`` (``f`` px of it per px of the
+    boxes); 0 = not known.  Unlike the height of the word boxes (``glyph_height``) it does not depend on which words a line has:
+    ``das`` is lower than ``auch``, and in Fraktur a long s goes up and down.  Capitals and numbers make it too tall, never too small."""
+    out=[]
+    for w in words:
+        if sum(c.isalpha() for c in w['text'])<2 or w['text'].isupper(): continue
+        x1,y1,x2,y2=[int(round(v*f)) for v in w['bbox']]; crop=img[max(0,y1-3):y2+3,max(0,x1):x2]
+        if crop.shape[0]<8 or crop.shape[1]<4: continue
+        if crop.ndim==3: crop=cv2.cvtColor(crop,cv2.COLOR_RGB2GRAY)
+        k=3/f if f<3 else 1.0                                        # a working page: too coarse to compare a tenth
+        if k>1: crop=cv2.resize(crop,None,fx=k,fy=k,interpolation=cv2.INTER_CUBIC)
+        crop=cv2.GaussianBlur(crop,(3,3),0); t,_=cv2.threshold(crop,0,255,cv2.THRESH_OTSU)
+        rows=np.convolve((crop<t).sum(1).astype(float),np.ones(3)/3,'same')
+        full=np.nonzero(rows>.45*np.percentile(rows,90))[0]           # the rows all letters share, not those of an l or a g
+        if len(full): out.append((full[-1]-full[0]+1)/(f*k))
+    return float(np.median(out)) if out else 0.0
+
+
+LOW_LETTERS=.93            # letters below this part of the text's are of a smaller size (notes: .82 to .89; text: .96 to 1.05)
+
+
+def text_near_the_margin(lines, img=None, f=1.0):
+    """Lines near the bottom margin taken for notes because their words are low go back to the text when they follow it at its
+    normal distance, begin with no note mark and have letters of its size: the last lines of a paragraph."""
+    for ln in sorted((l for l in lines if l['type']=='footnote_or_footer'),key=lambda l:l['bbox'][1]):
+        if footnotes.MARK.match(ln['text'].strip()) or sum(c.isalpha() for c in ln['text'])<3: continue      # (a speck)
+        col=sorted((l for l in lines if l is not ln and l['type'] in ('body_line','footnote_or_footer') and l['bbox'][1]<ln['bbox'][1]
+                    and footnotes.overlap_x(l['bbox'],ln['bbox'])),key=lambda l:l['bbox'][1])
+        above=[l for l in col if l['type']=='body_line']
+        if not above or col[-1] is not above[-1] or not footnotes.close_under([l['bbox'][1] for l in above],ln['bbox'][1]): continue
+        if img is not None:
+            own=letter_height(img,ln.get('words') or [],f)
+            text=[h for h in (letter_height(img,l.get('words') or [],f) for l in above[-8:]) if h]
+            if own and text and own<LOW_LETTERS*float(np.median(text)): continue
+        ln.update({'type':'body_line','classification_reason':'follows the text at its normal distance, letters of its size',
+                   'classification_confidence':.75})
+
+
+def classify_lines(lines, images, page_h, page=None, full=None, f=1.0):
+    """``page``: the deskewed page image; ``full``: the same at full resolution, ``f`` px per px of ``page``."""
     if not lines:return [],0
     # Body size from running text only: captions are small and, on a drawing
     # page, can outnumber body lines, which would drag a plain median down.
@@ -346,7 +386,7 @@ def classify_lines(lines, images, page_h, page=None):
     for ln in lines:
         x1,y1,x2,y2=ln['bbox']; h=ln['glyph_height']; txt=ln['text']
         typ='body_line'; reason='default text line'; conf=.65
-        if y1>page_h*.82 and h<body*.9:
+        if y1>page_h*footnotes.FOOT and h<body*.9:
             typ='footnote_or_footer'; reason='small text near bottom margin'; conf=.78
         elif ln['uppercase_ratio']>.72 and len(txt)<90 and h>=body*.92:
             typ='heading_line'; reason='predominantly uppercase'; conf=.84
@@ -358,6 +398,7 @@ def classify_lines(lines, images, page_h, page=None):
     named_captions(lines,images,body)
     absorb_caption_continuations(lines,body)
     text_lines_among_captions(lines,body)
+    text_near_the_margin(lines,*((full,f) if full is not None else (page,1.0)))
     mark_foot_notes(lines,body,page_h)
     return lines,body
 
@@ -675,7 +716,7 @@ def main():
             all_lines=check_heights(all_lines,image_boxes)
             for ini in initials.join(all_lines+[l for ls in areas_read.values() for l in ls if not l.get('turn')],found):
                 log.info('stage2','  WARNING: no line found for the large letter %s at %s' % (ini['letter'],ini['bbox']))
-            lines,body=classify_lines(all_lines,image_boxes,page.shape[0],page)
+            lines,body=classify_lines(all_lines,image_boxes,page.shape[0],page,fullpage,f)
             areas.captions_beside(lines,[(areas_read[id(r)],r.get('role')) for r in marked],image_boxes,page.shape[0],page,body)
             n0=len(lines); lines=join_split_rows(lines,page)
             if n0!=len(lines): log.info('stage2','  joined %d text line(s) read in two pieces' % (n0-len(lines)))
