@@ -300,7 +300,7 @@ What is chosen for one run stays on its screen; settings of single scans, pages 
 **Run translation** (`gui_run.TranslateScreen`; step 4, Project menu, Cmd/Ctrl+Shift+T): a line with the settings of the project
 (*Settings › Translation*) and what is for this run only: *pages* (`3` or `1,4-6`, blank = the whole book), *dry run* (prompts only) and *re-translate*
 (`--force`: ignore cached answers for these pages; with no pages it asks first, since the whole book is sent again).
-Before starting it says, on the screen and again in a question, when the translation would not see your work: no
+Before starting it shows a table (`gui_worktable.WorkTable`, since 0.159; `TranslateScreen._work`), on the screen and again in the question: the texts by the reason why they are sent, when that may surprise, and when the translation would not see your work: no
 `document.corrected.json`, or `review/unit_edits.json` / `ocr_decisions.json` newer than it (press *Apply to text*
 first); and it asks about unsaved corrections like the other runs. Live log, Stop; at the end the header shows
 "Translated N of M" and "Flagged K". A page run keeps the other pages' translations (translate.py merges, section 7 of
@@ -388,7 +388,7 @@ nothing, *Don't ask again* also switches the question off for all projects (`ask
 **Start all stages** (*Run pipeline*, since 0.96; `RunScreen.start_all`): the pipeline as chosen there, which ends with the OCR
 correction, then `translate.py` for the whole book with the translation settings (cached and unchanged texts are not sent again).
 `_ready_to_translate` asks and checks everything first: settings, also those not saved yet, the Claude program, how many texts will be sent and why when that may surprise (since 0.102, `Project.translation_notes`), a source without
-the OCR correction. The question is a table (`gui_start_all.StartAllDialog`, 0.158): the scans read again, read for the first time, kept and left out (`scan_rows`), and the texts by the reason why they are sent (`text_rows`). When edits or decisions were saved during the pipeline, `ocrfix.py run` comes in between. Without a `document.corrected.json` newer than `document.json` (the pipeline skips the correction when
+the OCR correction. The question is a table (`gui_worktable.WorkDialog`, 0.158): the scans read again, read for the first time, kept and left out (`scan_rows`), and the texts by the reason why they are sent (`text_rows`). When edits or decisions were saved during the pipeline, `ocrfix.py run` comes in between. Without a `document.corrected.json` newer than `document.json` (the pipeline skips the correction when
 the dictionaries are missing) it stops there; with the correction switched off `--raw` is passed. The stages run in
 `ProcessScreen._start`; one that fails or is stopped ends the run, and the main window is reloaded once, at the end. Uncertain
 words do not hold it up: after a correction, *Apply to text* and *Translate* do only their texts again.

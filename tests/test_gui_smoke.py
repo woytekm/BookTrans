@@ -650,7 +650,7 @@ def test_start_all_stages_asks_before_anything_runs(app, monkeypatch):
 def test_the_table_before_all_stages_counts_scans_and_texts(app, tmp_path):
     import json
     from types import SimpleNamespace
-    import gui_start_all as G
+    import gui_worktable as G
     stems = ['0001', '0002', '0003', '0004', '0005']
     for s in stems[:3]:
         (tmp_path / 'stages' / s / 's3').mkdir(parents=True)
@@ -668,8 +668,8 @@ def test_the_table_before_all_stages_counts_scans_and_texts(app, tmp_path):
     assert [r[:2] for r in G.text_rows(o, 2)] == [('Keep as they are', 3), ('May change', 'up to 2')] and G.text_rows(None) == []
     assert G.texts_on(doc, again) == 2 and G.texts_on(tmp_path / 'none.json', again) == 0
     for press, want in (('start_btn', True), ('cancel_btn', False)):
-        d = G.StartAllDialog(app, [('Scans: 5', rows), ('Nothing here', [])], ['A note.'])
-        assert d.cells[0] == ('Read again', '2', '0001-0002') and len(d.cells) == 4
+        d = G.WorkDialog(app, 'Start all stages?', 'Start', [('Scans: 5', rows), ('Nothing here', [])], ['A note.'])
+        assert d.table.cells[0] == ('Read again', '2', '0001-0002') and len(d.table.cells) == 4
         getattr(d, press).invoke()
         assert d.result is want and not d.winfo_exists()
 
@@ -795,16 +795,20 @@ def test_translation_window_force_asks_for_the_whole_book(app, monkeypatch):
     w = app.run_window
     w.v['force'].set(True)
     asked = []
-    monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a[0]), False)[1])
+    monkeypatch.setattr(app.project, 'translation_source_state', lambda: '')
+    monkeypatch.setattr(w, '_ask_with_table', lambda *a: (asked.append(a), False)[1])
     w.start()                                                        # no pages: the whole book -> asked, declined
-    assert asked == ['Re-translate the whole book?'] and w.run is None
+    (title, start, sections, notes), = asked
+    assert (title, start) == ('Translate?', 'Translate') and w.run is None and notes == []
+    assert sections[0][0].startswith('Texts') and [r[0] for r in sections[0][1]] == ['Translate again']
+    assert w.table.cells[0][0] == 'Translate again'                  # and on the screen, before Start
     seen = {}
     monkeypatch.setattr(app.project, 'translate_command',
                         lambda pages=None, dry_run=False, force=False: (seen.update(pages=pages, force=force),
                                                                         [sys.executable, '-c', 'pass'])[1])
-    monkeypatch.setattr(app.project, 'translation_warnings', lambda: [])
     asked.clear()
     w.v['pages'].set('2')
+    assert w.table.cells == []
     w.start()                                                        # with pages: no question
     assert asked == [] and seen == {'pages': '2', 'force': True}
     w.stop()
@@ -827,14 +831,14 @@ def test_translation_window_warns_about_a_stale_corrected_copy(app, monkeypatch)
     try:
         app.run_translation()
         w = app.run_window
-        assert 'Apply to text' in w.warn.cget('text')
+        assert w.table.cells[0][0] == 'Older than your edits' and 'Apply to text' in w.table.cells[0][2]
         asked = []
-        monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a), False)[1])
+        monkeypatch.setattr(w, '_ask_with_table', lambda *a: (asked.append(a), False)[1])
         w.start()
-        assert asked and asked[0][0] == 'Translate anyway?' and w.run is None
+        assert asked and asked[0][2][0][0] == 'German text' and w.run is None
         d = _settings(app)
         d.vars['translation', 'source'].set('raw')
-        assert d.apply() and 'raw' in w.warn.cget('text')
+        assert d.apply() and w.table.cells[0][0] == 'Raw OCR text'
         d.vars['translation', 'source'].set('corrected')
         assert d.apply()
     finally:
@@ -2147,9 +2151,11 @@ def test_the_translation_prompt_is_edited_for_the_project(app, monkeypatch):
     monkeypatch.setattr(mb, 'askyesnocancel', lambda *a, **k: answers.pop(0))
     monkeypatch.setattr(p, 'translated_otherwise', lambda: 5 if p.prompt_mark() else 0)
     monkeypatch.setattr(p, 'translation_notes', lambda raw=False: ['5 texts: another prompt'] if p.prompt_mark() else [])
+    monkeypatch.setattr(p, 'translation_outlook', lambda raw=False: dict(total=9, send=5, ready=4, prompt=5, model=0, new=0, other=0, resumed=True))
+    monkeypatch.setattr(p, 'translation_source_state', lambda: '')
     app.run_translation()
     run = app.run_window
-    assert 'the default prompt' in run.settings_lbl.cget('text') and 'another prompt' not in run.warn.cget('text')
+    assert 'the default prompt' in run.settings_lbl.cget('text') and run.table.cells == []
     d = _settings(app, 'prompt')
     w = d.prompt
     try:
@@ -2164,11 +2170,12 @@ def test_the_translation_prompt_is_edited_for_the_project(app, monkeypatch):
         assert run.run is None and not answers
         d.apply_btn.invoke()
         assert p.prompt_text('prompt').startswith('Upper Silesia. ') and '5 texts' in w.note.cget('text')
-        assert "book's own" in run.settings_lbl.cget('text') and 'another prompt' in run.warn.cget('text')
+        assert "book's own" in run.settings_lbl.cget('text') and run.table.cells[0] == ('Translate again', '5', 'last translated with another prompt')
+        assert 'goes on from there' in run.table.notes
         asked = []
-        monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: asked.append(a))
+        monkeypatch.setattr(run, '_ask_with_table', lambda *a: asked.append(a))
         run.start()                                                            # the whole book: asks, here refused
-        assert run.run is None and 'another prompt' in asked[-1][1]
+        assert run.run is None and asked[-1][2][0][0] == 'Texts: 9'
         w.to_default()
         assert w.dirty
         answers.append(True)

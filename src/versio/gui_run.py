@@ -24,10 +24,10 @@ from tkinter import messagebox, ttk
 
 from gui_foot import Fact, Foot
 from gui_screen import Screen
-from gui_start_all import StartAllDialog, scan_rows, text_rows, texts_on
 from gui_widgets import (CopyText, MUTED, STATUS_COLORS, ScrollFrame, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font, show_busy,
                          wrapped)
 from gui_settings import summary
+from gui_worktable import WorkDialog, WorkTable, resumed_note, scan_rows, source_rows, text_rows, texts_on
 from project import PipelineRun, ProjectError, check_params, check_render, check_translation, tiffs_in
 from progress import Progress, about, clock, is_problem
 import spreads
@@ -321,6 +321,12 @@ class ProcessScreen(Screen):
             self.run.stop()
         super().destroy()
 
+    def _ask_with_table(self, title, start, sections, notes):
+        """The question before a run -> True to start."""
+        d = WorkDialog(self, title, start, sections, notes)
+        self.wait_window(d)
+        return d.result
+
 
 class RunScreen(ProcessScreen):
     """The pipeline (``mode='pipeline'``, versio.py) or stage 5 alone (``mode='ocrfix'``)."""
@@ -587,15 +593,10 @@ class RunScreen(ProcessScreen):
                                                  'the raw OCR text is translated, without the corrections and your edits', 'warn')]))
         if o:
             sections.append(('Texts: %d' % o['total'], text_rows(o, texts_on(p.files()['document'], again) if again else 0)))
-        notes = []
-        if o and o['resumed']:
-            notes.append('An earlier translation with the present prompt did not get to the end: this one goes on from there.')
-        return sections, notes
+        return sections, resumed_note(o)
 
     def _confirm_all(self, sections, notes):
-        d = StartAllDialog(self, sections, notes)
-        self.wait_window(d)
-        return d.result
+        return self._ask_with_table('Start all stages?', 'Start', sections, notes)
 
     def start_all(self):
         """The pipeline as chosen here, then the translation of what is new or changed."""
@@ -810,8 +811,26 @@ class TranslateScreen(ProcessScreen):
         self._settings_row(f)
         self._remark(f, 'Answers are stored beside the result, so a repeated or interrupted run only translates what changed.', pady=(12, 0))
 
+        self.table = WorkTable(f, wrap=190, note_wrap=370, gaps=(10, 12))         # what the run will do, when that may surprise
+        self.table.pack(fill='x', pady=(18, 0), padx=(0, 8))
+        for key in ('pages', 'force', 'harvest'):
+            self.v[key].trace_add('write', lambda *a: self._warn())
+
     def _warn(self):
-        self.warn.configure(text='\n'.join(self.project.translation_warnings() + self.project.translation_notes()))
+        self.table.set(*self._work())
+
+    def _work(self):
+        """-> (sections, notes) of the table: what may surprise about the run as it is chosen here; ([], []) when nothing does."""
+        p = self.project
+        sections, notes = [('German text', source_rows(p.translation_source_state()))], []
+        if not self.v['pages'].get().strip() and not self.v['harvest'].get():            # a few pages: a trial, nothing to ask
+            force = self.v['force'].get()
+            if force or p.translation_notes():
+                o = p.translation_outlook()
+                sections.append(('Texts: %d' % o['total'] if o else 'Texts', text_rows(o, force=force) or [
+                    ('Translate again', None, 'the whole book: stored answers are not used but replaced', 'work')]))
+                notes = [] if force else resumed_note(o)
+        return [s for s in sections if s[1]], notes
 
     def _prepare(self):
         if not self._check_settings('translation', 'prompt'):
@@ -830,17 +849,10 @@ class TranslateScreen(ProcessScreen):
                 messagebox.showerror('Pages', str(e), parent=self)
                 return None
         force = self.v['force'].get()
-        if force and not pages and not self.v['dry_run'].get() and not messagebox.askyesno(
-                'Re-translate the whole book?', 'No pages are given, so every unit of the book is sent to the model again '
-                                                 '(cached answers are ignored and replaced).\n\nContinue?', icon='warning', parent=self):
-            return None
         if not self._check_unsaved():
             return None
-        warnings = self.project.translation_warnings()
-        if not pages and not self.v['harvest'].get():                   # a few pages: a trial, nothing to ask
-            warnings += self.project.translation_notes()
-        if warnings and not self.v['dry_run'].get() and not messagebox.askyesno(
-                'Translate anyway?', '\n\n'.join(warnings) + '\n\nTranslate anyway?', icon='warning', parent=self):
+        sections, notes = self._work()
+        if sections and not self.v['dry_run'].get() and not self._ask_with_table('Translate?', 'Translate', sections, notes):
             return None
         try:
             if self.v['harvest'].get():
