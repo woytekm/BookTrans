@@ -611,7 +611,7 @@ def test_start_all_stages_does_not_translate_an_old_corrected_text(app, monkeypa
         assert 'translate' not in calls and w.state.startswith('OCR correction: FAILED after')
         assert 'nothing was translated' in w.log.get('1.0', 'end')
         app.project.params['ocrfix'] = 'off'                                  # switched off: the raw text, not the old corrected one
-        monkeypatch.setattr('tkinter.messagebox.askyesno', lambda *a, **k: True)
+        monkeypatch.setattr(w, '_confirm_all', lambda *a: True)
         w.start_all()
         pump(app, lambda: len(done) == 2, timeout=20)
         log = w.log.get('1.0', 'end')
@@ -627,19 +627,51 @@ def test_start_all_stages_asks_before_anything_runs(app, monkeypatch):
     import translate
     w, calls, done = _all_stages(app, monkeypatch)
     asked, errors = [], []
-    monkeypatch.setattr(mb, 'askyesno', lambda *a, **k: (asked.append(a), False)[1])
+    monkeypatch.setattr(w, '_confirm_all', lambda *a: (asked.append(a), False)[1])
     monkeypatch.setattr(mb, 'showerror', lambda *a, **k: errors.append(a))
     monkeypatch.setattr(app.project, 'translation_notes', lambda raw=False: ['212 of 375 texts will be sent'])
+    monkeypatch.setattr(app.project, 'translation_outlook', lambda raw=False: dict(
+        total=375, send=212, ready=163, prompt=130, model=0, new=82, other=0, resumed=True))
     w.start_all()
-    assert '212 of 375 texts will be sent' in asked[0][1] and w.run is None and not calls
+    (scans, texts), notes = asked[0]
+    assert scans[0].startswith('Scans: ') and texts[0] == 'Texts: 375'
+    assert [(r[1], r[3]) for r in texts[1]] == [(130, 'work'), (82, 'work'), (163, 'stay')] and 'goes on from there' in notes[0]
+    assert w.run is None and not calls
     monkeypatch.setattr(app.project, 'translation_notes', lambda raw=False: [])
     app.project.params['ocrfix'] = 'off'
     w.start_all()
-    assert 'switched off' in asked[1][1] and w.run is None
+    assert asked[1][0][1][1][0][0] == 'Switched off' and w.run is None
     app.project.params['ocrfix'] = 'strict'
     monkeypatch.setattr(translate, 'find_claude', lambda explicit=None: None)
     w.start_all()
     assert 'Claude Code was not found' in errors[0][1] and w.run is None and len(asked) == 2 and not calls
+
+
+def test_the_table_before_all_stages_counts_scans_and_texts(app, tmp_path):
+    import json
+    from types import SimpleNamespace
+    import gui_start_all as G
+    stems = ['0001', '0002', '0003', '0004', '0005']
+    for s in stems[:3]:
+        (tmp_path / 'stages' / s / 's3').mkdir(parents=True)
+        (tmp_path / 'stages' / s / 's3' / 'page_structure_stage3.json').write_text('{}')
+    p = SimpleNamespace(scans={'0005': {'leave_out': True}}, book_dir=lambda: tmp_path)
+    rows, again = G.scan_rows(p, stems, 'redo', {'0001', '0002', '0004'})
+    assert rows == [('Read again', 2, '0001-0002', 'work'), ('Read for the first time', 1, '0004', 'work'),
+                    ('Keep as they are', 1, '0003', 'stay'), ('Left out of the book', 1, '0005', 'stay')] and again == ['0001', '0002']
+    assert G.scan_rows(p, stems, 'scratch', set())[0][0] == ('Read again', 3, '0001-0003', 'work')
+    doc = tmp_path / 'document.json'
+    doc.write_text(json.dumps({'pages': [{'source_tiff': 'x/0001.tif', 'blocks': [{'unit_id': 'u1'}, {'unit_id': 'u2'}, {}]},
+                                         {'source_tiff': 'x/0002.tif', 'blocks': [{'unit_id': 'u2'}]},
+                                         {'source_tiff': 'x/0003.tif', 'blocks': [{'unit_id': 'u3'}]}]}))
+    o = dict(total=3, send=0, ready=3, prompt=0, model=0, new=0, other=0, resumed=False)
+    assert [r[:2] for r in G.text_rows(o, 2)] == [('Keep as they are', 3), ('May change', 'up to 2')] and G.text_rows(None) == []
+    assert G.texts_on(doc, again) == 2 and G.texts_on(tmp_path / 'none.json', again) == 0
+    for press, want in (('start_btn', True), ('cancel_btn', False)):
+        d = G.StartAllDialog(app, [('Scans: 5', rows), ('Nothing here', [])], ['A note.'])
+        assert d.cells[0] == ('Read again', '2', '0001-0002') and len(d.cells) == 4
+        getattr(d, press).invoke()
+        assert d.result is want and not d.winfo_exists()
 
 
 def test_rerun_ocr_correction_runs_stage_5_alone(app, monkeypatch):

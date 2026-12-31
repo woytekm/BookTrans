@@ -24,6 +24,7 @@ from tkinter import messagebox, ttk
 
 from gui_foot import Fact, Foot
 from gui_screen import Screen
+from gui_start_all import StartAllDialog, scan_rows, text_rows, texts_on
 from gui_widgets import (CopyText, MUTED, STATUS_COLORS, ScrollFrame, TEXT_BG, TEXT_FG, SEL_BG, SEL_FG, mono_font, show_busy,
                          wrapped)
 from gui_settings import summary
@@ -564,13 +565,37 @@ class RunScreen(ProcessScreen):
                 messagebox.showerror('Translation', 'Claude Code was not found on this computer: install it, or choose another engine '
                                                     'in Settings › Translation.', parent=self)
                 return False
+        stems, err = self.redo_spec()
+        if err:
+            messagebox.showerror('Spreads to redo', err, parent=self)
+            return False
+        off = p.params['ocrfix'] == 'off'
+        raw = off or p.translation.get('source') == 'raw'
+        if not raw and not p.translation_notes(raw=off):
+            return True
+        return self._confirm_all(*self._all_stages_table(stems, off, raw))
+
+    def _all_stages_table(self, redo, off, raw):
+        """-> (sections, notes) of the question before all stages: what is done again, and how much of it."""
+        p = self.project
+        scans = [t.stem for t in tiffs_in(p.input_dir)]
+        rows, again = scan_rows(p, scans, self.what.get(), set(redo) | set(p.scans_to_redo()))
+        o = p.translation_outlook(off)
+        sections = [('Scans: %d' % len(scans), rows)]
+        if raw:
+            sections.append(('OCR correction', [('Switched off' if off else 'Not used', None,
+                                                 'the raw OCR text is translated, without the corrections and your edits', 'warn')]))
+        if o:
+            sections.append(('Texts: %d' % o['total'], text_rows(o, texts_on(p.files()['document'], again) if again else 0)))
         notes = []
-        if p.translation.get('source') == 'raw':
-            notes.append('The translation is set to the raw OCR text: it does not use the OCR correction and your edits.')
-        elif p.params['ocrfix'] == 'off':
-            notes.append('The OCR correction is switched off: the raw OCR text would be translated, without your edits.')
-        notes += p.translation_notes(raw=p.params['ocrfix'] == 'off')
-        return not notes or messagebox.askyesno('Start all stages?', '\n\n'.join(notes) + '\n\nStart?', icon='warning', parent=self)
+        if o and o['resumed']:
+            notes.append('An earlier translation with the present prompt did not get to the end: this one goes on from there.')
+        return sections, notes
+
+    def _confirm_all(self, sections, notes):
+        d = StartAllDialog(self, sections, notes)
+        self.wait_window(d)
+        return d.result
 
     def start_all(self):
         """The pipeline as chosen here, then the translation of what is new or changed."""
