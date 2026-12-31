@@ -66,6 +66,7 @@ class Page:
         self.blocks = [g for g in groups if g['ids']]
         inside = {i for g in self.blocks for i in g['ids']}
         self.items = self._items(flow, bl, ci)
+        self.ahead, self.goes_on_at = self._ahead(flow, bl)
         self.top = [min([ln['top'] for ln in self.lines if ln['col'] == c] + [g['top'] for g in self.blocks if g['col'] == c], default=None)
                     for c in range(len(self.cols))]
         self.foot = [max([ln['top'] for ln in self.lines if ln['col'] == c], default=None) for c in range(len(self.cols))]
@@ -209,6 +210,17 @@ class Page:
                 gap = 0.0
             out.append(dict(it, col=c, gap=max(0.0, gap), first=at is None, y=y))
         return out
+
+    def _ahead(self, flow, bl):
+        """The headings printed above the text that goes on from the page before (a title under a picture, and below it the rest of the
+        paragraph): they stay above it.  -> (items, (column, top) of the first line of that text or None)"""
+        of = {b['block_id']: b['unit_id'] for b in bl}
+        first = min(self.lines, key=lambda ln: (ln['col'], ln['top']))
+        if flow.start.get(of.get(first['block']), self.pi) >= self.pi:
+            return [], None
+        at = (first['col'], first['top'])
+        ahead = [it for it in self.items if 'ids' in it and (it['col'], it['top']) < at]
+        return ahead, at if ahead else None
 
     # -- what is in the way
     def _obstacles(self, flow, solid, inside):
@@ -476,7 +488,8 @@ class Flow:
         queue = carry.get('queue') or [dict(carry, rest=True)] if carry else []
         waiting = {it.get('unit') for it in queue if not it.get('rest')}
         gone = [u for u in pending if self.start[u] < pi and u not in waiting]      # left over from a page before
-        todo = queue + [{'unit': u, 'gap': 0.0, 'col': 0, 'late': True} for u in gone] + p.items
+        ahead = p.ahead if queue else []
+        todo = ahead + queue + [{'unit': u, 'gap': 0.0, 'col': 0, 'late': True} for u in gone] + [it for it in p.items if not any(it is a for a in ahead)]
         here, cross = set(pending), self._cross(pi)
         ends_here = nxt is None or self.closes_section(pi) or not self.goes_on[pi]
         c = next(k for k, t in enumerate(p.top) if t is not None)
@@ -542,6 +555,8 @@ class Flow:
             text = it['text'] if it.get('rest') else self.tr[uid]['pl'].strip()
             fresh = not it.get('rest')
             below = y
+            if ahead and n == len(ahead) and not fresh and p.goes_on_at[0] == c:      # as far below the heading as it was printed
+                y = self._under_heading(p, y, ahead[-1], closer)
             if fresh and not blank_col:
                 apart = it['gap'] > SET_APART * p.pitch and y + 0.5 * pitch <= it['y'] and it['col'] == c
                 y = it['y'] if apart and closer == 1.0 else y + it['gap'] * (closer if it['gap'] > 0.5 * pitch else 1.0)
@@ -655,6 +670,14 @@ class Flow:
         stats = {'size': size, 'track': track, 'size_factor': f, 'track_delta_em': dtrack, 'used': used, 'slots': len(p.lines), 'blank': blank,
                  'delayed': delayed, 'breaks': breaks, 'shift': shift, 'excess': excess, 'closer': closer, 'tail': tail, 'moved': moved}
         return cost, placed, new_carry, started, stats
+
+    @staticmethod
+    def _under_heading(p, y, head, closer):
+        """The first line of the text that goes on from the page before, below the heading printed above it, which now ends at ``y``."""
+        gap = max(0.0, p.goes_on_at[1] - head['foot']) if head['col'] == p.goes_on_at[0] else 0.0
+        if closer == 1.0 and gap > SET_APART * p.pitch:
+            return max(y, p.goes_on_at[1])
+        return y + gap * (closer if gap > 0.5 * p.pitch else 1.0)
 
     # -- headings that go on on the next page (``fitting`` 'overflow')
     @staticmethod

@@ -228,7 +228,8 @@ paragraph are lines of the flow.
 
 A heading follows the text above it like everything else, with at least `KEEP_WITH` (2) lines of text under it. It stays when a picture or a caption stands beside it.
 Not a heading in this sense (`Flow.heads`): a figure number under a picture, a run-in heading beside its text, a heading inside a paragraph
-that goes on after it, a heading across several columns with text above it.
+that goes on after it, a heading across several columns with text above it. A heading printed above text that goes on from the page before (a title under
+a picture) stays above it, and the text starts below it where it was printed (`Page._ahead`, 0.160).
 
 `section_end` (*Text ends on this page*, set by hand) is for a chapter end that the next page does not show.
 

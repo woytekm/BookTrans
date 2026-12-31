@@ -158,12 +158,20 @@ def _missed_text(book_dir):
     return _found_in(book_dir, _STRAY, lambda doc: stray.missed(doc, book_dir))
 
 
+_BLANK = {}               # document.json -> (its time and size, the scans stray.read_nothing found in it)
+
+
+def _from_blank(book_dir):
+    """The scans of the finished book with a line in a text that was read on blank paper."""
+    return _found_in(book_dir, _BLANK, lambda doc: stray.read_nothing(doc, book_dir))
+
+
 def outdated_why(book_dir, stems):
     """{scan: why it is ``outdated``}: ``version`` (read by an older reading), ``data`` (read by the present one, but before the
     better data for Fraktur were installed), ``shade`` (a dark corner of the sheet was taken for a picture), ``line`` (the last line of a
     paragraph was taken for a footnote), ``caption`` (it has a
-    picture without a caption, and was read before the program looked again under such pictures) or ``text`` (text that stands alone may
-    have been missed, or a title was taken for a paragraph)."""
+    picture without a caption, and was read before the program looked again under such pictures), ``text`` (text that stands alone may
+    have been missed, or a title was taken for a paragraph) or ``blank`` (a text has a line that was read on blank paper)."""
     better = typeface.have_words() and typeface.load(book_dir).get('lang') == typeface.LANGS[typeface.FRAKTUR]
     out, bare = {}, _without_caption(book_dir)
     shaded = None
@@ -187,6 +195,8 @@ def outdated_why(book_dir, stems):
                     out[stem] = 'caption'
                 elif by < version.FINDS_STRAY and stem in _missed_text(book_dir):    # looks at the pages, too
                     out[stem] = 'text'
+                elif by < version.LEAVES_BLANK and stem in _from_blank(book_dir):
+                    out[stem] = 'blank'
         except (OSError, ValueError, KeyError, TypeError):
             made = 0
         if made < version.READING:

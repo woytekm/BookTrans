@@ -275,3 +275,27 @@ def test_a_heading_goes_on_an_added_page_when_the_next_one_begins_a_chapter(tmp_
     assert {ln['unit'] for ln in plan['pages'][1]['lines']} == {'ug', 'u3'} and {'uh', 'u2'} <= {ln['unit'] for s in plan['added'] for ln in s['lines']}
     for u in tr:
         assert _same(_words_of(plan, u) + _sheet_words(plan, u), tr[u])
+
+
+# ------------------------------------------------------------------ a heading above text that goes on from the page before
+def _going_on(tmp_path, gap):
+    head, y = _head('h', 'u2', 'Burg Tzschocha', 100), 130 + gap
+    return _doc(tmp_path, [[_para('a', 'u1', 10, 40, 560, 100, last_short=False)],
+                           [head, _para('b', 'u1', 8, 40, 560, y), _para('c', 'u3', 4, 40, 560, y + 8 * PITCH)]]), y
+
+
+@pytest.mark.parametrize('gap', [20, 100])
+@pytest.mark.parametrize('chars', [1000, 1300])
+def test_a_heading_printed_above_the_rest_of_a_paragraph_stays_above_it(tmp_path, gap, chars):
+    doc, y = _going_on(tmp_path, gap)
+    plan = _plan(doc, u1=_pl(chars), u2='Zamek Czocha', u3=_pl(200))
+    head, rest, after = (_tops(plan, 1, u) for u in ('u2', 'u1', 'u3'))
+    assert rest and max(head) < min(rest) < min(after) and max(rest) < min(after)
+    assert abs(min(rest) - y) < PITCH                              # and the text starts where it was printed
+
+
+def test_a_heading_below_the_rest_of_a_paragraph_stays_below_it(tmp_path):
+    doc = _doc(tmp_path, [[_para('a', 'u1', 10, 40, 560, 100, last_short=False)],
+                          [_para('b', 'u1', 8, 40, 560, 100), _head('h', 'u2', 'Burg', 100 + 9 * PITCH), _para('c', 'u3', 6, 40, 560, 100 + 12 * PITCH)]])
+    plan = _plan(doc, u1=_pl(1130), u2='Zamek', u3=_pl(300))
+    assert max(_tops(plan, 1, 'u1')) < min(_tops(plan, 1, 'u2')) < min(_tops(plan, 1, 'u3'))

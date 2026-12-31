@@ -199,3 +199,39 @@ def test_only_scans_with_text_left_out_are_offered_again(tmp_path):
     assert spreads.outdated_why(tmp_path, ['0001', '0002']) == {'0001': 'text'}
     spreads.stamp_reading(tmp_path / 'stages' / '0001')
     assert spreads.outdated_why(tmp_path, ['0001', '0002']) == {}
+
+
+def _faint():
+    """A page with a paragraph in print and, above it, the pale mirror image of the back of the sheet."""
+    img = np.full((900, 760, 3), 225, np.uint8)
+    cv2.putText(img, 'ESSEN', (70, 200), cv2.FONT_HERSHEY_DUPLEX, .9, (216, 216, 216), 2, cv2.LINE_AA)
+    for l in paragraph(500):
+        cv2.putText(img, l['text'], (l['bbox'][0], l['bbox'][3] - 3), cv2.FONT_HERSHEY_DUPLEX, .6, (30, 30, 30), 1, cv2.LINE_AA)
+    return img
+
+
+def test_lines_read_on_blank_paper_are_left_out():
+    img, text = _faint(), paragraph(500)
+    ghost = [line('555 5 o', 70, 175, 28, conf=34), line('no', 90, 420, 12, conf=9)]
+    lines, out = stray.without_blank(img, ghost + text)
+    assert lines == text and out == ghost
+    assert stray.without_blank(img, text) == (text, []) and stray.without_blank(img, []) == ([], [])
+    assert stray.without_blank(img, ghost) == (ghost, [])          # nothing else: stage 4 takes the page for a blank one
+
+
+def test_a_finished_scan_with_such_a_line_in_a_text_is_offered(tmp_path):
+    cv2.imwrite(str(tmp_path / 'p.png'), _faint())
+    def page(scan, *lines, status='translate'):
+        return {'side': 'R', 'image': 'p.png', 'source_tiff': scan + '.tif', 'blocks': [
+            {'kind': 'text', 'role': 'paragraph', 'translation_status': status, 'bbox': [60, 400, 660, 640], 'lines': list(lines)}]}
+    ghost = line('no', 90, 420, 12, conf=9)
+    doc = {'pages': [page('0001', ghost, *paragraph(500)), page('0002', *paragraph(500)), page('0003', ghost, status='exclude')]}
+    assert stray.read_nothing(doc, tmp_path) == {'0001'}
+    (tmp_path / 'document.json').write_text(json.dumps(doc))
+    for s in ('0001', '0002'):
+        (tmp_path / 'stages' / s / 's3').mkdir(parents=True)
+        (tmp_path / 'stages' / s / 's3' / 'page_structure_stage3.json').write_text('{}')
+        (tmp_path / 'stages' / s / 'reading.json').write_text(json.dumps({'reading': version.READING, 'version': '0.159', 'fraktur_words': True}))
+    assert spreads.outdated_why(tmp_path, ['0001', '0002']) == {'0001': 'blank'}
+    (tmp_path / 'stages' / '0001' / 'reading.json').write_text(json.dumps({'reading': version.READING, 'version': '0.160', 'fraktur_words': True}))
+    assert spreads.outdated_why(tmp_path, ['0001', '0002']) == {}
