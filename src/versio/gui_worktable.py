@@ -1,6 +1,6 @@
-"""The question before *Start all stages*: a table of what will be done again, what is done for the first time and what stays.
+"""A table of what a run will do again, what it does for the first time and what stays: before *Start all stages*, and on the *Translate* screen.
 
-``scan_rows`` and ``text_rows`` make the rows (no window needed), ``StartAllDialog`` shows them.  A row is
+``scan_rows``, ``text_rows`` and ``source_rows`` make the rows (no window needed), ``WorkTable`` shows them, ``WorkDialog`` asks with them.  A row is
 ``(what, how many or None, which or why, kind)``; the kind gives the colour: ``work`` for what is done again or anew,
 ``stay`` for what is left as it is, ``warn`` for what is probably not wanted."""
 import json
@@ -40,11 +40,13 @@ def texts_on(document, stems):
         return 0
 
 
-def text_rows(outlook, rereads=0):
+def text_rows(outlook, rereads=0, force=False):
     """What the translation does with the texts as they are now (``Project.translation_outlook``).  ``rereads``: how many stand on scans
-    that are read again (``texts_on``); which of them come out different is not known before."""
+    that are read again (``texts_on``); which of them come out different is not known before.  ``force``: the model is asked for all of them."""
     if not outlook:
         return []
+    if force:
+        return [('Translate again', outlook['total'], 'the whole book: stored answers are not used but replaced', 'work')]
     rows = [(name, outlook[k], why, 'work') for k, name, why in WHY if outlook[k]]
     if outlook['ready']:
         rows.append(('Keep as they are', outlook['ready'], 'translated already, not sent', 'stay'))
@@ -53,50 +55,80 @@ def text_rows(outlook, rereads=0):
     return rows
 
 
-class StartAllDialog(tk.Toplevel):
-    """``sections``: [(title, rows)]; ``notes``: sentences below the table.  ``result``: True after *Start*."""
+def source_rows(state):
+    """What is wrong with the German text a translation would use (``Project.translation_source_state``)."""
+    return {'raw': [('Raw OCR text', None, 'chosen in Settings › Translation: without the OCR correction and your edits', 'warn')],
+            'missing': [('Not corrected yet', None, 'the raw OCR text would be translated. Run step 3, "Apply to text", first.', 'warn')],
+            'old': [('Older than your edits', None, 'your latest edits would not be translated. Run step 3, "Apply to text", first.', 'warn')],
+            }.get(state, [])
 
-    WRAP = 400              # px: the last column
 
-    def __init__(self, master, sections, notes=()):
+def resumed_note(outlook):
+    return ['An earlier translation with the present prompt did not get to the end: this one goes on from there.'] \
+        if outlook and outlook['resumed'] else []
+
+
+class WorkTable(ttk.Frame):
+    """``set(sections, notes)`` shows ``sections``: [(title, rows)], and ``notes``: sentences below the table.  ``wrap``: px of the last
+    column."""
+
+    def __init__(self, master, wrap=400, note_wrap=640, gaps=(24, 20)):
         super().__init__(master)
-        self.title('Start all stages?')
-        self.transient(master)
-        self.resizable(False, False)
-        self.result = False
-        self.cells = []                                     # [(what, how many, which)] as shown
-        f = ttk.Frame(self, padding=18)
-        f.pack(fill='both', expand=True)
-        t = self.table = ttk.Frame(f)
-        t.pack(fill='x')
-        t.columnconfigure(2, weight=1)
-        bold = tkfont.nametofont('TkDefaultFont').copy()
-        bold.configure(weight='bold')
-        self.bold = bold                                    # (a font lives as long as somebody holds it)
+        self.wrap, self.note_wrap, self.gaps = wrap, note_wrap, gaps
+        self.bold = tkfont.nametofont('TkDefaultFont').copy()       # (a font lives as long as somebody holds it)
+        self.bold.configure(weight='bold')
+        self.shown, self.cells, self.notes = None, [], ''           # cells: [(what, how many, which)] as shown
+        self.columnconfigure(2, weight=1)
+
+    def set(self, sections, notes=()):
+        sections = [(title, rows) for title, rows in sections if rows]
+        if self.shown == (sections, list(notes)):
+            return
+        self.shown = sections, list(notes)
+        for w in self.winfo_children():
+            w.destroy()
+        self.cells, self.notes = [], '\n\n'.join(notes)
         r = 0
         for title, rows in sections:
-            if not rows:
-                continue
-            ttk.Label(t, text=title, font=bold).grid(row=r, column=0, columnspan=3, sticky='w', pady=(14 if r else 0, 3))
-            tk.Frame(t, height=1, background=LINE).grid(row=r + 1, column=0, columnspan=3, sticky='ew', pady=(0, 4))
+            ttk.Label(self, text=title, font=self.bold).grid(row=r, column=0, columnspan=3, sticky='w', pady=(14 if r else 0, 3))
+            tk.Frame(self, height=1, background=LINE).grid(row=r + 1, column=0, columnspan=3, sticky='ew', pady=(0, 4))
             r += 2
             for what, many, which, kind in rows:
                 many = '' if many is None else str(many)
                 main = {'stay': MUTED, 'warn': STATUS_COLORS['warn']}.get(kind)
                 colour = {'foreground': main} if main else {}
-                ttk.Label(t, text=what, **colour).grid(row=r, column=0, sticky='nw', pady=2)
-                ttk.Label(t, text=many, **({'font': bold} if kind == 'work' else {}), **colour).grid(row=r, column=1, sticky='ne', padx=(24, 20), pady=2)
-                ttk.Label(t, text=which, wraplength=self.WRAP, justify='left', foreground=main or MUTED).grid(row=r, column=2, sticky='nw', pady=2)
+                ttk.Label(self, text=what, **colour).grid(row=r, column=0, sticky='nw', pady=2)
+                ttk.Label(self, text=many, **({'font': self.bold} if kind == 'work' else {}), **colour).grid(
+                    row=r, column=1, sticky='ne', padx=self.gaps, pady=2)
+                ttk.Label(self, text=which, wraplength=self.wrap, justify='left', foreground=main or MUTED).grid(row=r, column=2, sticky='nw', pady=2)
                 self.cells.append((what, many, which))
                 r += 1
-        self.notes = '\n\n'.join(notes)
         if notes:
-            ttk.Label(f, text=self.notes, wraplength=640, justify='left').pack(anchor='w', pady=(16, 0))
+            ttk.Label(self, text=self.notes, wraplength=self.note_wrap, justify='left').grid(
+                row=r, column=0, columnspan=3, sticky='w', pady=(16 if r else 0, 0))
+        if not self.winfo_children():                                # an empty frame would keep its last height
+            tk.Frame(self, height=1).grid(row=0, column=0)
+
+
+class WorkDialog(tk.Toplevel):
+    """The question before a run, with a ``WorkTable``.  ``result``: True after the button ``start``."""
+
+    def __init__(self, master, title, start, sections, notes=()):
+        super().__init__(master)
+        self.title(title)
+        self.transient(master)
+        self.resizable(False, False)
+        self.result = False
+        f = ttk.Frame(self, padding=18)
+        f.pack(fill='both', expand=True)
+        self.table = WorkTable(f)
+        self.table.set(sections, notes)
+        self.table.pack(fill='x')
         bar = ttk.Frame(f)
         bar.pack(fill='x', pady=(18, 0))
         self.cancel_btn = ttk.Button(bar, text='Cancel', command=self.destroy)
         self.cancel_btn.pack(side='right')
-        self.start_btn = ttk.Button(bar, text='Start', style='Accent.TButton', command=self.ok)
+        self.start_btn = ttk.Button(bar, text=start, style='Accent.TButton', command=self.ok)
         self.start_btn.pack(side='right', padx=6)
         self.bind('<Return>', lambda e: self.destroy() if self.focus_get() is self.cancel_btn else self.ok())
         self.bind('<Escape>', lambda e: self.destroy())

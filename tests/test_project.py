@@ -231,18 +231,19 @@ def test_check_translation(tmp_path):
 def test_translation_warnings_name_a_stale_corrected_copy(tmp_path, scans):
     import os
     p = PR.Project.create(tmp_path / 'p', 'mybook', scans)
-    assert p.translation_warnings() == []                                            # no document yet: nothing to say
+    assert p.translation_warnings() == [] and p.translation_source_state() == ''     # no document yet: nothing to say
     _with_doc(p, corrected=False)
-    assert 'no document.corrected.json' in p.translation_warnings()[0]
+    assert 'no document.corrected.json' in p.translation_warnings()[0] and p.translation_source_state() == 'missing'
     _with_doc(p)
     assert p.translation_warnings() == []
     p.edits_file.write_text('{}', encoding='utf-8')
     t = (p.book_dir() / 'document.corrected.json').stat().st_mtime
     os.utime(p.edits_file, (t + 10, t + 10))
     w = p.translation_warnings()
+    assert p.translation_source_state() == 'old'
     assert 'unit_edits.json changed after' in w[0] and 'Apply to text' in w[0]
     p.translation['source'] = 'raw'
-    assert 'raw' in p.translation_warnings()[0]
+    assert 'raw' in p.translation_warnings()[0] and p.translation_source_state() == 'raw'
 
 
 def test_translate_dry_run_on_the_demo_project(tmp_path):

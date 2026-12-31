@@ -778,6 +778,18 @@ class Project:
     def translate_command_line(self, pages=None, dry_run=False, force=False):
         return ' '.join(shlex.quote(str(c)) for c in self.translate_command(pages, dry_run, force))
 
+    def translation_source_state(self):
+        """What is wrong with the German text a translation would use: ``raw`` (the raw text is chosen), ``missing`` (no corrected copy),
+        ``old`` (edits or decisions were saved after it), or ''."""
+        f = self.files()
+        if self.translation.get('source') == 'raw':
+            return 'raw'
+        if not f['document'].exists():
+            return ''
+        if not f['corrected'].exists():
+            return 'missing'
+        return 'old' if any(q.exists() and q.stat().st_mtime > f['corrected'].stat().st_mtime for q in (self.edits_file, self.decisions_file)) else ''
+
     def translation_warnings(self):
         """Things to know before translating, as sentences: the corrected copy is missing or older than the saved
         edits and decisions (they would not be translated)."""

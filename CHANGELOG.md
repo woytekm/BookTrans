@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.159 — A table on the Translate screen
+
+- **The warning on the *Translate* screen is a table**, like the one before *Start all stages*: how many texts are translated again or for the first time, why, and how many stay as they are. The question after *Start* shows the same table.
+- **It follows what you choose for this run**: with *Translate again* it shows that the whole book is sent; with some pages, or when only glossary candidates are collected, the counts of the whole book are not shown.
+- *Translate again* for the whole book asks once, not twice.
+- Nothing has to be done again.
+
 ## 0.158 — A table before all stages start
 
 - **The question after *Start all stages* shows a table** instead of a block of text: how many scans are read again, read for the first time or kept, and which ones; then how many texts are translated again or for the first time, why, and how many stay as they are.
