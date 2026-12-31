@@ -32,6 +32,7 @@ SURE = 70                 # a reading without a word of the dictionary (a name, 
 SURE_LETTERS = 3
 BETTER = 1.3              # x what a doubtful line gave: a reading that replaces it
 ALIKE = .8                # two readings that agree this much: the first one stays
+NO_INK, NO_CONTRAST = .04, 30      # less ink in its box, and nothing darker than the paper around by this much: a "line" read on blank paper
 NUMBER_WIDE = 2.7         # x the size of the text: a page number is no wider
 MOST = 40                 # more places than this on a page: speckle, not text
 NEAR = 2.5                # x the height of the letters: a word this close to a line, on its row, belongs to it
@@ -65,6 +66,43 @@ def letters(page, body, margins, pictures):
     x, y, a, b, area = st[1:n].T
     ok = (b >= low) & (b <= high) & (a <= 8 * b) & (area >= .12 * a * b) & (area >= 12)
     return np.stack([x, y, x + a, y + b], 1)[ok]
+
+
+def on_blank_paper(gray, boxes):
+    """For each box: is there nothing but paper (and what shows through from the back of the sheet)?  Print has at least 9 % ink and is
+    darker than the paper by 100 and more."""
+    if not boxes:
+        return []
+    ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 41, 15) > 0
+    darker = cv2.medianBlur(gray, 41).astype(np.int16) - gray
+    out = []
+    for box in boxes:
+        x1, y1, x2, y2 = (max(0, int(v)) for v in box)
+        cut = np.s_[y1:max(y2, y1 + 1), x1:max(x2, x1 + 1)]
+        out.append(bool(ink[cut].size) and ink[cut].mean() < NO_INK and float(np.percentile(darker[cut], 98)) < NO_CONTRAST)
+    return out
+
+
+def without_blank(page, lines):
+    """The lines without those "read" on blank paper: they were put into paragraphs, or cut them apart.  A page with nothing else keeps
+    them (stage 4 then takes it for a blank one).  -> (lines, those left out)"""
+    gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY) if page.ndim == 3 else page
+    blank = on_blank_paper(gray, [l['bbox'] for l in lines])
+    if all(blank):
+        return lines, []
+    return [l for l, b in zip(lines, blank) if not b], [l for l, b in zip(lines, blank) if b]
+
+
+def read_nothing(doc, book_dir):
+    """The scans of a finished book with a "line" from blank paper in a text that is translated: they were read before 0.160."""
+    out = set()
+    for page in doc['pages']:
+        doubtful = [ln['bbox'] for b in page['blocks'] if b.get('kind') == 'text' and b.get('translation_status') == 'translate' and not b.get('marked')
+                    for ln in b.get('lines') or [] if float(ln.get('confidence') or 100) < DOUBTFUL]
+        image = cv2.imread(str(Path(book_dir) / page['image']), cv2.IMREAD_GRAYSCALE) if doubtful else None
+        if image is not None and any(on_blank_paper(image, doubtful)):
+            out.add(Path(str(page.get('source_tiff') or '')).stem)
+    return out - {''}
 
 
 def uncovered(marks, read, shape):

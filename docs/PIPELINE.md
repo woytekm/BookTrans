@@ -87,6 +87,10 @@ This document distinguishes the intended pipeline from the currently implemented
     glyph heights with ink in it, inside a line or before the edge of the column - is cut out close, read alone and put in
     its place (`fill_holes`, `captions.read_gap`; the line gets `recovered`). These words keep their confidence, so the
     doubtful ones are marked in *Correct words*.
+   **Lines on blank paper** (`stray.without_blank`, 0.160). OCR reads letters in the texture of the paper and in print that shows through from the back. A
+   line with less than 4 % ink in its box (`NO_INK`) and nothing 30 grey levels darker than the paper around it (`NO_CONTRAST`) is left out before
+   paragraphs are made (the lines are judged with it, so the letter size of the page stays what it was); real lines of five books had at least 9 % and 100. A page with nothing else keeps them, and stage 4 takes it for a blank one. Scans read
+   earlier with such a line in a text are offered again (`stray.read_nothing`, reason `blank`).
 6c. **What is left over** (`stray.py`, 0.157). When all boxes are read, the program looks for ink that no line accounts for (`left_over`): three or
     more marks of the size of letters side by side, outside pictures, marked areas and margins. A line read with a confidence below 50 counts as
     left over, too. Each place is read alone, in up to five ways (page mode and enlargement); in Fraktur then with `deu_latf` alone, because the two

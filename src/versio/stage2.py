@@ -701,6 +701,7 @@ def main():
             ls=ocr_lines(ocr_page,r['bbox'],a.lang,scale=a.ocr_scale,hires=ocr_full,f=f); all_lines.extend(ls)
             n_done+=1
             log.info('stage2','  region %d/%d %s: %d lines' % (n_done,len(todo),r['bbox'],len(ls)))
+        nothing=[]                           # lines read on blank paper: left out, but the sizes of the others are still judged with them
         page_extra={'page_type':'picture'} if p.get('page_type')=='picture' else {}
         if p.get('page_type')=='contents':
             # a table of contents: stage 1 found its lines, each is read on its own (no classification, no paragraphs)
@@ -719,6 +720,8 @@ def main():
             for ini in initials.join(all_lines+[l for ls in areas_read.values() for l in ls if not l.get('turn')],found):
                 log.info('stage2','  WARNING: no line found for the large letter %s at %s' % (ini['letter'],ini['bbox']))
             lines,body=classify_lines(all_lines,image_boxes,page.shape[0],page,fullpage,f)
+            lines,nothing=stray.without_blank(page,lines)
+            if nothing: log.info('stage2','  left out %d line(s) read on blank paper: %s' % (len(nothing),', '.join(repr(l['text']) for l in nothing)))
             areas.captions_beside(lines,[(areas_read[id(r)],r.get('role')) for r in marked],image_boxes,page.shape[0],page,body)
             n0=len(lines); lines=join_split_rows(lines,page)
             if n0!=len(lines): log.info('stage2','  joined %d text line(s) read in two pieces' % (n0-len(lines)))
@@ -761,9 +764,10 @@ def main():
                 if unread:
                     log.info('stage2','  WARNING: looks like text, but could not be read: %s' % ', '.join(str(b) for b in unread)); page_extra['unread']=unread
                 if any('type' not in l for l in lines):   # the new ones are judged among the others, which stay what they are
-                    judged=classify_lines(copy.deepcopy(lines),image_boxes,page.shape[0],page,fullpage,f)[0]
-                    for l,q in zip(lines,judged):
-                        if 'type' not in l: l.update(q)
+                    for i,l in enumerate(lines): l['nth']=i
+                    for q in classify_lines(copy.deepcopy(lines+nothing),image_boxes,page.shape[0],page,fullpage,f)[0]:
+                        if 'nth' in q and 'type' not in lines[q['nth']]: lines[q['nth']].update(q)
+                    for l in lines: l.pop('nth',None)
             for text in stray.titles(lines,body,readable.lexicon):
                 log.info('stage2','  title: %r' % text)
             regs=build_regions(lines,body,image_boxes)
@@ -772,7 +776,7 @@ def main():
             own=areas_read[id(r)]
             if not own:
                 log.info('stage2','  WARNING: nothing could be read in the text area marked at %s' % (r['bbox'],)); continue
-            regs.append(dict(areas.region(own,r.get('role'),lines,image_boxes,page.shape[0],page),area=list(r['bbox']),
+            regs.append(dict(areas.region(own,r.get('role'),lines+nothing,image_boxes,page.shape[0],page),area=list(r['bbox']),
                              **({'role_by_hand':True} if r.get('role') else {}))); lines=lines+own
             log.info('stage2','  marked text area %s: %s, %d line(s)' % (r['bbox'],regs[-1]['type'],len(own)))
         for im in image_boxes: regs.append(im)

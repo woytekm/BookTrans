@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.160 — A title above text that goes on from the page before
+
+- **A title printed above the rest of a paragraph stays above it.** Where a page has a picture, its title, and below that the end of a paragraph from the page before, the rendered page showed the text first and the title under it.
+- **Letters "read" on blank paper are left out.** Print showing through from the back of the sheet was sometimes read as a few letters. They could become the first line of a paragraph and pull it up beside the picture. Now a line counts only when there is ink in its place.
+- **What has to be done again:** nothing for the titles, only *Render*. The scans with such letters in a text are named in *Run pipeline*, and *Redo changed pages* reads them again; after that *Translate* for the new texts.
+
 ## 0.159 — A table on the Translate screen
 
 - **The warning on the *Translate* screen is a table**, like the one before *Start all stages*: how many texts are translated again or for the first time, why, and how many stay as they are. The question after *Start* shows the same table.
