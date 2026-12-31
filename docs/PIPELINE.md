@@ -87,6 +87,15 @@ This document distinguishes the intended pipeline from the currently implemented
     glyph heights with ink in it, inside a line or before the edge of the column - is cut out close, read alone and put in
     its place (`fill_holes`, `captions.read_gap`; the line gets `recovered`). These words keep their confidence, so the
     doubtful ones are marked in *Correct words*.
+6c. **What is left over** (`stray.py`, 0.157). When all boxes are read, the program looks for ink that no line accounts for (`left_over`): three or
+    more marks of the size of letters side by side, outside pictures, marked areas and margins. A line read with a confidence below 50 counts as
+    left over, too. Each place is read alone, in up to five ways (page mode and enlargement); in Fraktur then with `deu_latf` alone, because the two
+    sets of data sometimes disagree about a word that one of them reads surely. A reading counts when it has a readable word (`readable.py`) or is sure
+    (70 and more). A word on the row of a line becomes part of it (`put`), a better reading replaces a doubtful one, the same reading confirms it. A
+    number alone is left to the page marks unless lines stand above and below it. What cannot be read is a warning in the log and `unread` in the page.
+    The reason: stage 1 makes no box narrower than 100 px, and Tesseract gives nothing for some single words that it reads in another mode.
+   **Titles** (`stray.titles`, 0.157): up to four short lines with letters 1.2 times those of the text or larger, with free space above, below and
+    beside them, are a `heading`, also in small letters and beside a picture. Not on a page without running text, where there is nothing to compare with.
    **A second look** (`second_look.py`, 0.127): under a picture that still has no caption the foot is read again, from its edge to 60 px below and then
    with up to 90 px of the picture, in two reading modes; on a page without running text also with the page turned. Only a line that begins like a
    caption counts (`captions.begins`), with the small lines under it. It becomes a text area as if marked by hand as a caption: a hole in the picture,
@@ -115,7 +124,7 @@ This document distinguishes the intended pipeline from the currently implemented
 8a. Stage 4: link paragraphs across page/spread breaks, dehyphenate, build translation units. Regions whose first lines share a text line are read left to right first (`reading_order.py`, since 0.59: a run-in heading before the text that goes on to its right and wraps below it). Since 2026-11-18 it
     also repairs stage 2 region errors before linking (found on page 62 of the first real book): *noise regions*
     (fewer than 3 letters once stray marks are removed: `|`, `N`, a page or figure number; or a "paragraph" narrower
-    than a quarter of the page's widest) get `translation_status: exclude`, `exclude_reason: noise` (no unit, nothing
+    than a quarter of the page's widest that has no readable word or touches the edge of the page, 0.157) get `translation_status: exclude`, `exclude_reason: noise` (no unit, nothing
     translated); *unreadable regions* - not one readable word (`readable.py`: a known word read with confidence >= 60,
     a known word of 6+ letters not in capitals, 5+ letters read with >= 75, or a mixed-case token of 7+ letters read
     with >= 45) - get `exclude_reason: unreadable`, and a page left without a readable region `no_readable_text`

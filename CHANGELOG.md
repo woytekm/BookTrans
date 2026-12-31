@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.157 — Titles and short texts that were missed
+
+- **When a page has been read, the program looks for what is left over**: ink that looks like text and that no line accounts for. Each such place is read on its own, in several ways, until something readable comes out. So a short name beside or under a picture (*Zodel*, *Schloß*) is no longer lost; the first search left out every text narrower than about a word. A single word lost inside a line goes back into its line, and a line that was hardly readable gives way to a better reading.
+- **A short text that was read well is no longer thrown away as dirt.** Until now every text much narrower than the others on its page was left out (grey in *Correct words* with strong markings), however well it was read.
+- **Text in larger letters that stands apart is a heading**, also in small letters, beside a picture and in up to four lines. It keeps its place, and the text of the page before goes on below it.
+- What looks like text and cannot be read is named in the log of the run, with its place.
+- Reading a page takes longer where something was missed.
+- **What has to be done again:** the scans with such a text. *Run pipeline* names them, and *Redo changed pages* reads them again; after that *Translate* for the new texts.
+
 ## 0.156 — Recent projects on the start page, icons for pages and zoom
 
 - **Without an open project the start page lists the recent projects** below *New project* and *Open project*, with the name of the book and its folder; a click opens one. It is the list of *File › Open recent*, and *Clear list* in the settings empties both.

@@ -147,12 +147,13 @@ def words_lang(lang):
     return '+'.join(WORDS if p == LANGS[FRAKTUR] else p for p in parts)
 
 
-def image_data(image, lang, config):
-    """``pytesseract.image_to_data`` as a dict, with cleaned text; Fraktur is read twice (see ``WORDS``)."""
+def image_data(image, lang, config, alone=False):
+    """``pytesseract.image_to_data`` as a dict, with cleaned text; Fraktur is read twice (see ``WORDS``), unless ``alone``: then
+    with the data of ``lang`` only."""
     import pytesseract
     read = lambda x: pytesseract.image_to_data(image, lang=x, config=config, output_type=pytesseract.Output.DICT)
     d, w = read(lang), words_lang(lang)
-    if w != lang:
+    if w != lang and not alone:
         d = with_numbers(read(w), d)
     d['text'] = [clean(str(t or ''), lang) for t in d['text']]
     return d

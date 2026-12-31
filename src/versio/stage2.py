@@ -8,20 +8,22 @@ page - a line that stops short of the column's right edge ends a paragraph - and
 not from vertical gaps, because the sample book has no extra paragraph spacing
 and no first-line indent. See ``mark_paragraph_breaks``.
 """
-import argparse, json, re
+import argparse, copy, json, re
 from pathlib import Path
 import cv2, numpy as np
 from PIL import Image
 
 from imgutil import crop_for_ocr, load_pages, load_full_pages, paper_color
-from illustrations import mask_box
+from illustrations import edge_margins, mask_box
 import areas
 import captions
 import contents
 import footnotes
 import initials
 import log
+import readable
 import second_look
+import stray
 import typeface
 
 
@@ -60,7 +62,7 @@ def area_lang(face, lang):
         log.info('stage2','  WARNING: area marked as %s is read like the rest of the book: %s' % (face,e)); return lang
     return own
 
-def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0, psm=6):
+def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0, psm=6, alone=False):
     """OCR one coarse region of ``page`` and return line objects in page coordinates.
 
     The region is cut with real context pixels and surrounded by paper-coloured
@@ -87,7 +89,7 @@ def ocr_lines(page, bbox, lang, context=10, scale=2.0, hires=None, f=1.0, psm=6)
     if scale!=1 and not scale_done: gray=cv2.resize(gray,None,fx=scale,fy=scale,interpolation=cv2.INTER_CUBIC)
     # CLAHE helps soft ~135 DPI scans; on real high-resolution pixels it only distorts thin small caps.
     if not scale_done: gray=cv2.createCLAHE(clipLimit=1.5,tileGridSize=(8,8)).apply(gray)
-    d=typeface.image_data(gray,lang,'--psm %d' % psm)
+    d=typeface.image_data(gray,lang,'--psm %d' % psm,alone)
     if scale!=1:
         for k in ('left','top','width','height'): d[k]=[int(round(v/scale)) for v in d[k]]
     groups={}; doubtful={}
@@ -748,6 +750,22 @@ def main():
                 log.info('stage2','  second look: caption under the picture without one: %r' % ' / '.join(l['text'] for l in own))
                 lines=[l for l in lines if not (box[0]<=(l['bbox'][0]+l['bbox'][2])/2<=box[2] and box[1]<=(l['bbox'][1]+l['bbox'][3])/2<=box[3])]
                 r={'bbox':box,'type':'text','marked':True,'role':'caption','turn':turn}; marked.append(r); areas_read[id(r)]=own
+            if p.get('page_type')!='picture':             # last of all: what no line accounts for
+                lines,late,unread=stray.complete(ocr_page,lines,p.get('ignore_margins') or edge_margins(side),
+                    [mask_box(r) for r in p['regions'] if 'image' in r['type'] or 'drawing' in r['type']],
+                    [r['bbox'] for r in marked]+[i['bbox'] for i in found],
+                    lambda b,psm,scale,alone: ocr_lines(ocr_page,b,a.lang,context=6,scale=scale,hires=ocr_full,f=f,psm=psm,alone=alone),
+                    join_lines,readable.lexicon,typeface.words_lang(a.lang)!=a.lang)
+                for text,alone,old in late:
+                    log.info('stage2','  text missed at first: %r%s%s' % (text,'' if alone else ', a part of a line',' instead of %r' % ' / '.join(old) if old else ''))
+                if unread:
+                    log.info('stage2','  WARNING: looks like text, but could not be read: %s' % ', '.join(str(b) for b in unread)); page_extra['unread']=unread
+                if any('type' not in l for l in lines):   # the new ones are judged among the others, which stay what they are
+                    judged=classify_lines(copy.deepcopy(lines),image_boxes,page.shape[0],page,fullpage,f)[0]
+                    for l,q in zip(lines,judged):
+                        if 'type' not in l: l.update(q)
+            for text in stray.titles(lines,body,readable.lexicon):
+                log.info('stage2','  title: %r' % text)
             regs=build_regions(lines,body,image_boxes)
             log.info('stage2','  built %d regions: %s' % (len(regs),', '.join('%d %s' % (sum(r['type']==t for r in regs),t) for t in sorted({r['type'] for r in regs}))))
         for r in marked:

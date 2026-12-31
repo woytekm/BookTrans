@@ -137,6 +137,7 @@ write into it.
 | `src/versio/render_overrides.py` | toolkit-free: human adjustments of blocks and pages (`review/render_overrides.json`), hash-tied; they follow their block when a page is read again |
 | `src/versio/wordstore.py` | words the OCR correction has looked up, kept between runs (`ocr_words.json`) |
 | `src/versio/areas.py` | areas marked by hand as text or picture: geometry, what each stage does with them, *Read now* |
+| `src/versio/stray.py` | text no box or line accounts for is looked for and read; titles in larger letters (stage 2) |
 | `src/versio/second_look.py` | a picture without a caption: its foot is read again (stage 2) |
 | `src/versio/picture_numbers.py` | picture numbers over the whole book: misread ones put right, missing captions reported, scans worth a new reading |
 | `src/versio/vertical.py` | text that runs up or down the page: turning boxes and pictures, finding it, turning laid-out lines back |

@@ -508,7 +508,8 @@ class RunScreen(ProcessScreen):
             for why, text in (('version', 'Read by an older version of Versio'), ('data', 'Read before the better Fraktur data were installed'),
                               ('caption', 'A picture has no caption, and this version looks for it again'),
                               ('shade', 'A dark corner of the sheet was taken for a picture, and text beside it cut off'),
-                              ('line', 'The last line of a paragraph was taken for a footnote')):
+                              ('line', 'The last line of a paragraph was taken for a footnote'),
+                              ('text', 'Titles or other short texts may have been missed')):
                 mine = [s for s in self.outdated if self.outdated[s] == why]
                 if mine:
                     more.append('%s: %s.' % (text, spreads.compact(mine, stems)))
@@ -654,7 +655,8 @@ class OutdatedDialog(tk.Toplevel):
             ('version', 'by an older version of Versio'), ('data', 'before the better Fraktur data were installed'),
             ('caption', 'before the program looked again for the captions it missed'),
             ('shade', 'with a dark corner of the sheet taken for a picture'),
-            ('line', 'with the last line of a paragraph taken for a footnote')) if why in whys)
+            ('line', 'with the last line of a paragraph taken for a footnote'),
+            ('text', 'before the program looked for titles and short texts it missed')) if why in whys)
         ttk.Label(f, text='%d finished scan%s read %s.' % (n, ' was' if one else 's were', how),
                   foreground=STATUS_COLORS['warn'], wraplength=460, justify='left').pack(anchor='w')
         self.text = ttk.Label(f, wraplength=460, justify='left', text=(
