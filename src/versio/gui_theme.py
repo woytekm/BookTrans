@@ -65,6 +65,7 @@ def _pictures():
         'btn': gw.rounded_box(b, gw.PANEL), 'btn-over': gw.rounded_box(b, gw.HOVER), 'btn-down': gw.rounded_box(b, gw.BORDER),
         'btn-focus': gw.rounded_box(b, gw.PANEL, gw.LINE), 'btn-off': gw.rounded_box(b, gw.OFF),
         'acc': gw.rounded_box(b, gw.ACCENT), 'acc-over': gw.rounded_box(b, gw.ACCENT_HOVER), 'acc-focus': gw.rounded_box(b, gw.ACCENT, gw.FG),
+        'icon': gw.rounded_box(b, None), 'icon-focus': gw.rounded_box(b, None, gw.LINE),
         'field': gw.rounded_box(b, gw.FIELD, gw.BORDER), 'field-focus': gw.rounded_box(b, gw.FIELD, gw.ACCENT), 'field-off': gw.rounded_box(b, gw.OFF, gw.BORDER),
         'arrow': _arrow(gw.MUTED), 'arrow-off': _arrow(gw.BORDER),
         'chk': _check(False, False), 'chk-on': _check(True, False), 'chk-off': _check(False, True), 'chk-on-off': _check(True, True),
@@ -81,6 +82,8 @@ def _make_elements(st, i):
                       ('focus', i['btn-focus']), **box)
     st.element_create('Accent.button', 'image', i['acc'], ('disabled', i['btn-off']), ('pressed', i['acc-over']), ('active', i['acc-over']),
                       ('focus', i['acc-focus']), **box)
+    st.element_create('Icon.button', 'image', i['icon'], ('disabled', i['icon']), ('pressed', i['btn-down']), ('active', i['btn-over']),
+                      ('focus', i['icon-focus']), **box)
     st.element_create('Flat.field', 'image', i['field'], ('disabled', i['field-off']), ('focus', i['field-focus']), border=8, padding=(3, 2), sticky='nsew')
     st.element_create('Flat.line', 'image', i['line'], sticky='nsew')
     for name in ('Combobox.downarrow', 'Menubutton.indicator'):
@@ -99,6 +102,7 @@ def _layouts(st):
         return [(head, {'sticky': 'nswe', **({'children': nested(*rest)} if rest else {})})]
     st.layout('TButton', nested('Flat.button', 'Button.padding', 'Button.label'))
     st.layout('Accent.TButton', nested('Accent.button', 'Button.padding', 'Button.label'))
+    st.layout('Icon.TButton', nested('Icon.button', 'Button.padding', 'Button.label'))
     st.layout('TMenubutton', [('Flat.button', {'sticky': 'nswe', 'children': [
         ('Menubutton.indicator', {'side': 'right', 'sticky': ''}), ('Menubutton.padding', {'expand': 1, 'sticky': 'we', 'children': [
             ('Menubutton.label', {'side': 'left', 'sticky': ''})]})]})])
@@ -136,6 +140,8 @@ def _colours(root, st):
     st.map('TButton', background=[], foreground=[('disabled', gw.MUTED)])
     st.configure('Accent.TButton', foreground=gw.ON_ACCENT)
     st.map('Accent.TButton', foreground=[('disabled', gw.MUTED)])
+    st.configure('Icon.TButton', foreground=gw.MUTED, padding=(1, 0))
+    st.map('Icon.TButton', foreground=[('disabled', gw.LINE), ('active', gw.FG)])
     st.configure('TMenubutton', background=gw.BG, foreground=gw.FG, padding=(6, 0))
     st.map('TMenubutton', background=[], foreground=[('disabled', gw.MUTED)])
     for w in ('TCheckbutton', 'TRadiobutton'):

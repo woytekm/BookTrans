@@ -45,6 +45,7 @@ import gui_zoom                                        # noqa: E402
 from gui_foot import Fact, Foot                         # noqa: E402
 from gui_pages import PagePicture                       # noqa: E402
 from gui_rail import Rail                              # noqa: E402
+from gui_recent import RecentProjects                  # noqa: E402
 import carry                                           # noqa: E402
 import ocr_decisions                                   # noqa: E402
 import scan_settings                                   # noqa: E402
@@ -269,6 +270,8 @@ class MainWindow(tk.Tk):
         wb.pack(anchor='w', pady=16)
         ttk.Button(wb, text='New project\u2026', style='Accent.TButton', command=self.new_project).pack(side='left')
         ttk.Button(wb, text='Open project\u2026', command=self.open_dialog).pack(side='left', padx=8)
+        self.recent = RecentProjects(self.welcome, self.open_project)
+        self.recent.pack(anchor='w', fill='x', pady=(18, 0))
 
         pan = self.body = ttk.PanedWindow(main, orient='horizontal')
         lf = ttk.Frame(pan)
@@ -395,10 +398,12 @@ class MainWindow(tk.Tk):
         """The foot shows the figures and the message of the screen that is shown.  A run is seen from everywhere; a new message
         of the screen covers what it is doing for a few seconds."""
         screen, run = self.screens.get(self.current), self.active_run()
-        self.foot.figures(screen.figures() if screen else self._figures if self.project else [])
+        self.foot.figures(screen.figures() if screen else self._figures if self.project else [Fact('version', 'Version', version.__version__)])
         text, level, when = self.messages.get(self.current, ('', None, 0))
         if not text and screen:
             text, level = screen.hint()
+        if not text and not self.project:
+            text = 'No project open: start a new one, or open one with a click' if self.recent.rows else 'No project open: start a new one, or open one'
         if screen and screen.passing:
             text, level = screen.passing, None
         elif run and (screen is run or time.monotonic() - when > MESSAGE_SECONDS):
@@ -539,6 +544,7 @@ class MainWindow(tk.Tk):
     def clear_recent(self):
         """Empty the list of recent projects.  The projects themselves are not touched."""
         self.remember(recent=[])
+        self.recent.show([])
 
     def _fill_recent(self):
         self.recent_menu.delete(0, 'end')
@@ -556,6 +562,7 @@ class MainWindow(tk.Tk):
         self.rail.select('pages')
         self.info_lbl.configure(text='A new project sets up a book: the folder with the scans, the folder for the result and the settings.\n'
                                      'An open project shows its pages here.')
+        self.recent.show(self._recent())
         self.body.pack_forget()
         self.welcome.pack(fill='both', expand=True)
         self.picture.show_text('')
@@ -582,6 +589,7 @@ class MainWindow(tk.Tk):
             self.set_project(Project.load(path))
         except ProjectError as e:
             messagebox.showerror('Cannot open project', str(e), parent=self)
+            self.recent.show(self._recent())                     # one that is gone leaves the list
 
     def close_project(self):
         if not self._can_close_windows():

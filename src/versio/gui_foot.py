@@ -1,4 +1,5 @@
-"""The foot of the window: everything that reports is here, in two rows, with the logo at the right.
+"""The foot of the window: everything that reports is here, in two rows, each on a ground of its own colour
+(``FOOT_BG`` of the scheme), with the logo at the right.
 
 Row 1: the figures of the screen that is shown (``Fact``).  Row 2: what happens, coloured when it is a warning or an error; at the
 right the progress of the program that runs, or the next step.  A click opens all figures and the last messages as text to copy.
@@ -17,7 +18,7 @@ from gui_icons import ARCS, FILE, ICONS, icon_font
 
 # level: None, 'ok', 'warn', 'fail'.  share: 0 to 1, drawn as a small bar.  more: only in the list that a click opens
 Fact = collections.namedtuple('Fact', 'key label value level share more', defaults=(None, None, False))
-ROW, SIZE = 24, 50
+ROW, SIZE, GAP = 26, 64, 3                            # height of a line, of the logo; between the two lines
 FRAME = 40                                           # ms between two pictures of the wheel and the logo
 MEMORY = 40                                          # messages that are kept
 
@@ -105,15 +106,15 @@ class Foot(tk.Frame):
         self.font.configure(size=12 if gw.MAC else 9)
         self.logo = Logo(self) if logo else None
         if logo:
-            self.logo.pack(side='right', padx=(10, 12), pady=(0, 4))
+            self.logo.pack(side='right', padx=(10, 12), pady=(2, 3))
         self.facts, self.text, self.level = [], '', None
         self.history = collections.deque(maxlen=MEMORY)       # (time, text, level)
         self.share, self.note, self.next = None, '', None
         self.busy, self._wheel, self._due, self._panel = False, 0, None, None
         self.top = tk.Canvas(self, height=ROW, highlightthickness=0, borderwidth=0, background=gw.BG)
-        self.top.pack(fill='x', pady=(3, 0))
+        self.top.pack(fill='x', padx=(8, 0), pady=(6, GAP))
         self.row = tk.Canvas(self, height=ROW, highlightthickness=0, borderwidth=0, background=gw.BG)
-        self.row.pack(fill='x', pady=(0, 4))
+        self.row.pack(fill='x', padx=(8, 0), pady=(0, 6))
         for c in (self.top, self.row):
             c.bind('<Configure>', lambda _e: self.draw())
             c.bind('<ButtonRelease-1>', self._clicked)
@@ -178,8 +179,9 @@ class Foot(tk.Frame):
             self.logo.draw()
 
     def _draw_top(self):
-        c, x, y = self.top, 18, ROW // 2
+        c, x, y = self.top, 10, ROW // 2
         c.delete('all')
+        gw.rounded_ground(c, max(c.winfo_width(), 1), ROW, gw.FOOT_BG)
         width, shown = max(c.winfo_width(), 1), [f for f in self.facts if not f.more]
         room, self.hidden = self.font.measure('+99') + 14, 0
         for k, f in enumerate(shown):
@@ -199,7 +201,7 @@ class Foot(tk.Frame):
 
     @staticmethod
     def _bar(c, x, y, w, h, share):
-        c.create_line(x, y, x + w, y, width=h, capstyle='round', fill=gw.PANEL, tags='bar')
+        c.create_line(x, y, x + w, y, width=h, capstyle='round', fill=gw.CANVAS_BG, tags='bar')
         if share > 0:
             c.create_line(x, y, x + max(1, w * min(share, 1)), y, width=h, capstyle='round', fill=gw.ACCENT, tags='done')
 
@@ -207,9 +209,8 @@ class Foot(tk.Frame):
         c, y = self.row, ROW // 2
         c.delete('all')
         width = max(c.winfo_width(), 1)
-        if self.level == 'fail':
-            c.create_rectangle(8, 1, width, ROW - 1, width=0, fill=gw.TINT_ATTENTION, tags='ground')
-        right = width - 8
+        gw.rounded_ground(c, width, ROW, gw.TINT_ATTENTION if self.level == 'fail' else gw.FOOT_BG)
+        right = width - 10
         if self.busy:
             if self.note:
                 c.create_text(right, y, text=self.note, anchor='e', font=self.font, fill=gw.MUTED)
@@ -225,9 +226,9 @@ class Foot(tk.Frame):
             right -= self.font.measure(self.next[0]) + 6
             c.create_text(right, y, text='Next', anchor='e', font=self.font, fill=gw.MUTED, tags='next')
             right -= self.font.measure('Next') + 16
-        x, colour = 18, gw.STATUS_COLORS.get(self.level, gw.MUTED) if self.level else gw.MUTED
+        x, colour = 10, gw.STATUS_COLORS.get(self.level, gw.MUTED) if self.level else gw.MUTED
         if self.busy:
-            c.create_oval(x, y - 6, x + 12, y + 6, outline=gw.PANEL, width=2)
+            c.create_oval(x, y - 6, x + 12, y + 6, outline=gw.CANVAS_BG, width=2)
             c.create_arc(x, y - 6, x + 12, y + 6, start=-self._wheel, extent=100, style='arc', outline=gw.ACCENT, width=2, tags='wheel')
             x += 21
         elif self.text and self.level:

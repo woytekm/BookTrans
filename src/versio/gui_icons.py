@@ -2,11 +2,17 @@
 
 As text they are sharp on every screen and take the colour of their widget.  The font is only registered for this program.
 Where that is not possible, ``icon_font`` gives None and the bar shows letters instead.
+
+``IconButton`` is a button with such an icon and no box, for the pages and the zoom.
 """
 import ctypes as C
 import sys
+import tkinter as tk
 import tkinter.font as tkfont
 from pathlib import Path
+from tkinter import ttk
+
+import gui_widgets as gw
 
 FILE = Path(__file__).resolve().parent.parent.parent / 'assets' / 'versio_icons.ttf'
 FAMILY = 'Versio Icons'
@@ -14,7 +20,8 @@ ARCS = 6                                             # pieces of the logo's arro
 LOGO = ('logo_book', 'logo_left', 'logo_right', *('logo_arc%d' % k for k in range(1, ARCS + 1)), 'logo_head')
 ICONS = {n: chr(0xE001 + k) for k, n in enumerate(
     ('pages', 'pipeline', 'correct', 'apply', 'translate', 'render', 'scans', 'glossary', 'settings', 'check',
-     *LOGO))}
+     'back', 'forward', 'zoom_out', 'zoom_in', 'zoom_fit', 'zoom_full', *LOGO))}
+PLAIN = {'back': '\u25c0', 'forward': '\u25b6', 'zoom_out': '\u2212', 'zoom_in': '+', 'zoom_fit': 'Fit', 'zoom_full': '100%'}      # without the font
 _registered = None
 
 
@@ -50,3 +57,63 @@ def icon_font(root, size):
         return None
     f = tkfont.Font(root=root, family=FAMILY, size=-size)
     return f if f.actual('family') == FAMILY else None
+
+
+BUTTON_ICON = 20                                     # px
+
+
+class IconButton(ttk.Button):
+    """A button that is only an icon, like those of the bar at the left; its name (and key) is shown while the pointer is on it."""
+
+    def __init__(self, master, icon, title, command, key=''):
+        root = master.winfo_toplevel().nametowidget('.')
+        if not hasattr(root, '_button_icons'):                       # one font for all, kept as long as the program
+            root._button_icons = icon_font(root, BUTTON_ICON)
+        font = root._button_icons
+        super().__init__(master, text=ICONS[icon] if font else PLAIN[icon], command=command, style='Icon.TButton', takefocus=1)
+        if font:
+            ttk.Style(root).configure('Icon.TButton', font=font)
+        else:
+            self.configure(width=max(2, len(PLAIN[icon])))
+        self.icon, self.title, self.key, self._due, self._hint = icon, title, key, None, None
+        self.bind('<Enter>', lambda _e: self._soon(), add='+')
+        for ev in ('<Leave>', '<ButtonPress>', '<Unmap>', '<Destroy>'):
+            self.bind(ev, lambda _e: self._away(), add='+')
+
+    def _soon(self):
+        self._away()
+        self._due = self.after(500, self._show)
+
+    def _away(self):
+        if self._due:
+            self.after_cancel(self._due)
+        if self._hint is not None:
+            self._hint.destroy()
+        self._due = self._hint = None
+
+    def _show(self):
+        self._due = None
+        top = self.winfo_toplevel()
+        h = self._hint = tk.Frame(top, background=gw.PANEL, padx=9, pady=5)
+        tk.Label(h, text=self.title, background=gw.PANEL, foreground=gw.FG, borderwidth=0).pack(side='left')
+        if self.key:
+            tk.Label(h, text=self.key, background=gw.PANEL, foreground=gw.MUTED, borderwidth=0).pack(side='left', padx=(8, 0))
+        h.update_idletasks()
+        x = min(max(4, self.winfo_rootx() - top.winfo_rootx()), top.winfo_width() - h.winfo_reqwidth() - 4)
+        y, high = self.winfo_rooty() - top.winfo_rooty(), h.winfo_reqheight()
+        below = y + self.winfo_height() + 4
+        h.place(x=x, y=below if below + high < top.winfo_height() - 60 else y - high - 4)        # at the foot of a view: above it
+        h.lift()
+
+
+def page_buttons(master, go, what='page'):
+    """-> (back, forward): to the previous and the next page or scan."""
+    return (IconButton(master, 'back', 'Previous ' + what, lambda: go(-1), 'Page up'),
+            IconButton(master, 'forward', 'Next ' + what, lambda: go(1), 'Page down'))
+
+
+def zoom_buttons(master, smaller, larger, fit, full=None):
+    """-> the buttons of the zoom, from left to right."""
+    out = [IconButton(master, 'zoom_out', 'Smaller', smaller), IconButton(master, 'zoom_in', 'Larger', larger),
+           IconButton(master, 'zoom_fit', 'Fit the whole page', fit)]
+    return out + ([IconButton(master, 'zoom_full', 'Actual size (100%)', full)] if full else [])
