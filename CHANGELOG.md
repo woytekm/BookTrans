@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.161 — The mouse wheel turns the pages in Render
+
+- **In *Render* a notch of the mouse wheel goes to the next or the previous page** while the whole page is shown. When the page is zoomed in, the wheel moves it as before, and Ctrl or Cmd with the wheel zooms. Two fingers on a touch pad do not turn pages.
+- Nothing has to be done again.
+
 ## 0.160 — A title above text that goes on from the page before
 
 - **A title printed above the rest of a paragraph stays above it.** Where a page has a picture, its title, and below that the end of a paragraph from the page before, the rendered page showed the text first and the title under it.

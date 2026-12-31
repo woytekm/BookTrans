@@ -3,14 +3,16 @@
 - Touch pad: pinch to zoom at the pointer, two fingers to move in any direction, a double tap with two fingers for near / whole page
   (``gui_touch.py``).
 - Mouse: Ctrl or Cmd + wheel to zoom at the pointer, wheel to move (with Shift: sideways).
+  Where the owner gives ``turn``, a notch of the wheel turns the page while all of it is shown: there is nothing to move then.
 - Buttons and keys: ``zoom_by``, around the middle.
 
 While fingers move, the picture that is there is only stretched, which is quick; when they rest the page is drawn anew, sharp.
-The owner of the canvas gives four functions:
+The owner of the canvas gives these functions:
 
 ``picture()``       -> (PIL image as it is drawn, its place (x, y) on the canvas, its scale), or None
 ``apply(scale)``    draw at this scale, None: the whole page; now or later, and call ``settle`` when the picture is in its place
 ``limits()``        -> (smallest, largest, that of the whole page)
+``turn(delta)``     optional: go to the next page (1) or the one before (-1)
 """
 import math
 import tkinter as tk
@@ -28,8 +30,8 @@ _all = {}                                      # canvas path -> PageZoom
 
 
 class PageZoom:
-    def __init__(self, canvas, picture, apply, limits):
-        self.canvas, self.picture, self.apply, self.limits = canvas, picture, apply, limits
+    def __init__(self, canvas, picture, apply, limits, turn=None):
+        self.canvas, self.picture, self.apply, self.limits, self.turn = canvas, picture, apply, limits, turn
         self._g = None                         # the movement that is going on
         self._anchor = None                    # (fraction of the picture x, y, place in the window x, y) that stays where it is
         self._due = self._photo = self._drawing = None         # _drawing: a movement that ended, its sharp picture is on the way
@@ -144,6 +146,11 @@ class PageZoom:
             self.canvas.xview_scroll(-round(dx), 'units')
             self.canvas.yview_scroll(-round(dy), 'units')
 
+    def _whole(self):
+        """All of the page is shown."""
+        p = self.picture()
+        return bool(p) and p[2] <= self.limits()[2] * 1.03
+
     # ---------------------------------------------------------------- the wheel, also two fingers
     def wheel(self, e, direction=None):
         fingers = gui_touch.scrolled()
@@ -156,6 +163,8 @@ class PageZoom:
                 self.pinch(math.exp(max(-60, min(60, fingers[1])) * 0.008), e.x, e.y)
         elif fingers is not None:
             self.move(*fingers)
+        elif self.turn and not e.state & 0x1 and self._whole():
+            self.turn(-direction)
         else:
             way = direction * (60 * min(5, abs(e.delta)) if MAC else self.canvas.winfo_height() // 5)
             self.move(*((way, 0) if e.state & 0x1 else (0, way)))
