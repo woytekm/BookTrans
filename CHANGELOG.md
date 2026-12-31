@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.158 — A table before all stages start
+
+- **The question after *Start all stages* shows a table** instead of a block of text: how many scans are read again, read for the first time or kept, and which ones; then how many texts are translated again or for the first time, why, and how many stay as they are.
+- **It also says how many texts stand on the scans that are read again**, because those whose German text comes out different are translated again, too.
+- The question comes in the same cases as before. Nothing has to be done again.
+
 ## 0.157 — Titles and short texts that were missed
 
 - **When a page has been read, the program looks for what is left over**: ink that looks like text and that no line accounts for. Each such place is read on its own, in several ways, until something readable comes out. So a short name beside or under a picture (*Zodel*, *Schloß*) is no longer lost; the first search left out every text narrower than about a word. A single word lost inside a line goes back into its line, and a line that was hardly readable gives way to a better reading.
