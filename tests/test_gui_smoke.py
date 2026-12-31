@@ -93,7 +93,7 @@ def test_text_is_readable_on_every_background_it_is_drawn_on(name):
     def contrast(a, b):
         la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
         return (la + 0.05) / (lb + 0.05)
-    for bg in (c.BG, c.PANEL, c.HOVER, c.FIELD, c.INFO_BG, c.TINT_ATTENTION, c.TINT_WATCH):
+    for bg in (c.BG, c.PANEL, c.HOVER, c.FIELD, c.INFO_BG, c.FOOT_BG, c.TINT_ATTENTION, c.TINT_WATCH):
         assert contrast(c.FG, bg) >= 7, bg
     for bg in (c.FIND_BG, c.FIND_CUR_BG):
         assert contrast(c.FG, bg) >= 4.5, bg
@@ -101,6 +101,9 @@ def test_text_is_readable_on_every_background_it_is_drawn_on(name):
     for bg in (c.BG, c.FIELD):
         for fg in (c.MUTED, c.TITLE, c.OK, c.WARN, c.FAIL, c.JSON_KEY, c.JSON_STR, c.JSON_NUM, c.JSON_LIT):
             assert contrast(fg, bg) >= 4.5, (fg, bg)
+    for fg in (c.MUTED, c.WARN, c.FAIL):
+        assert contrast(fg, c.FOOT_BG) >= 4.5, fg
+    assert contrast(c.OK, c.FOOT_BG) >= 4 and contrast(c.FOOT_BG, c.BG) >= 1.1                 # the status lines stand out, quietly
 
 
 def test_the_colours_of_a_scheme_can_be_told_apart():
@@ -289,6 +292,50 @@ def test_the_recent_projects_can_be_cleared(app):
     app._remember(app.project.root)                                            # opened again: back in the list
     w.refresh()
     assert w.recent_lbl.cget('text').startswith('1 in')
+
+
+def test_the_start_page_lists_the_recent_projects(app, tmp_path):
+    root = str(app.project.root)
+    nameless = tmp_path / 'nameless'
+    nameless.mkdir()
+    (nameless / 'project.json').write_text('not json')
+    app._remember(nameless)
+    app._remember(root)
+    name = app.project.name
+    app.close_project()
+    assert [r.path for r in app.recent.rows] == [root, str(nameless)]
+    assert [r.name for r in app.recent.rows] == [name, 'nameless']             # a file that cannot be read: the name of the folder
+    row = app.recent.rows[0]
+    app.deiconify()
+    pump(app, lambda: row.winfo_width() > 100)
+    app.show_scheme('paper')
+    assert row.itemcget(row.find_withtag('text')[0], 'text') == name
+    app.show_scheme('ink')
+    app.withdraw()
+    row.invoke()
+    assert app.project and str(app.project.root) == root and not app.welcome.winfo_manager()
+    app.clear_recent()
+    app.close_project()
+    assert not app.recent.rows and 'with a click' not in app.foot.text
+
+
+def test_the_pages_and_the_zoom_have_icons(app):
+    from gui_icons import ICONS, PLAIN, IconButton, zoom_buttons
+    app.open_correction()
+    w = app.correction
+    for b, icon in ((w.prev_btn, 'back'), (w.next_btn, 'forward')):
+        assert isinstance(b, IconButton) and b.cget('text') in (ICONS[icon], PLAIN[icon]) and b.title.endswith(' page') and b.key
+    done = []
+    f = gui.tk.Frame(app)
+    bs = zoom_buttons(f, *(lambda n=n: done.append(n) for n in ('smaller', 'larger', 'fit', 'full')))
+    for b in bs:
+        b.invoke()
+    assert done == ['smaller', 'larger', 'fit', 'full'] and len(zoom_buttons(f, *[None] * 3)) == 3
+    bs[0]._show()                                                              # what the pointer shows after a moment
+    assert bs[0]._hint.winfo_children()[0].cget('text') == 'Smaller'
+    bs[0]._away()
+    assert bs[0]._hint is None
+    f.destroy()
 
 
 def test_temporary_projects_never_reach_the_real_recent_list(app, tmp_path, monkeypatch):
@@ -1940,7 +1987,7 @@ def test_the_foot_shows_the_figures_of_the_book(app):
     app.deiconify()
     pump(app, lambda: app.winfo_width() == 1020 and f.hidden)
     for c in (f.top, f.row):                                                # nothing is cut off, the rest is counted
-        assert all(c.bbox(i)[2] <= c.winfo_width() for i in c.find_all())
+        assert all(c.bbox(i)[2] <= c.winfo_width() for i in c.find_all() if 'ground' not in c.gettags(i))
     drawn = [f.top.itemcget(i, 'text') for i in f.top.find_withtag('value')]
     assert drawn[0] == '3' and len(drawn) + f.hidden == len([x for x in f.facts if not x.more]) and f.value('folder') not in drawn
     f.open_panel()                                                          # what a click opens: all of it, to be copied
@@ -1950,7 +1997,7 @@ def test_the_foot_shows_the_figures_of_the_book(app):
     assert f._panel is None
     app.withdraw()
     app.close_project()
-    assert not f.facts and not f.text
+    assert [x.key for x in f.facts] == ['version'] and f.text.startswith('No project open')
 
 
 def test_the_foot_colours_problems_and_shows_the_next_step(app):
@@ -1960,7 +2007,7 @@ def test_the_foot_colours_problems_and_shows_the_next_step(app):
     pump(app, lambda: f.row.winfo_width() > 100)
     fill = lambda tag: f.row.itemcget(tag, 'fill')
     app.status('Something odd', 'warn')
-    assert fill('text') == gw.STATUS_COLORS['warn'] and f.row.find_withtag('dot') and not f.row.find_withtag('ground')
+    assert fill('text') == gw.STATUS_COLORS['warn'] and f.row.find_withtag('dot') and fill('ground') == gw.FOOT_BG == f.top.itemcget('ground', 'fill')
     app.status('It failed', 'fail')
     assert fill('text') == gw.STATUS_COLORS['fail'] and fill('ground') == gw.TINT_ATTENTION
     app.status('A long message ' * 40)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.156 — Recent projects on the start page, icons for pages and zoom
+
+- **Without an open project the start page lists the recent projects** below *New project* and *Open project*, with the name of the book and its folder; a click opens one. It is the list of *File › Open recent*, and *Clear list* in the settings empties both.
+- **The buttons for the previous and next page and for the zoom are icons** like those of the bar at the left, in *Correct words*, *Scan settings* and *Render*. Their name and key are shown while the pointer is on them.
+- **The two status lines at the foot of the window have a ground of their own**, each a rounded strip in a new quiet colour that every colour scheme has. Without a project they show the version and what to do.
+- **The program icon in the foot is larger.**
+- Nothing has to be done again.
+
 ## 0.155 — The last line of a paragraph is no footnote
 
 - **The last line of a paragraph near the foot of the page is no longer taken for a footnote.** The program judged the size of a line by the boxes around its words, which are lower for *das* or *land* than for *auch* or *schönen*; a short line could so pass for smaller print. Now such a line stays in its paragraph when it follows at the normal distance, has no note mark and its small letters are as high as those of the text. Real footnotes are found as before.

@@ -19,6 +19,7 @@ import claude_areas
 import scan_settings as S
 import spreads
 from gui_foot import Fact
+from gui_icons import page_buttons, zoom_buttons
 from gui_screen import Screen
 from gui_widgets import (AREA_COLORS, BLOCK_OUTLINE, CANVAS_BG, FG, FOUND_COLORS, MOD, MOD_LABEL, MUTED, SELECT_OUTLINE, STATUS_COLORS, TREE_FG,
                          SafePhoto, ScrollFrame, release_pending_images, run_async, wrapped)
@@ -188,10 +189,9 @@ class ScanSettingsScreen(Screen):
     def _build(self):
         top = ttk.Frame(self, padding=(18, 0, 14, 8))
         top.pack(fill='x')
-        self.prev_btn = ttk.Button(top, text='\u25c0 Prev', width=7, command=lambda: self.go(-1))
+        self.prev_btn, self.next_btn = page_buttons(top, self.go, 'scan')
         self.prev_btn.pack(side='left')
-        self.next_btn = ttk.Button(top, text='Next \u25b6', width=7, command=lambda: self.go(1))
-        self.next_btn.pack(side='left', padx=(4, 10))
+        self.next_btn.pack(side='left', padx=(2, 10))
         self.save_btn = ttk.Button(top, style='Accent.TButton', text='Save', command=self.save)
         self.save_btn.pack(side='right')
         self.revert_btn = ttk.Button(top, text='Revert', command=self.revert)
@@ -332,9 +332,8 @@ class ScanSettingsScreen(Screen):
         for m, text in MODES:
             self.mode_btns[m] = ttk.Radiobutton(t, text=text, value=m, variable=self.v_mode, command=self._mode_changed)
             self.mode_btns[m].pack(side='left', padx=(0, 4))
-        for text, command in (('+', lambda: self.zoomer.zoom_by(STEP)), ('Fit', lambda: self.zoomer.zoom_to(None)),
-                              ('\u2212', lambda: self.zoomer.zoom_by(1 / STEP))):
-            ttk.Button(t, text=text, width=max(2, len(text)), command=command).pack(side='right', padx=(4, 0))
+        for b in reversed(zoom_buttons(t, lambda: self.zoomer.zoom_by(1 / STEP), lambda: self.zoomer.zoom_by(STEP), lambda: self.zoomer.zoom_to(None))):
+            b.pack(side='right', padx=(2, 0))
 
     def _show_legend(self):
         on = self.v_found.get()

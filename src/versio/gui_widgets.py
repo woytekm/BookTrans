@@ -29,69 +29,70 @@ CLASS_LABELS = {'auto': 'corrected automatically', 'uncertain': 'uncertain: plea
 # Colour schemes.  Nothing else in the GUI hard-codes a colour (a test checks that).  gui_theme.set_scheme changes the scheme while
 # the program runs by replacing colours, so within a scheme each name needs a colour of its own.
 # TITLE (the name of the project) goes with ACCENT, in softness and strength, but has another hue.
+# FOOT_BG, the ground of the two status lines, is as quiet as PANEL but has a hue of its own beside that of the scheme.
 SCHEMES = {
     'ink': dict(
         RAIL='#010101', BG='#0c0c0c', PANEL='#242424', HOVER='#303030', OFF='#121212', FIELD='#171717', BORDER='#2d2d2d', LINE='#5a5956',
         FG='#ececea', MUTED='#9a9993', SEL_BG='#4a3228', SEL_FG='#fff8f4', CANVAS_BG='#050505',
         ACCENT='#d97757', ACCENT_HOVER='#e58b6d', ON_ACCENT='#1a0d07', TITLE='#86c5c1',
         OK='#7fb685', WARN='#e0a94a', FAIL='#ef7d74', TINT_ATTENTION='#3b1c1a', TINT_WATCH='#33290f', FIND_BG='#5d4e12', FIND_CUR_BG='#94530f',
-        INFO_BG='#141414', LOGO_BOOK='#cbcac6', LOGO_LEFT='#eddc9a', LOGO_RIGHT='#8fcaf0', LOGO_ARROW='#8385f5',
+        INFO_BG='#141414', FOOT_BG='#2b1e1a', LOGO_BOOK='#cbcac6', LOGO_LEFT='#eddc9a', LOGO_RIGHT='#8fcaf0', LOGO_ARROW='#8385f5',
         JSON_KEY='#7fb4e6', JSON_STR='#90c997', JSON_NUM='#e5a663', JSON_LIT='#bd96dc'),
     'graphite': dict(
         RAIL='#181818', BG='#1f1f1f', PANEL='#333334', HOVER='#3e3e40', OFF='#252525', FIELD='#282829', BORDER='#3a3a3b', LINE='#6a6a6c',
         FG='#e2e2e2', MUTED='#a3a3a3', SEL_BG='#1d4a75', SEL_FG='#ffffff', CANVAS_BG='#161616',
         ACCENT='#4ea1f3', ACCENT_HOVER='#6fb4f7', ON_ACCENT='#04182b', TITLE='#e6b795',
         OK='#73c08a', WARN='#e2b04f', FAIL='#f58078', TINT_ATTENTION='#4a2528', TINT_WATCH='#453a1c', FIND_BG='#6b5a12', FIND_CUR_BG='#8f4f0c',
-        INFO_BG='#262627', LOGO_BOOK='#cccccd', LOGO_LEFT='#ecdb98', LOGO_RIGHT='#92cbf2', LOGO_ARROW='#8f91f5',
+        INFO_BG='#262627', FOOT_BG='#29333e', LOGO_BOOK='#cccccd', LOGO_LEFT='#ecdb98', LOGO_RIGHT='#92cbf2', LOGO_ARROW='#8f91f5',
         JSON_KEY='#6db7fe', JSON_STR='#8fd694', JSON_NUM='#f0a860', JSON_LIT='#c893eb'),
     'sage': dict(
         RAIL='#232525', BG='#2b2d2d', PANEL='#3d4040', HOVER='#474a4a', OFF='#303333', FIELD='#343737', BORDER='#464949', LINE='#7b7f7e',
         FG='#edefee', MUTED='#b0b4b2', SEL_BG='#46614e', SEL_FG='#fdfdfc', CANVAS_BG='#202222',
         ACCENT='#9cc4a4', ACCENT_HOVER='#b0d2b7', ON_ACCENT='#132117', TITLE='#e2b1bf',
         OK='#83cf9a', WARN='#e8b95c', FAIL='#f7958e', TINT_ATTENTION='#4c3434', TINT_WATCH='#453f2d', FIND_BG='#6b5c1c', FIND_CUR_BG='#8a5217',
-        INFO_BG='#323535', LOGO_BOOK='#d4d4d4', LOGO_LEFT='#eedd9c', LOGO_RIGHT='#96cdf3', LOGO_ARROW='#9b9df7',
+        INFO_BG='#323535', FOOT_BG='#36453a', LOGO_BOOK='#d4d4d4', LOGO_LEFT='#eedd9c', LOGO_RIGHT='#96cdf3', LOGO_ARROW='#9b9df7',
         JSON_KEY='#8cc4f4', JSON_STR='#9bd8a2', JSON_NUM='#efb578', JSON_LIT='#cda6ee'),
     'sand': dict(
         RAIL='#252423', BG='#2e2d2b', PANEL='#403e3c', HOVER='#4a4845', OFF='#343230', FIELD='#383634', BORDER='#494744', LINE='#7f7c78',
         FG='#f0eeeb', MUTED='#b5b2ad', SEL_BG='#6b5739', SEL_FG='#fdfdfc', CANVAS_BG='#222120',
         ACCENT='#d3b68e', ACCENT_HOVER='#dfc6a4', ON_ACCENT='#241a0c', TITLE='#a3bfe0',
         OK='#83cf9a', WARN='#e8b95c', FAIL='#f7958e', TINT_ATTENTION='#4c3434', TINT_WATCH='#453f2d', FIND_BG='#6b5c1c', FIND_CUR_BG='#8a5217',
-        INFO_BG='#353331', LOGO_BOOK='#d4d4d4', LOGO_LEFT='#eedd9c', LOGO_RIGHT='#96cdf3', LOGO_ARROW='#9a9cf6',
+        INFO_BG='#353331', FOOT_BG='#4a4033', LOGO_BOOK='#d4d4d4', LOGO_LEFT='#eedd9c', LOGO_RIGHT='#96cdf3', LOGO_ARROW='#9a9cf6',
         JSON_KEY='#8ec2f0', JSON_STR='#a0d6a0', JSON_NUM='#eeb880', JSON_LIT='#cfa9ea'),
     'ocean': dict(
         RAIL='#0f1b28', BG='#142231', PANEL='#22374b', HOVER='#2b435a', OFF='#182939', FIELD='#1a2c3d', BORDER='#2c4156', LINE='#5b7690',
         FG='#dde7f0', MUTED='#96aabc', SEL_BG='#2a587f', SEL_FG='#f7fbff', CANVAS_BG='#0c1620',
         ACCENT='#7fb4dc', ACCENT_HOVER='#99c5e6', ON_ACCENT='#0a1a28', TITLE='#e8c3a4',
         OK='#82c29a', WARN='#dfb566', FAIL='#f0938c', TINT_ATTENTION='#46303b', TINT_WATCH='#3f3b2f', FIND_BG='#66591f', FIND_CUR_BG='#8a551a',
-        INFO_BG='#1b2e40', LOGO_BOOK='#ccd3da', LOGO_LEFT='#ecdc9e', LOGO_RIGHT='#93cbee', LOGO_ARROW='#8e93f6',
+        INFO_BG='#1b2e40', FOOT_BG='#1a3c47', LOGO_BOOK='#ccd3da', LOGO_LEFT='#ecdc9e', LOGO_RIGHT='#93cbee', LOGO_ARROW='#8e93f6',
         JSON_KEY='#84bef0', JSON_STR='#96d0a2', JSON_NUM='#e6b073', JSON_LIT='#c3a3e6'),
     'indigo': dict(
         RAIL='#14162a', BG='#1a1d35', PANEL='#2c3052', HOVER='#373c63', OFF='#1f233d', FIELD='#222642', BORDER='#353a5a', LINE='#686e9a',
         FG='#e2e4f3', MUTED='#a2a6c5', SEL_BG='#414a8e', SEL_FG='#fafaff', CANVAS_BG='#101224',
         ACCENT='#98a3ee', ACCENT_HOVER='#aeb7f4', ON_ACCENT='#10132e', TITLE='#edbcab',
         OK='#85c3a0', WARN='#e0b76a', FAIL='#f29794', TINT_ATTENTION='#4a2c44', TINT_WATCH='#423b36', FIND_BG='#685a22', FIND_CUR_BG='#8c541d',
-        INFO_BG='#23273f', LOGO_BOOK='#cfd1dc', LOGO_LEFT='#eddda1', LOGO_RIGHT='#98c8f2', LOGO_ARROW='#8384fa',
+        INFO_BG='#23273f', FOOT_BG='#372d55', LOGO_BOOK='#cfd1dc', LOGO_LEFT='#eddda1', LOGO_RIGHT='#98c8f2', LOGO_ARROW='#8384fa',
         JSON_KEY='#8fbdf5', JSON_STR='#98d1a8', JSON_NUM='#e8b27a', JSON_LIT='#caa8ee'),
     'lagoon': dict(
         RAIL='#0d1e22', BG='#12272c', PANEL='#1f3b42', HOVER='#294950', OFF='#162d33', FIELD='#183137', BORDER='#2a464d', LINE='#587c84',
         FG='#dbe9ea', MUTED='#93aeb2', SEL_BG='#1f5d68', SEL_FG='#f5fefe', CANVAS_BG='#0a181b',
         ACCENT='#72bfc4', ACCENT_HOVER='#8dced2', ON_ACCENT='#062023', TITLE='#e6bda8',
         OK='#86c795', WARN='#ddb765', FAIL='#ee938a', TINT_ATTENTION='#453236', TINT_WATCH='#3b3d2a', FIND_BG='#5f5a1e', FIND_CUR_BG='#87571a',
-        INFO_BG='#193339', LOGO_BOOK='#cbd5d5', LOGO_LEFT='#eadc9c', LOGO_RIGHT='#8fcfe6', LOGO_ARROW='#8a90f4',
+        INFO_BG='#193339', FOOT_BG='#1c384c', LOGO_BOOK='#cbd5d5', LOGO_LEFT='#eadc9c', LOGO_RIGHT='#8fcfe6', LOGO_ARROW='#8a90f4',
         JSON_KEY='#7fc3e4', JSON_STR='#9bd29d', JSON_NUM='#e4b171', JSON_LIT='#c2a6e2'),
     'dusk': dict(
         RAIL='#1b1829', BG='#221f33', PANEL='#38334f', HOVER='#443e5f', OFF='#28243b', FIELD='#2a2640', BORDER='#403a59', LINE='#756d96',
         FG='#e8e4f1', MUTED='#ada6c3', SEL_BG='#58498a', SEL_FG='#fcfaff', CANVAS_BG='#15121f',
         ACCENT='#b5a1e3', ACCENT_HOVER='#c6b6ec', ON_ACCENT='#1a1230', TITLE='#e6c59f',
         OK='#8ac4a0', WARN='#e2b86e', FAIL='#f39a98', TINT_ATTENTION='#502e44', TINT_WATCH='#473d38', FIND_BG='#6b5a24', FIND_CUR_BG='#8c531f',
-        INFO_BG='#2b2741', LOGO_BOOK='#d2cfda', LOGO_LEFT='#eedda4', LOGO_RIGHT='#9cc8f0', LOGO_ARROW='#8b86f8',
+        INFO_BG='#2b2741', FOOT_BG='#432d4b', LOGO_BOOK='#d2cfda', LOGO_LEFT='#eedda4', LOGO_RIGHT='#9cc8f0', LOGO_ARROW='#8b86f8',
         JSON_KEY='#96bdf2', JSON_STR='#9ad1aa', JSON_NUM='#e9b37e', JSON_LIT='#cfaaee'),
     'paper': dict(
         RAIL='#ece8df', BG='#faf8f3', PANEL='#e9e4d9', HOVER='#dfd9cb', OFF='#f3f0e8', FIELD='#fffefc', BORDER='#d8d2c4', LINE='#a39d8f',
         FG='#23221f', MUTED='#65625a', SEL_BG='#8f4427', SEL_FG='#fffffd', CANVAS_BG='#e4dfd3',
         ACCENT='#b5532f', ACCENT_HOVER='#9c4425', ON_ACCENT='#fffffe', TITLE='#1d6a70',
         OK='#2f7d46', WARN='#8a5b00', FAIL='#b83a30', TINT_ATTENTION='#f8dcd6', TINT_WATCH='#f7eac6', FIND_BG='#f6e27a', FIND_CUR_BG='#f3b45c',
-        INFO_BG='#f1ede3', LOGO_BOOK='#8a877f', LOGO_LEFT='#a37a12', LOGO_RIGHT='#2b7fb0', LOGO_ARROW='#4a46c4',
+        INFO_BG='#f1ede3', FOOT_BG='#f5e8dd', LOGO_BOOK='#8a877f', LOGO_LEFT='#a37a12', LOGO_RIGHT='#2b7fb0', LOGO_ARROW='#4a46c4',
         JSON_KEY='#1f5f9e', JSON_STR='#2e7541', JSON_NUM='#96540f', JSON_LIT='#7a3fa3')}
 SCHEME_TITLES = {'ink': 'Ink', 'graphite': 'Graphite', 'sage': 'Sage', 'sand': 'Sand', 'ocean': 'Ocean', 'indigo': 'Indigo', 'lagoon': 'Lagoon', 'dusk': 'Dusk', 'paper': 'Paper'}
 DEFAULT_SCHEME = 'ink'
@@ -258,6 +259,13 @@ def rounded_box(size, fill, line=None, width=1, radius=6, inset=0):
     ImageDraw.Draw(im).rounded_rectangle((inset * K, inset * K, (w - inset) * K - 1, (h - inset) * K - 1), radius * K,
                                          fill=fill, outline=line, width=width * K if line else 0)
     return im.resize(size, Image.LANCZOS)
+
+
+def rounded_ground(canvas, w, h, colour, r=9):
+    """A rounded box over a whole canvas, below what is drawn after it."""
+    pts = [(0, r), (0, r), (0, 0), (r, 0), (r, 0), (w - r, 0), (w - r, 0), (w, 0), (w, r), (w, r),
+           (w, h - r), (w, h - r), (w, h), (w - r, h), (w - r, h), (r, h), (r, h), (0, h), (0, h - r), (0, h - r)]
+    return canvas.create_polygon([v for p in pts for v in p], smooth=True, width=0, fill=colour, tags='ground')
 
 
 def copy_to_clipboard(widget, text):

@@ -241,6 +241,10 @@ Apply to text, Translate, Render*, then *Scan settings, Glossary, Settings*; als
 says what the files show: a number of things to do, a dot for the next step without a number, a tick for a finished one, dimmed when it
 waits for another step, a turning arc while its program runs (`MainWindow._running_step`); name and remark appear on hover. The icons are
 a font (`gui_icons.py`, `assets/versio_icons.ttf`); without it the bar shows numbers.
+The buttons for pages and zoom (0.156) are icons of the same font: `gui_icons.page_buttons`, `zoom_buttons`; name and key on hover.
+
+**The start page** (0.156, `gui_recent.py`; `MainWindow.show_welcome`): without an open project, *New project*, *Open project* and the recent
+projects with name and folder, the same list as *File › Open recent*.
 **The page** (`gui_pages.PagePicture`) is the first tab beside the list, with the marks of the correction; before the first run
 it shows the selected scan. Search, *Copy JSON* and the explanation stand below the JSON tabs only.
 
@@ -256,6 +260,7 @@ there). While a program runs, row 2 has a wheel, what it is doing, a progress ba
 that for a few seconds. A click opens all figures, with the folders, and the last messages as text to copy. How far a run is comes from its log
 (`progress.py`; a new or changed log line of a program may need a change there); without a known share only the wheel turns. The time left is
 only given when equal pieces were timed in the same run. In the corner the logo, whose arrow lights up while something runs.
+Each row has a rounded ground in `FOOT_BG`, a colour of the scheme with a hue of its own (0.156); without a project the rows show the version and a hint.
 
 **States of the steps.** Out of date are: scans that are new or have new settings (1); edits or
 decisions newer than `document.corrected.json` (3); texts without a translation or translated from another wording (4); missing page
@@ -345,7 +350,7 @@ at the end of a page can still go on on the next page. Boxes are stored as fract
 Beside the type is the direction (0.126, `turn`): *runs: auto* reads a high and narrow area turned as well and keeps the better reading; *across*, *up* and *down* are final.
 Then the font (0.138, `face`: *as the book*, *Antiqua*, *Fraktur*): the area is read with the OCR language of that typeface (`typeface.lang_as`), whatever
 the book is read with; without its data the area is read like the book, with a warning. Entries of a contents page have no font of their own.
-*◀ Prev* / *Next ▶* or PageUp / PageDown go through the scans.
+The two arrows or PageUp / PageDown go through the scans.
 *Strong markings* (0.137, off at first, remembered for all projects as `strong_blocks`) draws what was found with solid lines in `FOUND_COLORS`, by
 `areas.block_class`: the kind the block has in the finished document, or, where it is not there (no finished run, a block joined to another), the type
 stage 2 gave it; *Not translated* is a text with `translation_status: exclude`. The legend is shown with it; without *Show what was found* the tick is inactive.
@@ -449,7 +454,7 @@ resolution, *book.pdf*, then `render.py` as a subprocess -> `<project>/render/`;
 of earlier renders that are no page of the book any more are removed (`render.remove_old_pages`).
 
 **Correct words** (a screen since 0.142, before that a window per page; `gui_correction.CorrectionScreen`): one page at a time, the one selected
-in the page list; *◀ Prev* / *Next ▶* or PageUp / PageDown go through the pages and the list follows. Unsaved text is asked about before
+in the page list; the two arrows or PageUp / PageDown go through the pages and the list follows. Unsaved text is asked about before
 another page is shown, and the screen keeps its page, zoom and unsaved text while another screen is shown.
 1. *At the left*: the page with its marks as translucent boxes in the colours of their classes (PIL-composited, since a Tk canvas has no alpha).
    What is under the pointer (token, rule or reason, candidates) is said in the foot; a click takes the word into the panel, a right click has the
@@ -548,6 +553,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui_widgets.py` | no | colours, `JsonView` (read-only JSON with colouring and search), `run_async`, helpers |
 | `gui_rail.py`, `gui_icons.py` | no | the bar at the left; its icons as a font |
 | `gui_screen.py` | no | `Screen`: a screen of the main window |
+| `gui_recent.py` | no | the recent projects on the start page |
 | `gui_foot.py` | no | the foot: figures, messages, progress, the logo |
 | `progress.py` | yes | how far a program is, from the lines it logs |
 | `gui_pages.py` | no | the picture of the selected page in the main window |

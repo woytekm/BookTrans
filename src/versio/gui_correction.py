@@ -26,6 +26,7 @@ import forward
 import ocr_decisions
 import unit_edits
 from gui_foot import Fact
+from gui_icons import page_buttons, zoom_buttons
 from gui_screen import Screen
 from gui_word import WordPanel
 from gui_widgets import (debug_events, CANVAS_BG, CLASS_COLORS, CLASS_LABELS, FIND_CUR_BG, MAC, MOD, MOD_LABEL, MUTED, NOTE_FG, SEL_BG,
@@ -115,10 +116,9 @@ class CorrectionScreen(Screen):
 
         top = ttk.Frame(self, padding=(18, 0, 14, 8))
         top.pack(fill='x')
-        self.prev_btn = ttk.Button(top, text='\u25c0 Prev', width=7, command=lambda: self.go(-1))
+        self.prev_btn, self.next_btn = page_buttons(top, self.go)
         self.prev_btn.pack(side='left')
-        self.next_btn = ttk.Button(top, text='Next \u25b6', width=7, command=lambda: self.go(1))
-        self.next_btn.pack(side='left', padx=(4, 10))
+        self.next_btn.pack(side='left', padx=(2, 10))
         self.save_btn = ttk.Button(top, style='Accent.TButton', text='Save', command=self.save)
         self.save_btn.pack(side='right')
         self.revert_btn = ttk.Button(top, text='Revert', command=self.revert)
@@ -144,9 +144,8 @@ class CorrectionScreen(Screen):
         pan.add(left, weight=1)
         zb = ttk.Frame(left, padding=(0, 6, 8, 2))
         zb.pack(side='bottom', fill='x')
-        for text, width, command in (('\u2212', 2, lambda: self.zoom_by(1 / ZOOM_STEP)), ('+', 2, lambda: self.zoom_by(ZOOM_STEP)),
-                                     ('Fit', 3, self.zoom_fit), ('100%', 5, lambda: self.set_zoom(1.0))):
-            ttk.Button(zb, text=text, width=width, command=command).pack(side='left', padx=(0, 4))
+        for b in zoom_buttons(zb, lambda: self.zoom_by(1 / ZOOM_STEP), lambda: self.zoom_by(ZOOM_STEP), self.zoom_fit, lambda: self.set_zoom(1.0)):
+            b.pack(side='left', padx=(0, 2))
         ttk.Label(zb, text='pinch or %s + wheel: zoom   drag: move' % MOD_LABEL, foreground=MUTED).pack(side='left', padx=(8, 0))
         box = ttk.Frame(left, padding=(0, 0, 8, 0))
         box.pack(fill='both', expand=True)

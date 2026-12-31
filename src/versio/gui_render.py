@@ -27,6 +27,7 @@ import view_state
 from project import ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
+from gui_icons import page_buttons, zoom_buttons
 from gui_move import MoveTab
 from gui_zoom import PageZoom
 from gui_textblock import TextBlockWindow
@@ -178,10 +179,9 @@ class RenderWindow(tk.Toplevel):
     def _build(self):
         top = ttk.Frame(self, padding=(10, 8, 10, 4))
         top.pack(fill='x')
-        self.prev_btn = ttk.Button(top, text='◀ Prev', width=7, command=lambda: self.go(-1))
+        self.prev_btn, self.next_btn = page_buttons(top, self.go)
         self.prev_btn.pack(side='left')
-        self.next_btn = ttk.Button(top, text='Next ▶', width=7, command=lambda: self.go(1))
-        self.next_btn.pack(side='left', padx=(4, 10))
+        self.next_btn.pack(side='left', padx=(2, 10))
         self.head = ttk.Label(top, text='', font=('TkDefaultFont', 12, 'bold'))
         self.head.pack(side='left')
         self.render_btn = ttk.Button(top, style='Accent.TButton', text='Render book…', command=self.render_book)
@@ -195,10 +195,9 @@ class RenderWindow(tk.Toplevel):
         for key, label in VIEWS:
             ttk.Radiobutton(bar, text=label, value=key, variable=self.view, command=self.redraw).pack(side='left', padx=(0, 8))
         ttk.Separator(bar, orient='vertical').pack(side='left', fill='y', padx=8)
-        ttk.Button(bar, text='−', width=3, command=lambda: self.zoom_by(1 / ZOOM_STEP)).pack(side='left')
-        ttk.Button(bar, text='+', width=3, command=lambda: self.zoom_by(ZOOM_STEP)).pack(side='left', padx=4)
-        ttk.Button(bar, text='Fit', width=4, command=lambda: self.set_zoom(None)).pack(side='left')
-        ttk.Button(bar, text='100%', width=5, command=lambda: self.set_zoom(1.0)).pack(side='left', padx=4)
+        for b in zoom_buttons(bar, lambda: self.zoom_by(1 / ZOOM_STEP), lambda: self.zoom_by(ZOOM_STEP), lambda: self.set_zoom(None),
+                              lambda: self.set_zoom(1.0)):
+            b.pack(side='left', padx=(0, 2))
         self.zoom_lbl = ttk.Label(bar, text='', foreground=MUTED, width=10)
         self.zoom_lbl.pack(side='left', padx=6)
         ttk.Checkbutton(bar, text='blocks', variable=self.show_blocks, command=self._overlay).pack(side='left', padx=(8, 0))

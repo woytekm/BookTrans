@@ -26,6 +26,7 @@ from gui_icons import ARCS, ICONS                          # noqa: E402
 OUT = ROOT / 'assets' / 'versio_icons.ttf'
 UNIT = 1000                                          # font units for the field of 24
 WIDTH = 1.5                                          # of the lines, on the field of 24
+BOLD = {'check': 2.4, 'back': 2.6, 'forward': 2.6}    # icons with thicker lines
 PATHS = {                                            # lines; an icon can also have a letter (LETTERS), thinner lines (FINE) and sparks (SPARKS)
     'pipeline': 'M4.5 3.5v17M1.7 17.6 4.5 20.5 7.3 17.6M11.5 2.8h8.5v4.4h-8.5zM11.5 9.8h8.5v4.4h-8.5zM11.5 16.8h8.5v4.4h-8.5zM15.75 7.2v2.6M15.75 14.2v2.6',
     'correct': 'M15.5 6h6.5M15.5 10h4M21.8 13.6l-5.4 5.4-2.5.7.7-2.5 5.4-5.4z',
@@ -37,6 +38,12 @@ PATHS = {                                            # lines; an icon can also h
     'glossary': 'M5 18.5V5A1.5 1.5 0 0 1 6.5 3.5H19V17H6.5A1.5 1.5 0 0 0 5 18.5 2 2 0 0 0 7 20.5h12V17M9 7.5h6',
     'settings': 'M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
     'check': 'M5 12.5 10 17.5 19.5 7',
+    'back': 'M20 12H4.5M11 5.5 4.5 12 11 18.5',
+    'forward': 'M4 12h15.5M13 5.5 19.5 12 13 18.5',
+    'zoom_out': 'M3.8 10.4a6.6 6.6 0 1 0 13.2 0a6.6 6.6 0 1 0-13.2 0M15.2 15.2 20.5 20.5M7.6 10.4h5.6',
+    'zoom_in': 'M3.8 10.4a6.6 6.6 0 1 0 13.2 0a6.6 6.6 0 1 0-13.2 0M15.2 15.2 20.5 20.5M7.6 10.4h5.6M10.4 7.6v5.6',
+    'zoom_fit': 'M3.5 8.5v-5h5M15.5 3.5h5v5M20.5 15.5v5h-5M8.5 20.5h-5v-5M8.5 7.5h7v9h-7z',
+    'zoom_full': 'M4.8 8 7.6 6V18M16.4 8 19.2 6V18M12.2 9.8h.01M12.2 14.6h.01',
 }
 
 
@@ -172,7 +179,7 @@ def main():
     fb = FontBuilder(UNIT, isTTF=True)
     fb.setupGlyphOrder(names)
     fb.setupCharacterMap({ord(c): n for n, c in ICONS.items()})
-    fb.setupGlyf({'.notdef': TTGlyphPen(None).glyph(), **{n: glyph(n, 2.4 if n == 'check' else WIDTH) for n in ICONS}})
+    fb.setupGlyf({'.notdef': TTGlyphPen(None).glyph(), **{n: glyph(n, BOLD.get(n, WIDTH)) for n in ICONS}})
     glyphs = fb.font['glyf']                         # the margin at the left is part of the drawing
     fb.setupHorizontalMetrics({n: (UNIT, getattr(glyphs[n], 'xMin', 0)) for n in names})
     fb.setupHorizontalHeader(ascent=UNIT, descent=0)
