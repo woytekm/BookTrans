@@ -114,10 +114,16 @@ def clean_text(r):
     return ' '.join(ln['text'] for ln in unit_lines(r)) if r.get('lines') else r.get('text', '')
 
 
+def _at_edge(r, page):
+    """The region touches the left or the right edge of the page (within 2 % of its width)."""
+    w = page.get('width')
+    return bool(w) and (r['bbox'][0] <= .02 * w or r['bbox'][2] >= .98 * w)
+
+
 def mark_noise(page, lex=None):
     """Regions that are scan noise, not text: fewer than 3 letters once stray marks are removed (``|``, ``N``, a
-    figure or page number), or a "paragraph" narrower than a quarter of the page's widest paragraph (a strip at the
-    page edge).  They get ``translation_status: exclude`` (``exclude_reason: noise``): no unit, nothing to translate;
+    figure or page number), or a "paragraph" narrower than a quarter of the page's widest paragraph without a readable word or at
+    the edge of the page (a strip of the facing one).  They get ``translation_status: exclude`` (``exclude_reason: noise``): no unit, nothing to translate;
     the renderer keeps their pixels inside the text column and drops them outside.
 
     Then regions with not one readable word (``readable.unreadable``: dirt, paper texture, a blank page's speckle read
@@ -132,6 +138,9 @@ def mark_noise(page, lex=None):
         if (r.get('page_ref') or r.get('marked')) and letters:   # an entry of a table of contents, a marked area: however short
             continue
         narrow = r.get('type') == 'paragraph' and widest and region_width(r) < 0.25 * widest
+        if narrow and RD.judgeable(r) and not _at_edge(r, page):   # a short title that was read well is text
+            lex = lex if lex is not None else RD.lexicon()
+            narrow = RD.unreadable(r, lex)
         if letters < 3 or narrow:
             r['translation_status'] = 'exclude'
             r['exclude_reason'] = 'noise'
@@ -223,6 +232,18 @@ def continues(prev, nxt, same_page=False, right=None):
                                                                  and _one_size(prev, nxt)))
 
 
+def _names_picture(r, page):
+    """The heading stands close under or beside a picture: it names that, and the text of the page before may go on below."""
+    x1, y1, x2, y2 = r['bbox']
+    near = 2.2 * (_glyph(r) or 14)
+    for q in page['regions']:
+        if q.get('type') == 'illustration' and q['bbox'][1] < y1:
+            a, b, c, d = q['bbox']
+            if max(a - x2, x1 - c) <= near and y1 - d <= near:
+                return True
+    return False
+
+
 def runs_on(prev, nxt, page, right=None):
     """The last paragraph of a page goes on with ``nxt``, the first of a later page (``page``), although ``nxt`` starts
     with a capital: the sentence is not finished, the last line is full, both are set in the same size, and nothing on
@@ -244,7 +265,7 @@ def runs_on(prev, nxt, page, right=None):
     if len(ls) >= 3 and ls[0]['bbox'][0] - min(ln['bbox'][0] for ln in ls[1:]) > 0.8 * (b or 14):
         return False
     top = nxt['bbox'][1]
-    return not any(r['type'] == 'heading' and r.get('translation_status') == 'translate' and r['bbox'][1] < top
+    return not any(r['type'] == 'heading' and r.get('translation_status') == 'translate' and r['bbox'][1] < top and not _names_picture(r, page)
                    for r in page['regions'])
 
 

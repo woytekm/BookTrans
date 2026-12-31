@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = '0.156'
+__version__ = '0.157'
 
 # The last pull request that changed what stages 1-3 make of a scan (lines, regions, OCR text).  Raise it with such a
 # change: the run window then says that the finished scans of a book were read by an older version.
@@ -30,6 +30,10 @@ SEES_SHADE = (0, 136)
 # The first version that leaves the last line of a paragraph near the bottom margin in the text (before, its low word boxes could make
 # it a footnote).  Only the scans with such a line (``footnotes.cut_off``) are worth reading again for it.
 KEEPS_LAST_LINE = (0, 155)
+
+# The first version that looks for text it missed (``stray.py``) and takes a title in larger letters for one.  Only the scans with ink that
+# belongs to nothing, or with such a title in a paragraph (``stray.missed``), are worth reading again for it.
+FINDS_STRAY = (0, 157)
 
 REPO_URL = 'https://github.com/woytekm/booktrans'
 HERE = Path(__file__).resolve().parent

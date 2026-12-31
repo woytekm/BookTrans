@@ -12,6 +12,7 @@ import footnotes
 import illustrations
 import picture_numbers
 import scan_settings
+import stray
 import typeface
 import version
 
@@ -149,11 +150,20 @@ def _cut_off(book_dir):
     return _found_in(book_dir, _CUT, footnotes.cut_off)
 
 
+_STRAY = {}               # document.json -> (its time and size, the scans stray.missed found in it)
+
+
+def _missed_text(book_dir):
+    """The scans of the finished book where text that stands alone may have been missed."""
+    return _found_in(book_dir, _STRAY, lambda doc: stray.missed(doc, book_dir))
+
+
 def outdated_why(book_dir, stems):
     """{scan: why it is ``outdated``}: ``version`` (read by an older reading), ``data`` (read by the present one, but before the
     better data for Fraktur were installed), ``shade`` (a dark corner of the sheet was taken for a picture), ``line`` (the last line of a
-    paragraph was taken for a footnote) or ``caption`` (it has a
-    picture without a caption, and was read before the program looked again under such pictures)."""
+    paragraph was taken for a footnote), ``caption`` (it has a
+    picture without a caption, and was read before the program looked again under such pictures) or ``text`` (text that stands alone may
+    have been missed, or a title was taken for a paragraph)."""
     better = typeface.have_words() and typeface.load(book_dir).get('lang') == typeface.LANGS[typeface.FRAKTUR]
     out, bare = {}, _without_caption(book_dir)
     shaded = None
@@ -175,6 +185,8 @@ def outdated_why(book_dir, stems):
                     out[stem] = 'line'
                 elif stem in bare and by < version.LOOKS_AGAIN:
                     out[stem] = 'caption'
+                elif by < version.FINDS_STRAY and stem in _missed_text(book_dir):    # looks at the pages, too
+                    out[stem] = 'text'
         except (OSError, ValueError, KeyError, TypeError):
             made = 0
         if made < version.READING:
