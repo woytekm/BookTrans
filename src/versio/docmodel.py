@@ -224,8 +224,15 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
                        'bbox': box, 'crop_bbox': box, 'file': 'figures/' + fn})
     boxes = [b['bbox'] for b in blocks] + [b['leader']['bbox'] for b in blocks if b.get('leader')] \
         + [b['initial']['bbox'] for b in blocks if b.get('initial')]
-    marks = [] if picture else [m for m in find_marks(page_img, boxes, content_area, layout_cols)
-             if not (margins and page['side'] in ('L', 'R') and _off_page(m['bbox'], margins, w, h))]
+    def marks_around(content):
+        return [m for m in find_marks(page_img, boxes, content, layout_cols)
+                if not (margins and page['side'] in ('L', 'R') and _off_page(m['bbox'], margins, w, h))]
+    marks = [] if picture else marks_around(content_area)
+    if not picture and not any(m['role'] == 'page_mark' for m in marks):
+        # dirt that was read as text and left out is not where the page ends: the page number may stand above it
+        real = [r for r in regions if r.get('exclude_reason') not in ('noise', 'unreadable')]
+        if real and len(real) < len(regions):
+            marks += [m for m in marks_around(union(real + page.get('illustrations', []))) if m['role'] == 'page_mark']
     for k, m in enumerate(marks, 1):
         fn = '%s_%s_%02d.png' % (stem, m['role'], k)
         _save_crop(page_img, full_img, f, m['bbox'], fig_dir / fn)

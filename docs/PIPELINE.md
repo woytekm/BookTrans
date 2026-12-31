@@ -60,6 +60,9 @@ This document distinguishes the intended pipeline from the currently implemented
    Up to four lines right under a picture that begin with a figure number (`captions.PICTURE_NO`: *Abb. 16*) are a caption at any size
    (`stage2.named_captions`, 0.121): on a page of pictures the captions set the "body" size. A picture between two lines ends the
    paragraph (`stage2.picture_between`).
+   **Low lines near the bottom** (0.155, `stage2.text_near_the_margin`): the height of a line is the median of its word boxes and depends on its words
+   (*das* is lower than *auch*), so the short last line of a paragraph could pass for a note. One that follows the text at its normal distance, has no
+   note mark and small letters of the same height (`letter_height`, measured on the ink; notes have 0.82 to 0.89 of the text's) stays in the text.
    **Footnotes** (`stage2.mark_foot_notes`): besides small lines in the bottom 18 % of the page, a run of smaller lines
    (< 0.9x body, the first at least 4 body heights wide) at the foot of a column - nothing body-sized below it in the
    column - set off from the text above by more than one body height. Under body text it counts anywhere on the page

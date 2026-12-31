@@ -376,7 +376,7 @@ checklist of the input folder's scans with their state, done / incomplete / new 
 *Keep finished spreads*). The warning line names the spreads and what a redo can invalidate: where a paragraph's
 German text comes out different it is translated again, its corrections are carried over (section 6), and Block-tab text edits
 (keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
-`stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there; or, since 0.127, a scan with a picture without a caption that was read before `version.LOOKS_AGAIN`, or, since 0.136, one with a "photograph" that is paper in shade, read before `version.SEES_SHADE`: `outdated_why`) the window opens with a question
+`stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there; or, since 0.127, a scan with a picture without a caption that was read before `version.LOOKS_AGAIN`, or, since 0.155, one where the last line of a paragraph was taken for a footnote (`footnotes.cut_off`), or, since 0.136, one with a "photograph" that is paper in shade, read before `version.SEES_SHADE`: `outdated_why`) the window opens with a question
 (`gui_run.OutdatedDialog`): *Redo them* selects *Redo changed pages*, *Cancel* changes
 nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.versio_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
 

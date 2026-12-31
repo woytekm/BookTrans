@@ -4,6 +4,7 @@ Stage 2 knows notes by letters clearly smaller than the text.  In many books the
 OCR's heights vary from line to line; the closer leading, the space above and the note mark are printed all the same.
 Used by stage 2 (a new reading) and by the layout (books read before)."""
 import re
+from pathlib import Path
 
 import numpy as np
 
@@ -16,6 +17,7 @@ SPACE = 0.5            # the least space between the text and the notes under it
 INDENT = 4.0             # x the height of its letters: a note that starts less than this from the edge is indented, not elsewhere
 DIGITS = '\u00b9\u00b2\u00b3\u2070-\u2079'                    # raised digits, for a regular expression: for Python they are letters
 RAISED = str.maketrans('\u00b9\u00b2\u00b3\u2070\u2074\u2075\u2076\u2077\u2078\u2079', '1230456789')
+FOOT = 0.82             # below this part of the page's height a line of low letters is taken for a note
 CLEAR = 0.3            # what notes that move down leave free above the page number or whatever stands under them
 
 
@@ -79,6 +81,13 @@ def first_note(lines):
     return None
 
 
+def close_under(tops, top):
+    """Does a line follow those with these ``tops`` at their normal distance?  None when that distance is not known."""
+    above = sorted(t for t in tops if t < top)
+    steps = [d for d in np.diff(above) if d > 5]
+    return top - above[-1] < GAP * float(np.median(steps)) if steps else None
+
+
 def goes_on(page, note):
     """Is this the last line of the text, taken for a note?  It starts with a small letter and was printed at the normal
     distance from the line above (a note that goes on from the page before has the space above it)."""
@@ -86,8 +95,25 @@ def goes_on(page, note):
         return False
     above = [ln['bbox'][1] for b in page['blocks'] if b.get('role') == 'paragraph' and overlap_x(b['bbox'], note['bbox'])
              for ln in b.get('lines') or [] if ln['bbox'][1] < note['bbox'][1]]
-    steps = [d for d in np.diff(sorted(above)) if d > 5]
-    return bool(steps) and note['lines'][0]['bbox'][1] - max(above) < GAP * float(np.median(steps))
+    return bool(close_under(above, note['lines'][0]['bbox'][1]))
+
+
+def cut_off(doc):
+    """The scans (file name without its ending) with a "footnote" that looks like the last line of the paragraph above it."""
+    out = set()
+    for page in doc['pages']:
+        for b in page['blocks']:
+            if b.get('role') != 'footnote_or_footer' or b['kind'] != 'text' or b.get('turn') or not b.get('lines') \
+                    or b['bbox'][1] <= FOOT * page['height']:
+                continue
+            first = b['lines'][0]
+            if MARK.match(first['text'].strip()) or sum(c.isalpha() for c in first['text']) < 3:
+                continue
+            above = [ln['bbox'][1] for o in page['blocks'] if o.get('role') == 'paragraph' and overlap_x(o['bbox'], b['bbox'])
+                     for ln in o.get('lines') or []]
+            if close_under(above, first['bbox'][1]):
+                out.add(Path(str(page.get('source_tiff') or '')).stem)
+    return out - {''}
 
 
 def flush(page):

@@ -1,6 +1,12 @@
 """Footnote classification in Stage 2: small lines at the foot of a column, wherever they start, one block per note."""
+import json
+
+import numpy as np
+
 import footnotes
+import spreads
 import stage2
+import version
 
 
 def line(y, text, h=12, x1=72, x2=642):
@@ -166,3 +172,68 @@ def test_the_notes_of_a_page_start_at_one_edge():
     out = {b['block_id']: b for b in footnotes.flush(page)['blocks']}
     assert [out[i]['bbox'][0] for i in 'abcde'] == [56.0, 56.0, 56.0, 320, 300]
     assert out['b']['anchor'] == 'left' and 'anchor' not in out['e'] and page['blocks'][1]['bbox'][0] == 83
+
+
+# ---------------------------------------------------------------- the last line of a paragraph near the bottom margin
+def paragraph_at_the_foot(last='land bis in ferne Zeiten das Beste künden.', step=22, h=14.5):
+    """Page 43 of a Fraktur book: nine lines of one size; the word boxes of the last one are lower, for want of long letters."""
+    ls = [dict(line(960 + 22 * i, 'schönen Wäldern, Auen und Hügeln des Lausitzer Landes %s' % 'abcdefgh'[i], h=17), word_count=9, uppercase_ratio=.1)
+          for i in range(8)]
+    return ls + [dict(line(960 + 22 * 7 + step, last, h=h, x2=388), word_count=8, uppercase_ratio=.1)]
+
+
+def types(lines, **kw):
+    out, _ = stage2.classify_lines(lines, [], 1380, **kw)
+    return [l['type'] for l in out]
+
+
+def test_the_last_line_of_a_paragraph_is_text_although_its_words_are_low():
+    assert set(types(paragraph_at_the_foot())) == {'body_line'}
+    two = paragraph_at_the_foot() + [dict(line(1158, 'und das zu guter Letzt.', h=14.5, x2=300), word_count=5, uppercase_ratio=0)]
+    assert set(types(two)) == {'body_line'}                                       # nor the line after it
+
+
+def test_a_low_line_with_space_above_or_a_mark_is_still_a_note():
+    assert types(paragraph_at_the_foot(step=45))[-1] == 'footnote_or_footer'
+    assert types(paragraph_at_the_foot('3) Knötel, Bilderkunde Schlesiens.'))[-1] == 'footnote_or_footer'
+
+
+def print_lines(lines, small, factor=3):
+    """A page on which every word is a row of small letters (``small`` px high in the last line, 10 elsewhere) and one tall one."""
+    img = np.full((1380 * factor, 972 * factor, 3), 225, np.uint8)
+    for ln in lines:
+        high, (x1, y1, x2, y2) = small if ln is lines[-1] else 10, map(int, ln['bbox'])
+        ln['words'] = [{'text': 'wort', 'bbox': [x, y1, x + 50, y2]} for x in range(x1, x2 - 50, 60)]
+        for w in ln['words']:
+            x, base = w["bbox"][0], y2 - 1
+            for k in range(6):
+                img[(base - high) * factor:base * factor, int(x + 8 * k) * factor:int(x + 8 * k + 4) * factor] = 40
+            img[(y1 + 1) * factor:base * factor, x * factor:(x + 3) * factor] = 40
+    return img
+
+
+def test_clearly_smaller_letters_make_a_note_without_space_above():
+    for small, want in ((10, 'body_line'), (8, 'footnote_or_footer')):
+        ls = paragraph_at_the_foot()
+        full = print_lines(ls, small)
+        assert types(ls, full=full, f=3.0)[-1] == want
+
+
+def test_only_scans_with_a_line_cut_off_are_offered_again(tmp_path):
+    def page(k, last):
+        ls = [dict(l, bbox=[int(v) for v in l['bbox']]) for l in paragraph_at_the_foot(**last)]
+        block = lambda i, role, own: {'block_id': 'p%d-%d' % (k, i), 'kind': 'text', 'role': role, 'lines': own, 'text': own[0]['text'],
+                                      'bbox': [72, own[0]['bbox'][1], 642, own[-1]['bbox'][3]]}
+        return {'page': k, 'height': 1380, 'width': 972, 'source_tiff': '%04d.tif' % k,
+                'blocks': [block(1, 'paragraph', ls[:-1]), block(2, 'footnote_or_footer', ls[-1:])]}
+    doc = {'pages': [page(1, {}), page(2, {'step': 45}), page(3, {'last': '3) Knötel, Bilderkunde.'}), page(4, {'last': '— .'})]}
+    assert footnotes.cut_off(doc) == {'0001'}
+    (tmp_path / 'document.json').write_text(json.dumps(doc), encoding='utf-8')
+    for s in ('0001', '0002'):
+        st = tmp_path / 'stages' / s
+        (st / 's3').mkdir(parents=True)
+        (st / 's3' / 'page_structure_stage3.json').write_text('{}')
+        (st / 'reading.json').write_text(json.dumps({'reading': version.READING, 'version': '0.154', 'fraktur_words': True}))
+    assert spreads.outdated_why(tmp_path, ['0001', '0002']) == {'0001': 'line'}
+    spreads.stamp_reading(tmp_path / 'stages' / '0001')
+    assert spreads.outdated_why(tmp_path, ['0001', '0002']) == {}

@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 
+import footnotes
 import illustrations
 import picture_numbers
 import scan_settings
@@ -140,9 +141,18 @@ def _in_shade(book_dir):
     return _found_in(book_dir, _SHADED, lambda doc: illustrations.shaded_pictures(doc, book_dir))
 
 
+_CUT = {}                 # document.json -> (its time and size, the scans footnotes.cut_off found in it)
+
+
+def _cut_off(book_dir):
+    """The scans of the finished book where the last line of a paragraph was taken for a footnote."""
+    return _found_in(book_dir, _CUT, footnotes.cut_off)
+
+
 def outdated_why(book_dir, stems):
     """{scan: why it is ``outdated``}: ``version`` (read by an older reading), ``data`` (read by the present one, but before the
-    better data for Fraktur were installed), ``shade`` (a dark corner of the sheet was taken for a picture) or ``caption`` (it has a
+    better data for Fraktur were installed), ``shade`` (a dark corner of the sheet was taken for a picture), ``line`` (the last line of a
+    paragraph was taken for a footnote) or ``caption`` (it has a
     picture without a caption, and was read before the program looked again under such pictures)."""
     better = typeface.have_words() and typeface.load(book_dir).get('lang') == typeface.LANGS[typeface.FRAKTUR]
     out, bare = {}, _without_caption(book_dir)
@@ -161,6 +171,8 @@ def outdated_why(book_dir, stems):
                     shaded = _in_shade(book_dir)                 # looks at pictures: only when a scan was read that long ago
                 if by < version.SEES_SHADE and stem in shaded:
                     out[stem] = 'shade'
+                elif by < version.KEEPS_LAST_LINE and stem in _cut_off(book_dir):
+                    out[stem] = 'line'
                 elif stem in bare and by < version.LOOKS_AGAIN:
                     out[stem] = 'caption'
         except (OSError, ValueError, KeyError, TypeError):

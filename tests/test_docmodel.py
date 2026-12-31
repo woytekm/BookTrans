@@ -150,3 +150,17 @@ def test_debug_images_only_on_request(tmp_path, monkeypatch):
     monkeypatch.setenv('VERSIO_DEBUG_IMAGES', '1')
     B.collect_debug_images(tmp_path, [(tmp_path / 'st', '0001_')])
     assert [f.name for f in (tmp_path / 'debug').iterdir()] == ['0001_s2_debug_stage2.png']
+
+
+def test_a_scrap_below_the_page_number_does_not_hide_it(tmp_path):
+    """Dirt at the edge of the sheet, read as "Err" and left out by stage 4, is not where the page ends."""
+    img = np.full((1000, 700, 3), 240, np.uint8)
+    img[420:434, 560:568] = 40; img[420:434, 572:580] = 40                          # "43", 58 px under the text
+    img[950:958, 130:300] = 90
+    scrap = dict(_para('s1-p1-reg-4', 0), type='footnote_or_footer', bbox=[130, 948, 300, 960], lines=[_line(130, 300, 948, 'Err')],
+                 text='Err', line_count=1, translation_status='exclude', exclude_reason='unreadable')
+    page = {'page': 1, 'side': 'L', 'x_offset': 0, 'width': 700, 'height': 1000, 'regions': [_para('s1-p1-reg-3', 290), scrap],
+            'illustrations': []}
+    m = build_page(page, 'pages/p.png', img, tmp_path / 'figures', {'s1-p1-reg-3': 'u0001'})
+    marks = [b['bbox'] for b in m['blocks'] if b['role'] == 'page_mark']
+    assert len(marks) == 1 and marks[0][1] < 425 < marks[0][3]
