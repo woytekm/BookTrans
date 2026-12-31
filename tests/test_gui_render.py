@@ -581,7 +581,7 @@ def test_the_move_tab(win):
     w.show_page(pi)
     pump(app, lambda: w._redraw_job is None and not w._busy)
     pump(app, timeout=.5)
-    assert w.hint_lbl.cget('text').startswith('click: select a block')
+    assert w.hint_lbl.cget('text').startswith('click: select ')
     w.nb.select(t)
     app.update()
     assert t.active() and 'Shift + click' in w.hint_lbl.cget('text') and str(t.above_btn.cget('state')) == 'disabled'
@@ -878,3 +878,31 @@ def test_join_and_split_buttons(win, monkeypatch):
     w.pi = next(i for i, p in enumerate(w.session.doc['pages']) if any(b['block_id'] == fig for b in p['blocks']))
     w.select_block(fig)
     assert str(w.join_next.cget('state')) == str(w.join_prev.cget('state')) == 'disabled'
+
+
+def test_the_wheel_turns_pages_while_the_whole_page_is_shown(win):
+    from types import SimpleNamespace as E
+    import gui_touch
+    gui_touch._scrolled.clear()
+    a, w = win
+    pump(a, lambda: w._photo and w.zoom is None)
+    notch = lambda way, state=0: w.zoomer.wheel(E(delta=way, state=state, x=5, y=5))
+    w.show_page(0)
+    pump(a, lambda: w._drawn == (0, 0))
+    notch(1)
+    assert w.pi == 0                                               # no page before the first
+    notch(-1)
+    assert w.pi == 1
+    notch(1)
+    assert w.pi == 0
+    notch(-1, 1)                                                   # Shift: sideways
+    gui_touch._scrolled.append((time.monotonic(), 0.0, -20.0))     # two fingers
+    notch(-1)
+    gui_touch._scrolled.clear()
+    assert w.pi == 0
+    pump(a, lambda: w._drawn == (0, 0))
+    scale = w._scale
+    w.zoomer.zoom_to(w._fit_scale() * 2)
+    pump(a, lambda: w._scale > scale * 1.5)
+    notch(-1)
+    assert w.pi == 0 and w.canvas.canvasy(0) > 0                   # zoomed in: it moves the page

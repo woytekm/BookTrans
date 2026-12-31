@@ -241,7 +241,7 @@ class RenderWindow(tk.Toplevel):
         c.bind('<B1-Motion>', self._motion_event)
         c.bind('<ButtonRelease-1>', self._release_event)
         self.zoomer = PageZoom(c, lambda: self._img and self._photo and (self._img, self._origin, self._scale), self._zoomed,
-                               lambda: (ZOOM_MIN, ZOOM_MAX, self._fit_scale()))
+                               lambda: (ZOOM_MIN, ZOOM_MAX, self._fit_scale()), turn=self.go)
         debug_events(c, 'render canvas')
         c.bind('<Enter>', lambda _e: c.focus_set())
         for key, fn in (('plus', lambda: self.zoom_by(ZOOM_STEP)), ('equal', lambda: self.zoom_by(ZOOM_STEP)),
@@ -297,7 +297,7 @@ class RenderWindow(tk.Toplevel):
     def _tab_changed(self):
         self.move_tab.shown()
         self.hint_lbl.configure(text=self.move_tab.HINT if self.move_tab.active() else
-                                'click: select a block   drag or two fingers: move   pinch or %s + wheel: zoom   PageUp/Down: pages' % MOD_LABEL)
+                                'click: select   drag or two fingers: move   pinch or %s + wheel: zoom   PageUp/Down, wheel (whole page): pages' % MOD_LABEL)
         self._overlay()
 
     def _initial_sashes(self, tries=40):
