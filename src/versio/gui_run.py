@@ -333,7 +333,7 @@ class RunScreen(ProcessScreen):
 
     def __init__(self, master, app, project, on_done=None, mode='pipeline', unsaved=None, redo='', dont_ask=None):
         self.mode = mode
-        self._redo0 = redo              # suggested spreads (the selected page's scan); the choice stays "keep finished"
+        self._redo0 = redo              # suggested scans (that of the selected page); the choice stays "process new"
         ocrfix = mode == 'ocrfix'
         self.NAME, self.KIND = ('apply',) * 2 if ocrfix else ('pipeline',) * 2
         self.TITLE = 'Apply to text' if ocrfix else 'Run pipeline'
@@ -396,19 +396,20 @@ class RunScreen(ProcessScreen):
             self.controls.append(self.all_btn)
 
     def _build_what(self, f):
-        """What to process: everything from scratch, keep finished spreads (--resume), or keep them but redo
-        those that changed or the ones in the field."""
+        """What to process: the new scans (--resume), also those that changed or the ones in the field, or everything from scratch.
+        The scans are called pages or spreads, as the project says (``_name_choices``)."""
         self._heading(f, 'What to process')
-        rows = [('resume', 'Keep finished spreads', 'New scans are read; the rest from joining the pages on is done again.'),
-                ('changed', 'Redo changed pages', None),
-                ('redo', 'Keep finished spreads, but redo:', None),
-                ('scratch', 'Everything from scratch', 'Deletes the previous result first.')]
-        for val, text, note in rows:
-            b = ttk.Radiobutton(f, text=text, value=val, variable=self.what, command=self._warn)
+        self.choice = {}
+        for val in ('resume', 'changed', 'redo', 'scratch'):
+            b = self.choice[val] = ttk.Radiobutton(f, value=val, variable=self.what, command=self._warn)
             b.pack(anchor='w', pady=(4, 0))
             self.controls.append(b)
-            if note:
-                self._remark(f, note, pady=0, padx=(24, 0))
+            if val == 'resume':
+                self.new_lbl = CopyText(f)
+                self.new_lbl.pack(fill='x', padx=(24, 8))
+                self.new_note = self._remark(f, '', pady=0, padx=(24, 0))
+            if val == 'scratch':
+                self._remark(f, 'Deletes the previous result first.', pady=0, padx=(24, 0))
             if val == 'changed':
                 self.changed_btn = b
                 self.changed_lbl = CopyText(f)
@@ -423,20 +424,36 @@ class RunScreen(ProcessScreen):
                 self._remark(f, 'Scan names or numbers, also ranges: 0010, 0012-0014', pady=0, padx=(24, 0))
         self.controls += [self.redo_entry, self.choose_btn]
         self._find_changed()
+        self._name_choices()
         self.redo.trace_add('write', lambda *a: self._on_redo_typed())
+
+    def _name_choices(self):
+        """The choices in the words of the project, whose layout can change while the screen is there."""
+        many = self.project.scan_word(2)
+        for val, text in (('resume', 'Process new %s'), ('changed', 'Redo changed %s'), ('redo', 'Redo chosen %s:')):
+            self.choice[val].configure(text=text % many)
+        self.choice['scratch'].configure(text='Everything from scratch')
+        self.new_note.configure(text='Finished %s are kept and not read again. Everything from joining the pages on is done again for the '
+                                     'whole book.' % many)
 
     def _find_changed(self):
         """The finished scans a new run would read differently: ``outdated`` ({scan: why},
         ``spreads.outdated_why``), ``resettled`` (their own
-        settings changed since; every run that keeps finished spreads redoes these).  Both together, in scan order: ``changed``."""
+        settings changed since; every run that keeps finished scans redoes these).  Both together, in scan order: ``changed``.
+        ``new``: those every run reads, because they are not finished."""
         p = self.project
         self.stems = stems = [t.stem for t in tiffs_in(p.input_dir)]
-        self.done = sum(spreads.spread_state(p.book_dir(), s) == 'done' for s in stems)
+        self.done = len(p.scans_finished())
+        self.new = p.scans_to_read()
+        n, one = len(self.new), p.scan_word()
+        self.new_lbl.configure(text='%d %s to process: %s' % (n, p.scan_word(n), spreads.compact(self.new, stems)) if n else
+                               'none: every %s is finished' % one if stems else 'none: there are no scans',
+                               foreground=STATUS_COLORS['warn'] if n else MUTED)
         self.outdated = {s: why for s, why in spreads.outdated_why(p.book_dir(), stems).items() if not (p.scans.get(s) or {}).get('leave_out')}
         self.resettled = p.scans_to_redo()
         self.changed = [s for s in stems if s in self.outdated or s in self.resettled]
         self.changed_btn.configure(state=self._control_state(self.changed_btn))
-        self.changed_lbl.configure(text=spreads.compact(self.changed, stems) or 'none: no finished page needs it',
+        self.changed_lbl.configure(text=spreads.compact(self.changed, stems) or 'none: no finished %s needs it' % one,
                                    foreground=STATUS_COLORS['warn'] if self.changed else MUTED)
         if not self.changed and self.what.get() == 'changed':           # they were just redone
             self.what.set('resume')
@@ -459,13 +476,13 @@ class RunScreen(ProcessScreen):
         """Checklist of the input folder's scans with their state -> the redo field."""
         stems = [t.stem for t in tiffs_in(self.project.input_dir)]
         if not stems:
-            messagebox.showinfo('Choose spreads', 'No TIFF files in %s.' % self.project.input_dir, parent=self)
+            messagebox.showinfo('Choose %s' % self.project.scan_word(2), 'No TIFF files in %s.' % self.project.input_dir, parent=self)
             return
         try:
             pre = set(spreads.select(self.redo.get(), stems))
         except spreads.SpreadError:
             pre = set()
-        d = SpreadChooser(self, stems, [spreads.spread_state(self.project.book_dir(), s) for s in stems], pre)
+        d = SpreadChooser(self, stems, [spreads.spread_state(self.project.book_dir(), s) for s in stems], pre, self.project.scan_word(2))
         self.wait_window(d)
         if d.result is not None:
             self.redo.set(spreads.compact(d.result, stems))
@@ -479,7 +496,7 @@ class RunScreen(ProcessScreen):
         if self.mode != 'pipeline' or self.what.get() != 'redo':
             return [], None
         if not self.redo.get().strip():
-            return [], 'Enter the spreads to redo, or choose another option.'
+            return [], 'Enter the %s to redo, or choose another option.' % self.project.scan_word(2)
         try:
             return spreads.select(self.redo.get(), [t.stem for t in tiffs_in(self.project.input_dir)]), None
         except spreads.SpreadError as e:
@@ -500,6 +517,7 @@ class RunScreen(ProcessScreen):
     def _warn(self):
         if self.mode == 'pipeline' and not (self.run is not None and self.run.running):
             self._find_changed()
+            self._name_choices()
         self._warn_run()
         if self.mode != 'pipeline':
             return
@@ -507,6 +525,11 @@ class RunScreen(ProcessScreen):
         out = [s for s, v in self.project.scans.items() if v.get('leave_out')]
         new = self.resettled if self.what.get() in ('resume', 'redo') else []
         more = []
+        if self.what.get() in ('changed', 'redo'):
+            chosen = self.redo_spec()[0]
+            too = [s for s in self.new if s not in chosen]
+            if too:
+                more.append('Processed too, because %s new: %s.' % ('it is' if len(too) == 1 else 'they are', spreads.compact(too, stems)))
         if new:
             more.append('Redone too, because %s settings changed: %s.' % ('its' if len(new) == 1 else 'their', spreads.compact(new, stems)))
         if self.what.get() == 'changed' and self.resettled and self.outdated:
@@ -522,7 +545,7 @@ class RunScreen(ProcessScreen):
                 if mine:
                     more.append('%s: %s.' % (text, spreads.compact(mine, stems)))
             if self.what.get() != 'changed':
-                more[-1] += ' "Redo changed pages" reads them again; otherwise their older text stays.'
+                more[-1] += ' "Redo changed %s" reads them again; otherwise their older text stays.' % self.project.scan_word(2)
         if out:
             more.append('Left out of the book: %s.' % ', '.join(sorted(out)))
         self.warn.configure(text='\n'.join(x for x in [self.warn.cget('text')] + more if x))
@@ -533,13 +556,13 @@ class RunScreen(ProcessScreen):
         if self.mode == 'pipeline' and err:
             self.warn.configure(text=err)
         elif stems:
-            self.warn.configure(text='Redo %d spread%s (%s): their stages are deleted and run again, the other spreads are '
+            self.warn.configure(text='Redo %d %s (%s): their stages are deleted and run again, the other %s are '
                                      'kept. Where the text of a paragraph comes out different it is translated again; your '
                                      'corrections are carried over to it word by word, and those that find no place are '
                                      'listed in Project › Corrections set aside. Block-tab text edits of such a block no '
                                      'longer apply. Your work in %s stays.'
-                                     % (len(stems), '' if len(stems) == 1 else 's',
-                                        spreads.compact(stems, [t.stem for t in tiffs_in(self.project.input_dir)]),
+                                     % (len(stems), self.project.scan_word(len(stems)),
+                                        spreads.compact(stems, [t.stem for t in tiffs_in(self.project.input_dir)]), self.project.scan_word(2),
                                         self.project.review_dir))
         elif self.mode == 'pipeline' and b.exists() and self.what.get() == 'scratch':
             self.warn.configure(text='Without --resume the pipeline first DELETES %s, including its ocr_review.json. '
@@ -574,7 +597,7 @@ class RunScreen(ProcessScreen):
                 return False
         stems, err = self.redo_spec()
         if err:
-            messagebox.showerror('Spreads to redo', err, parent=self)
+            messagebox.showerror('%s to redo' % self.project.scan_word(2).capitalize(), err, parent=self)
             return False
         off = p.params['ocrfix'] == 'off'
         raw = off or p.translation.get('source') == 'raw'
@@ -643,7 +666,7 @@ class RunScreen(ProcessScreen):
             return None
         stems, err = self.redo_spec()
         if err:
-            messagebox.showerror('Spreads to redo', err, parent=self)
+            messagebox.showerror('%s to redo' % self.project.scan_word(2).capitalize(), err, parent=self)
             return None
         b = self.project.book_dir()
         if self.mode == 'pipeline' and b.exists() and self.what.get() == 'scratch':
@@ -674,7 +697,7 @@ class OutdatedDialog(tk.Toplevel):
         self.resizable(False, False)
         self.redo = redo
         n = len(outdated)
-        one = n == 1
+        one, many = n == 1, master.project.scan_word(2)
         f = ttk.Frame(self, padding=16)
         f.pack(fill='both', expand=True)
         whys = set(outdated.values())
@@ -689,10 +712,10 @@ class OutdatedDialog(tk.Toplevel):
                   foreground=STATUS_COLORS['warn'], wraplength=460, justify='left').pack(anchor='w')
         self.text = ttk.Label(f, wraplength=460, justify='left', text=(
             'This can affect all further work: words or lines may be missing or in the wrong place, and the correction, the '
-            'translation and the rendered pages are made from that text. "Keep finished spreads" keeps it.\n\n'
+            'translation and the rendered pages are made from that text. "Process new %s" keeps it.\n\n'
             'Redo %s with the present version? Your corrections are carried over; the paragraphs that come out different '
-            'are translated again. Nothing runs until you press Start.\n\n"Redo changed pages" does the same '
-            'at any time.' % ('it' if one else 'them')))
+            'are translated again. Nothing runs until you press Start.\n\n"Redo changed %s" does the same '
+            'at any time.' % (many, 'it' if one else 'them', many)))
         self.text.pack(anchor='w', pady=(8, 14))
         bar = ttk.Frame(f)
         bar.pack(fill='x')
@@ -731,15 +754,15 @@ class SpreadChooser(tk.Toplevel):
     """The scans of the input folder with their state (done / incomplete / new); several can be selected.
     ``result``: the chosen stems after OK, None after Cancel."""
 
-    def __init__(self, master, stems, states, preselected=()):
+    def __init__(self, master, stems, states, preselected=(), many='spreads'):
         super().__init__(master)
-        self.title('Spreads to redo')
+        self.title('%s to redo' % many.capitalize())
         self.transient(master)
         self.geometry('420x480')
         self.result = None
         f = ttk.Frame(self, padding=10)
         f.pack(fill='both', expand=True)
-        ttk.Label(f, text='Select the spreads to redo (Ctrl / Shift + click for several).', wraplength=390).pack(anchor='w')
+        ttk.Label(f, text='Select the %s to redo (Ctrl / Shift + click for several).' % many, wraplength=390).pack(anchor='w')
         box = ttk.Frame(f)
         box.pack(fill='both', expand=True, pady=6)
         self.tree = ttk.Treeview(box, columns=('state',), selectmode='extended', height=16)

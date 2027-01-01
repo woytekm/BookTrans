@@ -1451,7 +1451,7 @@ def test_run_window_redoes_chosen_spreads(app, monkeypatch):
     assert w._prepare() is None and 'no scan matches 0007' in errs[-1]
 
     class Chooser:                                                 # the checklist, answered at once
-        def __init__(self, master, stems, states, pre):
+        def __init__(self, master, stems, states, pre, many):
             assert stems == ['demo_0001', 'demo_0002'] and set(pre) == set()     # the field held a typo
             assert all(s in ('done', 'incomplete', 'new') for s in states)
             self.result = ['demo_0001', 'demo_0002']
@@ -1463,6 +1463,34 @@ def test_run_window_redoes_chosen_spreads(app, monkeypatch):
     w.what.set('resume')
     w._warn()
     assert w.warn.cget('text') == '' and '--redo' not in w._prepare()[0]
+    w.destroy()
+
+
+def test_run_window_says_how_many_new_pages_it_processes(edit_app):
+    """Scans added to the folder are counted below the first choice, in the words of the project: spreads, or pages."""
+    a = edit_app
+    stages = a.project.book_dir() / 'stages'
+    (stages / 'demo_0001' / 's3').mkdir(parents=True, exist_ok=True)
+    (stages / 'demo_0001' / 's3' / 'page_structure_stage3.json').write_text('{}')
+    import spreads
+    spreads.stamp_reading(stages / 'demo_0001')
+    a.run_pipeline()
+    w = a.run_window
+    names = lambda: [w.choice[k].cget('text') for k in ('resume', 'changed', 'redo')]
+    assert names() == ['Process new spreads', 'Redo changed spreads', 'Redo chosen spreads:'] and w.what.get() == 'resume'
+    assert w.new_lbl.cget('text') == '1 spread to process: demo_0002' and 'Finished spreads are kept' in w.new_note.cget('text')
+    w.redo.set('demo_0001')
+    w.what.set('redo')
+    w._warn()
+    assert 'Redo 1 spread (demo_0001)' in w.warn.cget('text') and 'because it is new: demo_0002.' in w.warn.cget('text')
+    a.project.params['layout'] = 'page'                            # changed in the settings while the screen is there
+    w.what.set('resume')
+    w._warn()
+    assert names() == ['Process new pages', 'Redo changed pages', 'Redo chosen pages:']
+    assert w.new_lbl.cget('text') == '1 page to process: demo_0002' and 'spread' not in w.changed_lbl.cget('text') + w.new_note.cget('text')
+    a.project.data['scans'] = {'demo_0002': {'leave_out': True}}   # not in the book: nothing to process
+    w._warn()
+    assert w.new_lbl.cget('text') == 'none: every page is finished'
     w.destroy()
 
 

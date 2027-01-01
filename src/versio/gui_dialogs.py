@@ -243,7 +243,7 @@ class CommandDialog(tk.Toplevel):
         ttk.Label(f, text='Run this in a terminal (any folder). The GUI shows what it produces; running it from here comes in a later stage.',
                   wraplength=820, justify='left').pack(anchor='w')
         self.resume = tk.BooleanVar(value=project.status()['processed'])
-        ttk.Checkbutton(f, text='--resume: keep finished spreads (stages 1-3), redo stage 4 onwards', variable=self.resume,
+        ttk.Checkbutton(f, text='--resume: keep finished %s (stages 1-3), redo stage 4 onwards' % project.scan_word(2), variable=self.resume,
                         command=self._fill).pack(anchor='w', pady=(8, 4))
         self.text = tk.Text(f, height=5, wrap='word', font=mono_font(), padx=8, pady=6)
         self.text.pack(fill='x')
