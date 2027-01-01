@@ -145,11 +145,12 @@ class MainWindow(tk.Tk):
         self._gc_tick()
         self._sort = ('page', False)
         self._scan_of_page = None                # the scan of the selected page when the scan settings were shown last
+        self._visit = None                       # the screen that was shown before the render window opened the scan settings, while they are shown
         self._build_style()
         self._build_menu()
         self._build_ui()
         self._menu_state()
-        self.protocol('WM_DELETE_WINDOW', self.quit_app)
+        self.protocol('WM_DELETE_WINDOW', self.close_button)
         if MAC:
             self.createcommand('tk::mac::Quit', self.quit_app)
             self.createcommand('tk::mac::ShowAbout', self.show_about)     # Versio > About Versio
@@ -348,6 +349,7 @@ class MainWindow(tk.Tk):
         if not self.project:
             return
         self.foot.close_panel()
+        self._visit = None
         for w in (self.body, *self.screens.values()):
             w.pack_forget()
         self.current = name
@@ -1030,11 +1032,14 @@ class MainWindow(tk.Tk):
             return
         from gui_scans import ScanSettingsScreen
         here, new = self._selected_scan(), 'scans' not in self.screens
+        before = self._visit or self.current
         at = stem or here
         w = self._open_screen('scans', lambda: ScanSettingsScreen(self.stage, self, self.project, [at], on_done=self._scans_changed))
         if not new and (stem or of_page or here != self._scan_of_page) and at in w.tiffs:
             w.select([at])
         self._scan_of_page = here
+        if stem:
+            self._visit = before
 
     def _scans_changed(self):
         if self.index is None:
@@ -1232,6 +1237,19 @@ class MainWindow(tk.Tk):
             return
         gc.collect()
         self.after(2000, self._gc_tick)
+
+    def close_button(self):
+        """The window is closed: the program ends.  But scan settings that the render window opened look like a window of their own:
+        closing them leads back to it."""
+        before, render = self._visit, getattr(self, 'render_window', None)
+        if before is None or render is None or not render.winfo_exists():
+            self.quit_app()
+            return
+        if self.screens['scans'].close():                      # asks about changes that are not saved
+            self.show_screen(before if before in self.screens else 'pages')
+            render.deiconify()
+            render.lift()
+            render.canvas.focus_set()
 
     def quit_app(self):
         if not self._can_close_windows():

@@ -1077,6 +1077,61 @@ def test_a_page_has_the_place_it_is_drawn_in(win, position):
         assert sum(x for x, _ in sizes) * w._fit_scale() <= w.canvas.winfo_width() and max(y for _, y in sizes) * w._fit_scale() <= w.canvas.winfo_height()
 
 
+def test_closing_the_scan_settings_of_a_page_leads_back_to_render(win, monkeypatch):
+    import gui_scans
+    a, w = win
+    close = lambda: a.tk.call(a.protocol('WM_DELETE_WINDOW'))      # what the button of the window does
+    quits, asked, really = [], [], a.quit_app
+    monkeypatch.setattr(a, 'quit_app', lambda: quits.append(1))
+    a.open_settings()
+    w.scan_btn.invoke()
+    w.scan_btn.invoke()                                            # twice: still back to where the main window was
+    close()
+    assert not quits and a.winfo_exists() and w.winfo_exists() and 'scans' not in a.screens and a.current == 'settings'
+    close()
+    assert len(quits) == 1                                         # without them the button ends the program
+    w.scan_btn.invoke()
+    a.screens['scans']._change('layout', 'page')
+    answers = [None, False]
+    monkeypatch.setattr(gui_scans.messagebox, 'askyesnocancel', lambda *_a, **_k: asked.append(1) or answers.pop(0))
+    close()                                                        # Cancel: they stay
+    assert a.current == 'scans' and len(asked) == 1
+    close()                                                        # No: back, nothing is stored
+    assert a.current == 'settings' and not a.project.scans and len(quits) == 1
+    w.scan_btn.invoke()
+    a.show_screen('pages')                                         # the main window is used for something else
+    close()
+    assert len(quits) == 2
+    w.scan_btn.invoke()
+    w.close()                                                      # no render window to go back to
+    close()
+    assert len(quits) == 3
+    monkeypatch.setattr(a, 'quit_app', really)
+
+
+def test_a_wheel_turns_while_the_book_is_laid_out(win, monkeypatch):
+    import threading
+    a, w = win
+    there = lambda: w.wheel.winfo_manager() == 'pack'
+    pump(a, lambda: not there())                                   # the book is there: no wheel
+    go, real = threading.Event(), w.session.relayout
+    monkeypatch.setattr(w.session, 'relayout', lambda: go.wait(20) and real())
+    for begin in (w.reload, w.relayout):
+        go.clear()
+        begin()
+        assert there() and 'aying out the book' in w.status_lbl.cget('text')
+        turned = w.wheel.turned
+        pump(a, lambda: w.wheel.turned != turned)
+        assert there() and w._busy
+        go.set()
+        pump(a, lambda: not w._busy and not there())
+    monkeypatch.setattr(w.session, 'relayout', lambda: 1 / 0)      # it also ends when the layout fails
+    w.relayout()
+    assert there()
+    pump(a, lambda: not there())
+    assert 'ZeroDivisionError' in w.status_lbl.cget('text')
+
+
 def test_the_scan_settings_of_a_page(win):
     a, w = win
     names = [p['source_tiff'] for p in w.session.doc['pages']]

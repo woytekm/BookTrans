@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.171 — A wheel while the book is laid out, and back from Scan settings to Render
+
+- **A turning wheel in the status line of *Render***, like the one at the foot of the main window, while the book is loaded and laid out, two blocks are joined or split, or a text is translated.
+- **Closing *Scan settings* that were opened from *Render* no longer ends the program.** They are a part of the main window, so its close button ended Versio. Now it leads back to *Render*; changes that are not saved are asked about first. Otherwise the button ends the program as before.
+- Nothing has to be done again.
+
 ## 0.170 — A lighter logo
 
 - **The logo at the foot of the window** has thinner lines: the book and both letters. The arrow and the icon in the Dock stay as they were.

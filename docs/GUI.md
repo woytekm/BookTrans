@@ -258,7 +258,8 @@ grey, values bright, warnings coloured, shares with a small bar; what does not f
 `Screen.say`), else what is to be done there (`Screen.hint`); amber for a warning, red on a red ground for an error; at the right the next step (a click goes
 there). While a program runs, row 2 has a wheel, what it is doing, a progress bar with percent and time left, on every screen; a new message covers
 that for a few seconds. A click opens all figures, with the folders, and the last messages as text to copy. How far a run is comes from its log
-(`progress.py`; a new or changed log line of a program may need a change there); without a known share only the wheel turns. The time left is
+(`progress.py`; a new or changed log line of a program may need a change there); without a known share only the wheel turns. The status line of the
+render window has the same wheel (`gui_foot.Wheel`, 0.171) while the book is laid out or a text is translated. The time left is
 only given when equal pieces were timed in the same run. In the corner the logo, whose arrow lights up while something runs.
 Each row has a rounded ground in `FOOT_BG`, a colour of the scheme with a hue of its own (0.156); without a project the rows show the version and a hint.
 
@@ -327,7 +328,7 @@ spreads concerned).
 panel at the right): what is different about single scans. Before the
 first run the main window lists the scans of the input folder and a double click opens them; afterwards a double click opens the
 OCR correction, and the settings are in the right-click menu, *Page › Settings of its scan…* and *Project › Scan settings…*. *Scan settings…* at the top of the render window opens the scan of the page
-shown there (0.169, only with one page; `RenderWindow.open_scan`, `MainWindow.open_scans(stem=…)`). The
+shown there (0.169, only with one page; `RenderWindow.open_scan`, `MainWindow.open_scans(stem=…)`); the close button of the main window then leads back to the render window (0.171, `MainWindow.close_button`). The
 list has all scans, also those left out; what is set applies to all selected ones. *Page layout* overrides the project's; *Keep as
 a picture* (whole scan, or one page of a spread) skips OCR and translation, and the render shows the scan as it is; *Straighten* takes
 degrees per page (positive: the lines run down to the right; empty: measured by the pipeline; 0: leave it; since 0.84 the
