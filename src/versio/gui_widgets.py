@@ -273,6 +273,23 @@ def copy_to_clipboard(widget, text):
     widget.clipboard_append(text)
 
 
+def copy_menu(widget, items):
+    """A right click on ``widget`` offers to copy what it says.  ``items(event)`` -> [(label, text)]; without a text there is no menu."""
+    def show(event):
+        m = tk.Menu(widget, tearoff=False)
+        for label, text in items(event):
+            if text:
+                m.add_command(label=label, command=lambda t=text: copy_to_clipboard(widget, t))
+        if m.index('end') is not None:
+            m.tk_popup(event.x_root, event.y_root)
+        return 'break'
+
+    for ev in ('<Button-2>', '<Control-Button-1>') if MAC else ('<Button-3>',):       # Tk's right button on a Mac is 2
+        widget.bind(ev, show)
+    if MAC:
+        widget.bind('<Control-ButtonRelease-1>', lambda _e: 'break')                  # not a click as well
+
+
 def redraw_shown(root):
     """Every widget of the program draws itself when it comes to be shown.  Tk on the Mac leaves that out for widgets that were
     hidden (another tab, another area of the settings): they stayed empty until the mouse went over them."""

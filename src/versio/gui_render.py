@@ -18,7 +18,7 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageColor
 
 from gui_widgets import (debug_events, BLOCK_OUTLINE, CANVAS_BG, CHECK_COLORS, MOD_LABEL, MUTED, NOTE_FG, SELECT_OUTLINE,
-                         ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, FactTable, SafePhoto,
+                         ADJUSTED_OUTLINE, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, FactTable, SafePhoto, copy_menu,
                          release_pending_images, reveal_in_file_manager, run_async)
 import added
 import render_overrides
@@ -276,6 +276,7 @@ class RenderWindow(tk.Toplevel):
         sb.pack(fill='x')
         self.status_lbl = ttk.Label(sb, text='', foreground=MUTED)
         self.status_lbl.pack(side='left')
+        copy_menu(self.status_lbl, lambda _e: [('Copy message', str(self.status_lbl.cget('text')))])
         self.wheel = Wheel(sb, self.status_lbl, lambda: self._busy or self._translating)
 
     def _tabs(self):

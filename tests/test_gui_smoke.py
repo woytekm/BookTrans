@@ -2102,6 +2102,46 @@ def test_the_foot_shows_the_figures_of_the_book(app):
     assert [x.key for x in f.facts] == ['version'] and f.text.startswith('No project open')
 
 
+def right_click(monkeypatch, widget, x=5):
+    """-> {label: what it would copy} of the menu a right click opens (None: no menu).  The real clipboard is left alone."""
+    import gui_widgets as gw
+    copied, menus = [], []
+    monkeypatch.setattr(gw, 'copy_to_clipboard', lambda _w, text: copied.append(text))
+    monkeypatch.setattr(tk.Menu, 'tk_popup', lambda m, *_a: menus.append(m))
+    widget.update_idletasks()
+    widget.event_generate('<Button-2>' if gw.MAC else '<Button-3>', x=x, y=5)
+    if not menus:
+        return None
+    m = menus[0]
+    for k in range(m.index('end') + 1):
+        m.invoke(k)
+    return dict(zip([m.entrycget(k, 'label') for k in range(m.index('end') + 1)], copied))
+
+
+def test_a_right_click_copies_what_the_foot_says(app, monkeypatch):
+    f = app.foot
+    app.deiconify()
+    pump(app, lambda: f.row.winfo_width() > 100)
+    long = 'A long message ' * 40 + 'to its end'
+    app.status(long, 'warn')
+    got = right_click(monkeypatch, f.row)
+    assert got['Copy message'] == long and f.row.itemcget('text', 'text') != long          # all of it, though it is cut off
+    every = got['Copy everything']
+    assert long in every and f.value('folder') in every and '3 pages loaded.' in every
+    left, right, fact = f._places[1]
+    got = right_click(monkeypatch, f.top, (left + right) // 2)
+    assert str(fact.value) in got.values() and got['Copy everything'] == every
+    assert list(right_click(monkeypatch, f.top, 2)) == ['Copy everything']                  # beside the figures
+    assert f._panel is None
+    f.open_panel()
+    pump(app, lambda: f._list.winfo_width() > 100)
+    assert list(right_click(monkeypatch, f._list)) == ['Copy everything']
+    f._list.tag_add('sel', '1.0', '1.4')
+    assert right_click(monkeypatch, f._list)['Copy'] == f._list.get('1.0', '1.4')
+    f.close_panel()
+    app.withdraw()
+
+
 def test_the_foot_colours_problems_and_shows_the_next_step(app):
     import gui_widgets as gw
     f = app.foot

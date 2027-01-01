@@ -257,7 +257,8 @@ its screen; a program starts with the *Start* there. Only *Render* still opens w
 grey, values bright, warnings coloured, shares with a small bar; what does not fit is counted, "+3"). Row 2: the message of the screen (`status`,
 `Screen.say`), else what is to be done there (`Screen.hint`); amber for a warning, red on a red ground for an error; at the right the next step (a click goes
 there). While a program runs, row 2 has a wheel, what it is doing, a progress bar with percent and time left, on every screen; a new message covers
-that for a few seconds. A click opens all figures, with the folders, and the last messages as text to copy. How far a run is comes from its log
+that for a few seconds. A click opens all figures, with the folders, and the last messages as text to copy; a right
+click copies the message, the figure under the pointer or everything (0.172, `gui_widgets.copy_menu`; the status line of *Render* has it, too). How far a run is comes from its log
 (`progress.py`; a new or changed log line of a program may need a change there); without a known share only the wheel turns. The status line of the
 render window has the same wheel (`gui_foot.Wheel`, 0.171) while the book is laid out or a text is translated. The time left is
 only given when equal pieces were timed in the same run. In the corner the logo, whose arrow lights up while something runs.

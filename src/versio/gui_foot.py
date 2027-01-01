@@ -2,7 +2,8 @@
 (``FOOT_BG`` of the scheme), with the logo at the right.
 
 Row 1: the figures of the screen that is shown (``Fact``).  Row 2: what happens, coloured when it is a warning or an error; at the
-right the progress of the program that runs, or the next step.  A click opens all figures and the last messages as text to copy.
+right the progress of the program that runs, or the next step.  A click opens all figures and the last messages as text to copy, a right
+click copies the message or the figure under the pointer.
 
 ``Foot`` only draws what it is told (``figures``, ``say``, ``progress``, ``next_step``); ``gui.MainWindow`` decides what that is.
 """
@@ -150,7 +151,10 @@ class Foot(tk.Frame):
         for c in (self.top, self.row):
             c.bind('<Configure>', lambda _e: self.draw())
             c.bind('<ButtonRelease-1>', self._clicked)
-        self.hidden = 0                                       # figures that did not fit
+        self.hidden, self._places = 0, []                     # figures that did not fit; (left, right, figure) of the others
+        gw.copy_menu(self.top, lambda e: [('Copy \u201c%s\u201d' % shorten(v, 300, self.font.measure), v) for v in [self.figure_at(e.x)]]
+                     + [('Copy everything', self.as_text())])
+        gw.copy_menu(self.row, lambda _e: [('Copy message', self.text), ('Copy everything', self.as_text())])
 
     # ---------------------------------------------------------------- what is shown
     def figures(self, facts):
@@ -163,6 +167,16 @@ class Foot(tk.Frame):
     def value(self, key):
         """What the figure ``key`` says ('' when there is none)."""
         return next((str(f.value) for f in self.facts if f.key == key), '')
+
+    def figure_at(self, x):
+        """The value of the figure at ``x`` of the first row ('' beside them)."""
+        return next((str(f.value) for left, right, f in self._places if left <= x <= right), '')
+
+    def as_text(self):
+        """All figures, the message and the messages before it, one in a line."""
+        past = ['%s  %s' % (when, text) for when, text, _level in reversed(self.history)]
+        return '\n'.join(['%s: %s' % (f.label, f.value) for f in self.facts] + [self.text] * bool(self.text)
+                         + ['', 'Messages'] * bool(past) + past)
 
     def note_down(self, text, level=None):
         """Keep a message in the list that a click opens."""
@@ -215,7 +229,7 @@ class Foot(tk.Frame):
         c.delete('all')
         gw.rounded_ground(c, max(c.winfo_width(), 1), ROW, gw.FOOT_BG)
         width, shown = max(c.winfo_width(), 1), [f for f in self.facts if not f.more]
-        room, self.hidden = self.font.measure('+99') + 14, 0
+        room, self.hidden, self._places = self.font.measure('+99') + 14, 0, []
         for k, f in enumerate(shown):
             value = str(f.value)
             w = self.font.measure(f.label) + 6 + self.font.measure(value) + (46 if f.share is not None else 0)
@@ -223,6 +237,7 @@ class Foot(tk.Frame):
                 self.hidden = len(shown) - k
                 c.create_text(x, y, text='+%d' % self.hidden, anchor='w', font=self.font, fill=gw.ACCENT, tags='more')
                 break
+            self._places.append((x, x + w, f))
             c.create_text(x, y, text=f.label, anchor='w', font=self.font, fill=gw.MUTED, tags='label')
             x += self.font.measure(f.label) + 6
             if f.share is not None:
@@ -284,6 +299,7 @@ class Foot(tk.Frame):
                                  wrap='word', selectbackground=gw.SEL_BG, selectforeground=gw.SEL_FG, spacing1=2, spacing3=2, cursor='xterm')
         t.pack(fill='both', expand=True)
         t.bind('<Escape>', lambda _e: self.close_panel())
+        gw.copy_menu(t, lambda _e: [('Copy', t.get('sel.first', 'sel.last') if t.tag_ranges('sel') else ''), ('Copy everything', self.as_text())])
         self._fill_panel()
         x, y = self.winfo_rootx() - top.winfo_rootx() + 10, self.winfo_rooty() - top.winfo_rooty()
         p.place(x=x, y=y - 4, anchor='sw', width=min(720, self.winfo_width() - 20), height=min(360, y - 60))
