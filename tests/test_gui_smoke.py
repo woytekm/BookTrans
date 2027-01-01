@@ -1899,10 +1899,14 @@ def test_a_found_block_is_selected_and_changed(tmp_path, demo_dir):
         click(.2, .25)                                               # the text, not the picture around it
         assert w._block is text and w.v_role.get() == 'heading' and '91%' in w.area_lbl.cget('text') and 'Ein Titel' in w.read_lbl.cget('text')
         assert 'demo_0001' not in w.scans                            # looking changes nothing
+        w._change('straighten', {'R': -1.0})
+        w._change('page_type', {'R': 'text'})
         w.v_invalid.set(True)
         w._set_invalid()
         (one,) = w._areas()
         assert one['invalid'] and one['found'] and one['kind'] == 'text' and state(w.role_box) == 'disabled' and w._blocks() == [pic]
+        assert w.scans['demo_0001']['straighten'] == {'R': -1.0} and w.tree.item('demo_0001', 'values')[0].startswith('straightened R -1')
+        assert w.tree.item('demo_0001', 'values')[0].endswith(', 1 inv')             # the other settings stay, and are shown
         assert any(f.key == 'invalid' and f.value == 1 for f in w.figures())
         w.v_invalid.set(False)
         w._set_invalid()
@@ -1929,7 +1933,7 @@ def test_a_found_block_is_selected_and_changed(tmp_path, demo_dir):
         assert w.v_role.get() == 'entry'
         w.v_role.set('heading')
         w._set_role()
-        assert w.scans['demo_0001']['page_type'] == {'L': 'contents'}
+        assert w.scans['demo_0001']['page_type'] == {'L': 'contents', 'R': 'text'}
         w.v_found.set(False)
         w._found_changed()
         assert w._blocks() == []

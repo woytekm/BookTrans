@@ -235,6 +235,6 @@ def describe(s):
         if n:
             out.append('%d %s area%s' % (n, kind, '' if n == 1 else 's'))
     n = sum(bool(a.get('invalid')) for a in s.get('areas') or [])
-    if n:
-        out.append('%d invalid' % n)
+    if n:                                             # always last, after what else is set
+        out.append('%d inv' % n)
     return ', '.join(out)
