@@ -143,7 +143,7 @@ write into it.
 | `src/versio/vertical.py` | text that runs up or down the page: turning boxes and pictures, finding it, turning laid-out lines back |
 | `src/versio/scan_settings.py`, `gui_scans.py` | settings of single scans (layout, keep as a picture, straighten, page type, areas, leave out): toolkit-free logic and the Tk window (`GUI.md`) |
 | `src/versio/scale.py` | resolution detection from the body line pitch |
-| `src/versio/evenscale.py` | at rendering: the book's scale for pages without enough lines to measure it |
+| `src/versio/evenscale.py` | at rendering: the book's scale for pages without enough lines to measure it, or measured wrongly |
 | `src/versio/ocrfix.py` | stage 5: offline OCR correction of the units (dictionaries, confusions, lost spaces), corrections log and review file (`OCR_CORRECTION.md`) |
 | `glossary/first_names.txt` | first names; an unknown word beside one is taken for a surname by `ocrfix.py` |
 | `src/versio/ocrreview.py` | stage 5b: LLM proposals for the flags `ocrfix.py` left open (`propose` / `show` / `accept`), prompt `prompts/ocr_review_de.txt` |

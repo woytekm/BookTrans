@@ -89,6 +89,8 @@ scale from the scan's resolution (`scale.py`), some 10 % off that of the text pa
 the layout such pages get the median scale of the measured ones, in memory: boxes, all `*_px` measures, page size and
 `scale`; `document.json` stays as read. Only when that at least halves the difference in page height. A block keeps
 `read_bbox`, its place as read, which is what `render_overrides.json` refers to.
+Since 0.168 a *measured* scale is corrected, too, when it cannot be right (`mistaken`): more than 8 % off the book's, while the page has the
+height of the others (within 3 %) with the book's scale. Small print with close lines, or widely spaced lines, was measured as another scale.
 
 **Output resolution** (since 2026-11-18). Final pages are drawn at `--dpi` (default 300, `render.DEFAULT_OUTPUT_DPI`;
 the project's `render.output_dpi`, *Output DPI* in *Settings › Page and PDF*): the scale is `dpi / WORK_DPI`, the

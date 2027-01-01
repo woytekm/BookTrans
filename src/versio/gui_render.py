@@ -758,6 +758,10 @@ class RenderWindow(tk.Toplevel):
     # ------------------------------------------------------------------ drawing
     def _work_size(self, kind='original', at=None):
         pi, nth = at or (self.pi, self.nth)
+        if kind == 'rebuilt' and self.session.plan:             # all pages of the book have one size when they are centred
+            w, h = self.session.page_size(pi, nth)
+            if w and h:
+                return w, h
         sheet = added.of(self.session.plan, pi, nth) if kind == 'rebuilt' else None
         p = self.session.doc['pages'][sheet['like'] if sheet else pi]
         if p.get('width') and p.get('height'):
@@ -766,10 +770,10 @@ class RenderWindow(tk.Toplevel):
             return im.size
 
     def _fit_scale(self):
-        w, h = self._work_size()
-        n = 2 if self.view.get() == 'both' else 1
+        view = self.view.get()
+        sizes = [self._work_size(kind) for kind in (('original', 'rebuilt') if view == 'both' else (view,))]
         cw, ch = max(self.canvas.winfo_width(), 100), max(self.canvas.winfo_height(), 100)
-        return max(ZOOM_MIN, min((cw - 8 - GAP * (n - 1)) / (w * n), (ch - 8) / h))
+        return max(ZOOM_MIN, min((cw - 8 - GAP * (len(sizes) - 1)) / sum(w for w, _ in sizes), (ch - 8) / max(h for _, h in sizes)))
 
     def _schedule_redraw(self, delay=120):
         if self._redraw_job is not None:

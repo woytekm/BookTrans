@@ -1052,6 +1052,31 @@ def test_going_through_the_book_by_sheets(win, monkeypatch):
     assert not w.move_tab.active()                                 # nothing is moved among several pages
 
 
+@pytest.mark.parametrize('position', ['centered', 'original'])
+def test_a_page_has_the_place_it_is_drawn_in(win, position):
+    a, w = win
+    s = w.session
+    page = s.doc['pages'][1]                                       # its scan is larger than those of the others
+    page['width'], page['height'] = round(page['width'] * 1.3), round(page['height'] * 1.3)
+    s.doc.pop('_frame_cache', None)
+    s.settings['page_position'] = position
+    for pi in range(3):
+        W, H = s.page_size(pi)
+        img = s.draw(pi, 0.5)[0]
+        assert abs(img.width - W / 2) <= 1 and abs(img.height - H / 2) <= 1
+    w.show_sheet((2, 2))
+    pump(a, lambda: _sheet_drawn(w))
+    for t in w.sheet.tiles:
+        assert abs(t['photo'].width() - t['box'][2]) <= 1 and abs(t['photo'].height() - t['box'][3]) <= 1
+    if position == 'centered':
+        assert len({t['box'][2:] for t in w.sheet.tiles}) == 1
+    w.show_page(1)
+    for view in ('rebuilt', 'both'):
+        w.view.set(view)
+        sizes = [w._work_size(k, (1, 0)) for k in (('original', 'rebuilt') if view == 'both' else ('rebuilt',))]
+        assert sum(x for x, _ in sizes) * w._fit_scale() <= w.canvas.winfo_width() and max(y for _, y in sizes) * w._fit_scale() <= w.canvas.winfo_height()
+
+
 def test_a_sheet_shows_the_scans_follows_the_layout_and_is_remembered(win):
     import view_state
     a, w = win
