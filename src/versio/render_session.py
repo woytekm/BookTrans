@@ -101,10 +101,10 @@ class RenderSession:
         """Adjustments of pages read again go to the block they were made for (``RO.carry``); a dated copy of the file is kept."""
         path, before = self.project.overrides_file, json.dumps(self.overrides)
         self.carried = RO.carry(self.doc, self.overrides)
-        if self.carried:
+        if self.carried and not self.project.finished:
             keep_copy(path)
         RO.remember(self.doc, self.overrides)
-        if json.dumps(self.overrides) != before:
+        if json.dumps(self.overrides) != before and not self.project.finished:
             RO.save(path, self.overrides)
 
     def _save_overrides(self, trial):

@@ -127,6 +127,9 @@ write into it.
 | `src/versio/render.py` | drawing a page from the plan (canvas, figures, kept text, lines), `render()`, the CLI |
 | `src/versio/fontcheck.py` | which font matches the scan: specimens and a score per candidate (`RENDERING.md`) |
 | `src/versio/render_session.py`, `gui_render.py` | the render window: toolkit-free session (layout, drawing, adjustments) and the Tk window |
+| `src/versio/projects.py`, `gui_projects.py` | the project manager: ongoing and finished projects, moving folders, clearing a finished project (`GUI.md` section 8, *Projects*) |
+| `src/versio/page_images.py` | page images in full resolution: removed and made again from the scans; has to follow every change of what stage 1 writes |
+| `src/versio/spending.py` | what a project spent on translations (`spending.jsonl`) |
 | `src/versio/figure_edits.py` | toolkit-free: illustrations removed or turned into text by hand (`review/figure_edits.json`), one-off OCR of an area |
 | `src/versio/block_joins.py` | toolkit-free: text blocks joined by hand (`review/block_joins.json`), written into `document.json`; the document without them is `document.unjoined.json` |
 | `src/versio/footnotes.py` | footnotes told by mark, space and leading (stage 2 and layout); the half line above them; the marks of notes in the text; `DIGITS`, the raised digits (letters for Python) |

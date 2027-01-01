@@ -342,6 +342,25 @@ class Project:
     def input_dir(self):
         return self.data['input_dir']
 
+    @property
+    def notes(self):
+        return str(self.data.get('notes') or '')
+
+    def set_notes(self, text):
+        text = str(text).strip()
+        if text != self.notes:
+            self.data['notes'] = text
+            self.save()
+
+    @property
+    def finished(self):
+        """The day the project was moved to the finished ones, or ''.  A finished project is shown, not edited."""
+        return str(self.data.get('finished') or '')
+
+    def set_finished(self, on):
+        self.data['finished'] = time.strftime('%Y-%m-%d') if on else ''
+        self.save()
+
     def input_change_warnings(self, new_dir):
         """Sentences to show before the input folder is changed to ``new_dir`` (empty when nothing is at stake)."""
         new = os.path.abspath(os.path.expanduser(str(new_dir)))

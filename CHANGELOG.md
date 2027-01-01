@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.173 — A project manager
+
+- **New screen *Projects***, the topmost icon at the left (Cmd+0). It is there without an open project, too. Two lists, *Ongoing* and *Finished*: every new project is among the ongoing ones by itself, the recent ones are there from the start, and *Add existing…* brings in others. *Remove from list* leaves the files alone.
+- **What is known of a project**: how far it is, pages, scans and texts, the cost of the translation, the PDF, disk space of the project and of the scans, both folders, and a field for **notes**, which are kept in the project.
+- **Cost of the translation**: from now on every request is noted in the project (`spending.jsonl`), also of a run that was stopped. What was spent before is estimated from the length of the translated texts and marked as such. With a Claude subscription it is the price of the tokens, not money that was billed.
+- ***Move or rename…* for the folder of the project and the folder of the scans.** All projects that use the folder and the list of recent projects are changed to the new place. To another disk the folder is copied, every file is compared, and only then the original is removed.
+- **Finished projects** are not edited: they can be looked at, rendered, and put back with *Reopen*. Opening one from the recent projects leads to the list.
+- ***Clear project data…* for finished projects** removes the page images in full resolution, test pictures, comparisons and drawn pages. The translation, all JSON files with your corrections, the cut-out illustrations and the PDF stay. Each page image is first made again from its scan and compared; one that does not come out the same is kept. The page images can also be kept.
+- ***Render…* for finished projects** opens the pages to turn and zoom, without anything that edits, and makes the PDF. If the page images were removed, Versio asks, makes them again from the scans and shows how far it is. A scan that was changed meanwhile is noticed. When the window is closed, it offers to remove them again.
+- Nothing has to be done again.
+
 ## 0.172 — Copy text from the status bar
 
 - **A right click on the status bar copies its text**: *Copy message* takes the whole message, also when it is cut off on the screen; on the upper line, *Copy* takes the figure under the pointer, such as a folder; *Copy everything* takes all figures and the last messages. A plain click still opens them as a list, where a part can be selected; a right click there copies, too.

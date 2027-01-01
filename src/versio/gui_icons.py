@@ -20,7 +20,7 @@ ARCS = 6                                             # pieces of the logo's arro
 LOGO = ('logo_book', 'logo_left', 'logo_right', *('logo_arc%d' % k for k in range(1, ARCS + 1)), 'logo_head')
 ICONS = {n: chr(0xE001 + k) for k, n in enumerate(
     ('pages', 'pipeline', 'correct', 'apply', 'translate', 'render', 'scans', 'glossary', 'settings', 'check',
-     'back', 'forward', 'zoom_out', 'zoom_in', 'zoom_fit', 'zoom_full', 'sheet_2x2', 'sheet_2x3', 'sheet_3x3', *LOGO))}
+     'back', 'forward', 'zoom_out', 'zoom_in', 'zoom_fit', 'zoom_full', 'sheet_2x2', 'sheet_2x3', 'sheet_3x3', *LOGO, 'projects'))}
 PLAIN = {'back': '\u25c0', 'forward': '\u25b6', 'zoom_out': '\u2212', 'zoom_in': '+', 'zoom_fit': 'Fit', 'zoom_full': '100%',
          'sheet_2x2': '2\u00d72', 'sheet_2x3': '2\u00d73', 'sheet_3x3': '3\u00d73'}      # without the font
 _registered = None

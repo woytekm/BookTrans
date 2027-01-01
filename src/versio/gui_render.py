@@ -43,6 +43,7 @@ VIEWS = (('both', 'Side by side'), ('rebuilt', 'Rebuilt'), ('original', 'Origina
 PAGE_COLUMNS = (('page', 'Page', 44, 'e'), ('side', '', 22, 'center'), ('lines', 'Lines', 52, 'e'),
                 ('fit', 'Fit', 70, 'w'), ('checks', 'Checks', 110, 'w'))
 LEFT_W, RIGHT_W = 300, 390                           # initial widths of the page list and the tabs
+VIEW_LEFT_W = 110                                    # of the page list where nothing is edited
 CHECK_SHORT = {'collision': 'hit', 'overflow': 'over', 'drift': 'drift', 'blank': 'empty', 'loose': 'loose', 'tight': 'tight', 'caption': 'caption', 'note': 'note'}
 ANCHORS = ('', 'left', 'right', 'center')
 FIRST_LINES = ('',) + render_overrides.FIRST_LINES
@@ -134,10 +135,12 @@ class FigureTextDialog(tk.Toplevel):
 
 
 class RenderWindow(tk.Toplevel):
+    EDIT = True                                # False: only to look at (ViewWindow)
+
     def __init__(self, app, project, page=None):
         super().__init__(app)
         self.app, self.project = app, project
-        self.title('Render: %s' % project.name)
+        self.title('%s: %s' % ('Render' if self.EDIT else 'Finished', project.name))
         self.minsize(900, 560)
         self.session = RenderSession(project)
         self.pi = 0
@@ -148,8 +151,8 @@ class RenderWindow(tk.Toplevel):
         last = self._last
         self.geometry(view_state.on_screen(last.get('window'), self.winfo_screenwidth(), self.winfo_screenheight()) or '1500x940')
         self.view = tk.StringVar(value=last.get('view') if last.get('view') in dict(VIEWS) else 'both')
-        self.show_blocks = tk.BooleanVar(value=last.get('blocks') is True)
-        self.show_checks = tk.BooleanVar(value=last.get('checks') is not False)
+        self.show_blocks = tk.BooleanVar(value=self.EDIT and last.get('blocks') is True)
+        self.show_checks = tk.BooleanVar(value=self.EDIT and last.get('checks') is not False)
         zoom = view_state.number(last.get('zoom'))
         self.zoom = None if zoom is None else max(ZOOM_MIN, min(ZOOM_MAX, zoom))      # None: fit the window; else display px per working px
         self._scroll = last.get('scroll') if zoom is not None else None
@@ -187,11 +190,12 @@ class RenderWindow(tk.Toplevel):
         self.next_btn.pack(side='left', padx=(2, 10))
         self.head = ttk.Label(top, text='', font=('TkDefaultFont', 12, 'bold'))
         self.head.pack(side='left')
-        self.render_btn = ttk.Button(top, style='Accent.TButton', text='Render book…', command=self.render_book)
+        self.render_btn = ttk.Button(top, style='Accent.TButton', text='Render book…' if self.EDIT else 'Make PDF…', command=self.render_book)
         self.render_btn.pack(side='right')
         ttk.Button(top, text='Output folder', command=self.show_output).pack(side='right', padx=6)
-        ttk.Button(top, text='Reload', command=self.reload).pack(side='right')
-        ttk.Button(top, text='Settings…', command=lambda: self.app.open_settings('fonts')).pack(side='right', padx=6)
+        if self.EDIT:
+            ttk.Button(top, text='Reload', command=self.reload).pack(side='right')
+            ttk.Button(top, text='Settings…', command=lambda: self.app.open_settings('fonts')).pack(side='right', padx=6)
         self.scan_btn = ttk.Button(top, text='Scan settings…', command=self.open_scan, state='disabled')      # with one page: _sheet_changed
 
         bar = ttk.Frame(self, padding=(10, 0, 10, 4))
@@ -208,8 +212,8 @@ class RenderWindow(tk.Toplevel):
             b.pack(side='left', padx=(0, 2))
         self.zoom_lbl = ttk.Label(bar, text='', foreground=MUTED, width=10)
         self.zoom_lbl.pack(side='left', padx=6)
-        ttk.Checkbutton(bar, text='blocks', variable=self.show_blocks, command=self._overlay).pack(side='left', padx=(8, 0))
-        ttk.Checkbutton(bar, text='checks', variable=self.show_checks, command=self._overlay).pack(side='left', padx=(8, 0))
+        for text, var in (('blocks', self.show_blocks), ('checks', self.show_checks)) if self.EDIT else ():
+            ttk.Checkbutton(bar, text=text, variable=var, command=self._overlay).pack(side='left', padx=(8, 0))
         self.hint_lbl = ttk.Label(bar, text='', foreground=MUTED)
         self.hint_lbl.pack(side='right')
 
@@ -258,8 +262,11 @@ class RenderWindow(tk.Toplevel):
                         ('1', lambda: self.set_zoom(1.0))):
             c.bind('<Key-%s>' % key, lambda _e, fn=fn: fn())     # '<1>' alone would be a mouse click
 
-        rf = ttk.Frame(pan, width=380)
-        pan.add(rf, weight=0)
+        rf = ttk.Frame(pan, width=380)                     # (without editing it is there, but never seen)
+        if self.EDIT:
+            pan.add(rf, weight=0)
+        else:
+            self.tree.configure(displaycolumns=('page', 'side'))
         self.nb = ttk.Notebook(rf)
         self.nb.pack(fill='both', expand=True)
         self._build_page_tab()
@@ -267,7 +274,7 @@ class RenderWindow(tk.Toplevel):
         self.move_tab = MoveTab(self)
         self.nb.add(self.move_tab, text='Move')
         tab = self._last.get('tab')
-        if tab in self._tabs():
+        if self.EDIT and tab in self._tabs():
             self.nb.select(self._tabs().index(tab))
         self.nb.bind('<<NotebookTabChanged>>', lambda _e: self._tab_changed())
         self._sheet_changed()
@@ -297,6 +304,8 @@ class RenderWindow(tk.Toplevel):
         return out
 
     def _keep_view(self):
+        if not self.EDIT:
+            return
         try:
             now = self._view_now()
         except tk.TclError:                                       # half gone already
@@ -308,6 +317,8 @@ class RenderWindow(tk.Toplevel):
     def _tab_changed(self):
         self.move_tab.shown()
         self.hint_lbl.configure(text=self.move_tab.HINT if self.move_tab.active() else
+                                'double click: open a page   PageUp/Down, wheel: more pages' if self.sheet.grid and not self.EDIT else
+                                'drag: move   pinch or %s + wheel: zoom   PageUp/Down, wheel at the edge: pages' % MOD_LABEL if not self.EDIT else
                                 'double click: open a page   click: select it   PageUp/Down, wheel: more pages' if self.sheet.grid else
                                 'click: select   drag: move   pinch or %s + wheel: zoom   PageUp/Down, wheel at the edge: pages' % MOD_LABEL)
         self._overlay()
@@ -321,6 +332,10 @@ class RenderWindow(tk.Toplevel):
                     self.after(80, self._initial_sashes, tries - 1)
                 return
             left, right = (max(120, int(view_state.number(self._last.get(k)) or usual)) for k, usual in (('left', LEFT_W), ('right', RIGHT_W)))
+            if not self.EDIT:
+                self.pan.sashpos(0, VIEW_LEFT_W)
+                self._sashes_set = True
+                return
             if w <= left + right + 200:
                 left, right = LEFT_W, RIGHT_W
             if w > left + right + 200:
@@ -642,7 +657,7 @@ class RenderWindow(tk.Toplevel):
         for g, b in self.sheet_btns.items():
             b.state(['selected' if g == grid else '!selected'])
         self.view_btns['both'].configure(state='disabled' if grid else 'normal')         # too small to see anything
-        if grid:
+        if grid or not self.EDIT:
             self.scan_btn.pack_forget()                      # which of the pages it means would not be clear
         else:
             self.scan_btn.pack(side='right')
@@ -983,6 +998,8 @@ class RenderWindow(tk.Toplevel):
             at = self.sheet.at(e.x, e.y)
             if at is not None and self.session.plan is not None:
                 self.show_page(*at)
+            return
+        if not self.EDIT:
             return
         try:
             pt = self.to_work(self.canvas.canvasx(e.x), self.canvas.canvasy(e.y))
@@ -1391,7 +1408,7 @@ class RenderWindow(tk.Toplevel):
             w.lift()
             return
         self.run_window = RenderRunWindow(self, self.project, pages=str(self.session.doc['pages'][self.pi]['page'])
-                                          if self.session.doc else '')
+                                          if self.session.doc else '', own=self.EDIT)
 
     def show_output(self):
         d, pngs, pdf = output_files(self.project)
@@ -1417,3 +1434,28 @@ class RenderWindow(tk.Toplevel):
         self.sheet.set(None)
         self._img = None
         super().destroy()
+
+
+class ViewWindow(RenderWindow):
+    """A finished project: its pages, to be turned and zoomed, and the PDF.  Nothing of the project is changed, not even what is
+    remembered of the window.  ``on_close`` is called when it was closed."""
+    EDIT = False
+
+    def __init__(self, app, project, on_close=None):
+        self._on_close = on_close
+        super().__init__(app, project)
+
+    def _leave_text(self):
+        return True
+
+    def close(self):
+        w = getattr(self, 'run_window', None)
+        if w is not None and w.winfo_exists():
+            if w.running() and not messagebox.askyesno('Render is running', 'Stop making the PDF and close this window?', parent=self):
+                return False
+            w.destroy()
+        self._gen += 1
+        self.destroy()
+        if self._on_close:
+            self._on_close()
+        return True

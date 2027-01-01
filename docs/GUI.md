@@ -106,6 +106,7 @@ another page changes it, after asking about unsaved text.
     review/render_overrides.json      human adjustments of the rebuilt pages, per block and per page (render window)
     review/figure_edits.json          illustrations removed or turned into text by hand (render window, figure_edits.py)
     review/block_joins.json           text blocks joined by hand into one paragraph (render window, block_joins.py)
+    spending.jsonl                    a line per request to the translation service, with its cost (spending.py)
     view.json                         how the render window was left: page, view, zoom, tab, sizes (view_state.py; may be deleted)
     render/                           render.py -o <project>/render (Render book: page PNGs, comparisons, layout, report, book.pdf)
 ```
@@ -135,7 +136,7 @@ beside it unless `source` is `raw`, which adds `--raw`), `-o translation/transla
 `--endpoint` when set (no endpoint for `claude-code`), `--glossary` (paths separated by `;`, relative ones from the project
 folder), `--timeout`, `--retries`, `--no-think` (openai only), `--pages`, `--dry-run`.
 
-**Moving a project.** Close it, move or rename its folder as a whole, open it with *File › Open project…* at the new place. What is inside is found
+**Moving a project.** With *Move or rename…* in *Projects* (0.173). By hand: close it, move or rename its folder as a whole, open it with *File › Open project…* at the new place. What is inside is found
 relative to `project.json`; the full paths in the files of the pipeline only say where something came from. The scans are not part of the folder:
 `input_dir` in `project.json` is a full path, so when *they* move, choose their new place in *Settings › Project › Input folder*; finished
 scans are kept. The same goes for font files of one's own and glossary files given by their full path.
@@ -236,7 +237,7 @@ Shift+Return = previous) and *Copy JSON*; double-click or Return on a page opens
 **In front at the start** (0.143, `gui_macos.to_front`, called by `gui.main`): on macOS the window is put above those of other programs and gets the
 keyboard. macOS does not do that for a start from a terminal, nor when another program became active while Python was loading.
 
-**The bar at the left** (0.140, `gui_rail.py`; states of the steps from `workflow.py`): *Pages*, the steps *Run pipeline, Correct words,
+**The bar at the left** (0.140, `gui_rail.py`; states of the steps from `workflow.py`): *Projects* (Cmd+0), *Pages*, the steps *Run pipeline, Correct words,
 Apply to text, Translate, Render*, then *Scan settings, Glossary, Settings*; also Cmd+1 … Cmd+9. Each can be pressed at any time. A mark
 says what the files show: a number of things to do, a dot for the next step without a number, a tick for a finished one, dimmed when it
 waits for another step, a turning arc while its program runs (`MainWindow._running_step`); name and remark appear on hover. The icons are
@@ -245,6 +246,21 @@ The buttons for pages and zoom (0.156) are icons of the same font: `gui_icons.pa
 
 **The start page** (0.156, `gui_recent.py`; `MainWindow.show_welcome`): without an open project, *New project*, *Open project* and the recent
 projects with name and folder, the same list as *File › Open recent*.
+
+**Projects** (0.173, `gui_projects.ProjectsScreen`; the work is in `projects.py`, without a toolkit): all projects, in the tabs *Ongoing* and *Finished*. The list
+is the program's (`projects` in `~/.versio_gui.json`, `MainWindow.known_projects`; before the first time the recent ones); `notes` and `finished` (the day)
+are in `project.json`. The screen belongs to no project: it stays when one is closed, and is shown without one. `projects.summary` measures a project in
+a thread, one after the other. The cost comes from `spending.py`: `translate.py` notes every request in `<project>/spending.jsonl`; before that file it is
+estimated.
+*Move or rename…*: `projects.move_folder` renames the folder, or copies, compares and removes it on another disk, and changes `input_dir`, the glossary
+files and the fonts in every known project; when anything fails, all is as before. An open project is closed and opened again at the new place.
+A finished project is not opened in the main window (`open_project` shows it in its list). *Render…* opens `gui_render.ViewWindow`, the render window with
+`EDIT = False`: no tabs, no settings, no blocks, nothing is stored. *Clear project data…* (`projects.clear_finished`) is not the one of the *Project* menu,
+which makes a project start anew: here all that is work stays. The page images in full resolution are removed and made again by `page_images.py`: the scan
+is cut, straightened and cleaned with what `page_structure.json` and `reading.json` say, and compared pixel by pixel before the file goes; checksums are
+in `page_images.json`. The small page images stay. Who changes how stage 1 writes `page_…_full.png` has to change `page_images.full_page`, too
+(`test_projects.py` notices).
+
 **The page** (`gui_pages.PagePicture`) is the first tab beside the list, with the marks of the correction; before the first run
 it shows the selected scan. Search, *Copy JSON* and the explanation stand below the JSON tabs only.
 
@@ -573,6 +589,10 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui_widgets.py` | no | colours, `JsonView` (read-only JSON with colouring and search), `run_async`, helpers |
 | `gui_rail.py`, `gui_icons.py` | no | the bar at the left; its icons as a font |
 | `gui_screen.py` | no | `Screen`: a screen of the main window |
+| `gui_projects.py` | no | `ProjectsScreen`: all projects, moving, clearing, looking at a finished one; `Work`: a window while something long is done |
+| `projects.py` | yes | what is known of a project, moving its folders, clearing a finished one |
+| `page_images.py` | yes | the page images in full resolution: removed when they can be made again, made again from the scans |
+| `spending.py` | yes | what the requests to Claude cost, per project |
 | `gui_recent.py` | no | the recent projects on the start page |
 | `gui_foot.py` | no | the foot: figures, messages, progress, the logo |
 | `progress.py` | yes | how far a program is, from the lines it logs |
