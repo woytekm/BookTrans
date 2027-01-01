@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.165 — Block width is the width, and titles are not hyphenated
+
+- **No word of a title page is divided at the end of a line any more.** Until now only texts read as *heading* were safe; a book title read as an ordinary paragraph could get a hyphen ("nie-mieckiego"). When the words do not fit whole, the lines get wider or the letters a little smaller. Only a word that does not fit in any way is still divided.
+- **_Block width_ in *Render* now sets the width of a title, heading or caption**, as it already did for a paragraph. Before, it was only the largest width allowed: the text took the narrowest width in which it fitted, so a larger value often changed nothing. A wide block stops at the edge of the sheet.
+- To do again: only *Render*. Look at blocks with a *Block width* of your own, as they can be wider than before.
+
 ## 0.164 — Spreads in the view with several pages, and every page appears
 
 - **With 2 × 2 pages a left page is always in the left column and its right page beside it.** Beside a page that stands alone, such as the cover, a place can stay empty.

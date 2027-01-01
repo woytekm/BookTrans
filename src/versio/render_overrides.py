@@ -15,7 +15,7 @@ Block adjustments (any text block; a paragraph of body text with one of the firs
 * ``tracking_em``  fixed letter-spacing in em instead of the fitted one (0 ... 1)
 * ``word_space``   multiplies the natural word space (0.5 ... 3)
 * ``anchor``       ``left`` / ``right`` / ``center`` instead of the detected one
-* ``max_width``    the widest the text may be, as a factor of the frame width (0.2 ... 3), instead of 1.0 ... 1.3
+* ``max_width``    the width of the text, as a factor of the frame width (0.2 ... 3), instead of 1.0 ... 1.3 as needed; not over the sheet's edge
 * ``max_height``   the height of the frame, as a factor (0.2 ... 5): how many lines it has room for, x those printed;
                  what stands below makes way as far as the sheet is free
 * ``first_line``   ``indent`` / ``flush``: the first line of a paragraph of body text, instead of as in the original; ``letter raised``,

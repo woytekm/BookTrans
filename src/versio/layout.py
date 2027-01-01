@@ -1087,15 +1087,18 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         res = _sized_unit(page, uid, first, text, fonts, ratios, plan_pages[frames[0][0]], noise, style, upper, size0, anchor,
                           word_space, adj.get('max_width'))
         return res and dict(res, page_index=frames[0][0], **({'adjusted': sorted(adj)} if adj else {}))
+    whole = title and capacity <= 2                   # a title: no word of it is divided, rather a smaller size or the free room
     title = title and emit and len(frames) == 1
     if title and (by_hand and '\n' in text or heading_level(re.findall(r'<(h\d)>', text))):
         res = in_free_room()
         if res:
             return res
-    if 'max_width' in adj:                            # a human set the widest the text may be
-        mw = float(adj['max_width'])
-        Ws = sorted({W0 * min(k, mw) for k in (1.0, 1.06, 1.12, 1.2, 1.3)} | {W0 * mw})
-    hyph = first['role'] not in ('caption', 'heading', 'contents_entry')
+    if 'max_width' in adj:                            # a human set the width: that one, as far as the sheet goes
+        (x1, _, x2, _), sheet, dx = first['bbox'], page.get('width') or 1e9, float(adj.get('dx') or 0)     # where it stands now
+        x1, x2 = x1 + dx, x2 + dx
+        most = {'left': 0.98 * sheet - x1, 'right': x2 - 0.02 * sheet}.get(anchor, min(x1 + x2 - 0.04 * sheet, 1.96 * sheet - x1 - x2))
+        Ws, Ws_wide = [min(W0 * float(adj['max_width']), max(W0, most))], None
+    hyph = first['role'] not in ('caption', 'heading', 'contents_entry') and not whole
     if grows:
         extra += text.count('\n')
     if sized:
@@ -1134,7 +1137,6 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
         return None
 
     wide = first.get('spaced') and '<sp' not in text and tracking is None        # printed with the letters far apart
-    chosen = None
     # a caption keeps its original line count if a slightly smaller size (down to 90 %) allows it, before it takes
     # extra lines from the free space
     # (a caption under its picture first keeps to the picture's width, then may reach over the page's content width)
@@ -1145,31 +1147,38 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
     tries += [(k, [capacity], Ws_wide) for k in near] if Ws_wide and not high else []
     ladder = (1.0,) if size_cap else (1.0, 0.98, 0.96, 0.94, 0.92, 0.9, 0.86, 0.82)   # capped: the page's size, no less
     tries += [(k, None if roomy and not high else caps, Ws_wide or Ws) for k in ladder]
-    for shrink, cps, wset in tries:
-        size = size0 * shrink
-        if tracking is not None:
-            track0 = tracking * size
-        elif base_track_em is not None:
-            track0 = base_track_em * size
-        elif wide:
-            track0 = printed_spacing(first, fonts.get(style, size * M), M, size)
-        elif not upper:                               # fit the letter-spacing to the original line widths
-            track0 = fit_track([first], fonts.get(style, size * M), M, size)
-        else:                                         # letter-space capitals up to the original line widths
-            font = fonts.get(style, size * M)
-            gaps = []
-            for ln in first['lines']:
-                n = len(ln['text'].strip())
-                if n > 3:
-                    gaps.append(((ln['bbox'][2] - ln['bbox'][0]) - text_width(font, ln['text'].strip()) / M) / (n - 1))
-            track0 = float(min(max(np.median(gaps) if gaps else 0.0, 0.0), 0.25 * size))
-        for tf in ((1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1, 0.0) if wide else (1.0, 0.5, 0.0) if track0 > 0 else (1.0,)):
-            res = fit(size, track0 * tf, cps, wset)
-            if res:
-                chosen = (shrink, res[0], res[1], res[2], size, track0 * tf)
-                break
-        if chosen:
-            break
+    def search():
+        for shrink, cps, wset in tries:
+            size = size0 * shrink
+            if tracking is not None:
+                track0 = tracking * size
+            elif base_track_em is not None:
+                track0 = base_track_em * size
+            elif wide:
+                track0 = printed_spacing(first, fonts.get(style, size * M), M, size)
+            elif not upper:                           # fit the letter-spacing to the original line widths
+                track0 = fit_track([first], fonts.get(style, size * M), M, size)
+            else:                                     # letter-space capitals up to the original line widths
+                font = fonts.get(style, size * M)
+                gaps = []
+                for ln in first['lines']:
+                    n = len(ln['text'].strip())
+                    if n > 3:
+                        gaps.append(((ln['bbox'][2] - ln['bbox'][0]) - text_width(font, ln['text'].strip()) / M) / (n - 1))
+                track0 = float(min(max(np.median(gaps) if gaps else 0.0, 0.0), 0.25 * size))
+            for tf in ((1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1, 0.0) if wide else (1.0, 0.5, 0.0) if track0 > 0 else (1.0,)):
+                res = fit(size, track0 * tf, cps, wset)
+                if res:
+                    return shrink, res[0], res[1], res[2], size, track0 * tf
+        return None
+
+    chosen = search()
+    if not chosen and whole:
+        res = title and in_free_room()
+        if res:
+            return res
+        hyph = True                                   # not even there
+        chosen = search()
     entry_pitch = None
     if in_contents and first['role'] == 'contents_entry' and capacity >= 2 and len(frames) == 1 \
             and (not chosen or chosen[0] < 0.9):

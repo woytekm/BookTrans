@@ -267,7 +267,7 @@ layout gets wrong:
 
 | for | keys |
 |---|---|
-| a text block | `size_scale` (x fitted size), `tracking_em` (fixed), `word_space`, `anchor` (`left`/`right`/`center`), `max_width` (x frame width, replaces the 1.0-1.3 candidates and the neighbour limit), `max_height` (x the printed lines: how many the frame has room for; 0.111). A paragraph of body text with one of these is set by `_framed_unit`, see below |
+| a text block | `size_scale` (x fitted size), `tracking_em` (fixed), `word_space`, `anchor` (`left`/`right`/`center`), `max_width` (x frame width: the one width tried, instead of the 1.0-1.3 candidates and the neighbour limit, up to 2 % from the edge of the sheet; before 0.165 only the widest allowed), `max_height` (x the printed lines: how many the frame has room for; 0.111). A paragraph of body text with one of these is set by `_framed_unit`, see below |
 | a paragraph of body text | `first_line`: `indent` / `flush`; else the book's indent, or none where the original has none (two lines or more, the first near the edge of the column and not right of the others; `paragraph_indent`, 0.109) |
 | | also `letter raised`, `letter 2 lines` … `letter 4 lines`: a large first letter (*Large first letters*, above) |
 | any text block | `keep_original`: keep the scan's pixels (the whole unit, also on other pages) |
@@ -352,7 +352,8 @@ Headings, captions, bylines and footnotes are set inside their original block: a
 centre as the original, uppercase blocks letter-spaced, baselines on the block's (regularised) line tops.
 Candidate widths up to 1.3x the frame width are allowed, but never into a neighbouring block on the same rows
 and never beyond the column; reduce tracking then size (down to 0.82) until every line fits. Headings and captions
-are never hyphenated (`typeset(..., hyphenate=False)`).
+are never hyphenated (`typeset(..., hyphenate=False)`). Nor are the texts of a title page with one or two lines (`title`), whatever their
+role (0.165): when no size holds the whole words they take the free room around them (`_sized_unit`), and only then are words divided.
 
 *Left edge of footnotes* (`footnotes.flush`, 0.131, before the text is placed): the notes of a page (with a note mark, or cut out as notes by
 stage 4) that start less than `INDENT` letter heights from the left edge of their column, or of the note furthest left, get that edge and are
