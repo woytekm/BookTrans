@@ -217,9 +217,10 @@ def detect_text_regions(rgb, lang='deu', side='L', exclude=(), margins=None):
 def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0, marked=(), kind='', spaced=True):
     """-> (regions, ignore margins, contents, initials): ``contents`` is ``None`` or what ``contents.detect`` found; such a page has
     no text regions, stage 2 reads its entries.  ``full``: a function giving the full-resolution page (``f`` x this one).
-    ``marked``: areas marked by hand (``areas.on_page``): the analysis does not see them, they are added as they are.
+    ``marked``: areas marked by hand (``areas.on_page``): the analysis does not see them, they are added as they are, except invalid ones.
     ``kind``: the page type set by hand; ``spaced``: look for lines with the letters far apart (``areas.find_spaced``).  On a ``contents`` page areas can say what belongs to one entry."""
     seen, every = (rgb, full), marked
+    marked, invalid = areas.split(marked)
     groups = [a for a in marked if a['kind'] == 'text' and a.get('role', '') in ('', 'entry', 'heading')] if kind == 'contents' else []
     marked = [dict(a, role='') if a.get('role') == 'entry' else a for a in marked if a not in groups]
     if marked:
@@ -227,6 +228,12 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
         if full:
             whole = full
             full = lambda: areas.paint_over(whole(), marked, f)
+    drawn = rgb                                 # a picture is looked for with the invalid areas in place: text taken from it would change it
+    if invalid:
+        rgb = areas.paint_over(rgb, invalid)
+        if full:
+            valid = full
+            full = lambda: areas.paint_over(valid(), invalid, f)
     # the stacked page edges at the outer side of a thick book can be wider than the fixed margin
     margins = page_ignore_margins(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), side, edge_margin)
     if edge_margin not in (None, '', 'auto'):
@@ -236,6 +243,7 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
     # Large first letters are taken out: they would be drawings, with the line they begin.  Then illustrations (geometry only),
     # then text outside them.
     found = [] if kind == 'contents' else initials.find(seen[0], margins, lang, seen[1], f)
+    found = [i for i in found if not any(areas.part_in(i['bbox'], a['box']) >= .5 for a in invalid)]
     if found:
         log.info('stage1', '  large first letter: %s' % ', '.join('%s (%s, %d line%s) at %s' % (
             i['letter'], i['kind'], i['lines'], '' if i['lines'] == 1 else 's', i['bbox']) for i in found))
@@ -257,7 +265,8 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
             rgb = areas.paint_over(plain, turned)
             if full:
                 full = lambda now=turned: areas.paint_over(plain_full(), now, f)
-        image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(rgb, side, margins)]
+        image_regions = [dict(r, type='image_or_drawing') for r in detect_illustrations(areas.put_back(rgb, drawn, invalid), side, margins)]
+        image_regions = [r for r in image_regions if not any(areas.part_in(r['bbox'], a['box']) >= areas.SAME for a in invalid)]
         keep = vertical.outside(turned, image_regions)
         if len(keep) == len(turned):
             break
@@ -389,8 +398,14 @@ def main():
         else:
             log.info('stage1','  detecting illustrations and text regions...')
             here=areas.on_page(marked,(rgb.shape[1],rgb.shape[0]),offset,(page.shape[1],page.shape[0]),skew['matrix_src_to_dst'])
-            if here: log.info('stage1','  %d area(s) marked by hand' % len(here))
+            here_valid,invalid=areas.split(here)
+            if here_valid: log.info('stage1','  %d area(s) marked by hand' % len(here_valid))
+            if invalid: log.info('stage1','  %d invalid area(s), not part of the book: %s' % (len(invalid),', '.join(str(a['box']) for a in invalid)))
             regions,margins,cont,found=process_page(page,side,offset,args.lang,args.edge_margin,full_page if f>1 else None,f,here,types.get('P' if side=='C' else side,''))
+            if invalid:                         # gone from the saved page, so that no later stage finds it
+                stay=[r['bbox'] for r in regions if 'image' in r['type'] or 'drawing' in r['type']]+[a['box'] for a in here_valid]
+                page=areas.erase(page,invalid,stay)
+                full_page=lambda old=full_page: areas.erase(old(),invalid,stay,f)
         nimg=sum('image' in r['type'] or 'drawing' in r['type'] for r in regions)
         log.info('stage1','  found %d illustrations, %d text regions' % (nimg,len(regions)-nimg))
         for r in regions: log.debug('stage1','%s %s %s' % (r['id'],r['type'],[int(v) for v in r['bbox']]))
@@ -401,6 +416,7 @@ def main():
              'skew_deg':skew['angle_deg'],'deskew':skew,'page_image':name,'scale':f,
              'ignore_margins':[int(v) for v in margins],'regions':regions}
         if found: rec['initials']=found
+        if not picture and invalid: rec['invalid']=[a['box'] for a in invalid]
         if cont: rec.update({'page_type':'contents','contents':cont})
         if picture: rec['page_type']='picture'
         if f>1:

@@ -186,6 +186,65 @@ def test_marked_areas_through_the_stages(tmp_path, monkeypatch):
     assert final[('t', text['id'])] is got['text'] and A.block_class(text, got['text']) == 'caption'
 
 
+def _stages(tmp_path, monkeypatch, name, marks):
+    d = {n: tmp_path / name / n for n in ('s1', 's2', 's3', 's4')}
+    (tmp_path / name).mkdir()
+    run = lambda mod, *args: (monkeypatch.setattr('sys.argv', ['x'] + [str(v) for v in args]), mod.main())
+    run(stage1, tmp_path / 't.png', '-o', d['s1'], '--scale', '1', '--layout', 'page', '--areas', json.dumps(marks))
+    run(stage2, tmp_path / 't.png', '--stage1-json', d['s1'] / 'page_structure.json', '-o', d['s2'])
+    run(stage3, d['s2'] / 'page_structure_stage2.json', '--stage1-json', d['s1'] / 'page_structure.json', '-o', d['s3'])
+    run(stage4, d['s3'] / 'page_structure_stage3.json', '-o', d['s4'])
+    doc = docmodel.build_document(json.loads((d['s4'] / 'units.json').read_text()), d['s1'], tmp_path / name / 'out', tmp_path / 't.png')
+    return doc['pages'][0]['blocks'], np.asarray(Image.open(tmp_path / name / 'out' / doc['pages'][0]['image']).convert('L'))
+
+
+def test_an_invalid_block_is_gone_from_all_stages(tmp_path, monkeypatch):
+    """A stamp read as text and a shadow taken for a picture; the other picture, with a false text on it, stays complete."""
+    a = np.full((700, 600, 3), 235, np.uint8)
+    a[100:112, 100:300] = 20
+    a[150:162, 100:300] = 20                                         # the stamp
+    a[300:400, 100:200] = 90                                         # the shadow
+    a[300:400, 300:400] = 90                                         # a picture
+    Image.fromarray(a).save(tmp_path / 't.png')
+    dark = lambda img, b: img[b[1]:b[3], b[0]:b[2]].min() < 150
+    rows = {(100, 100, 300, 112): 'Ein Satz', (100, 150, 300, 162): 'Stempel'}
+    pics = [[100, 300, 200, 400], [300, 300, 400, 400]]
+    monkeypatch.setattr(stage1, 'detect_illustrations', lambda img, *x: [{'bbox': list(b), 'detector': 'tonal'} for b in pics if dark(img, b)])
+    monkeypatch.setattr(stage1, 'detect_text_regions', lambda img, *x, **k: [
+        {'id': i, 'bbox': list(b), 'text': t, 'ocr_line_height': 10, 'ocr_confidence': 90} for i, (b, t) in enumerate(rows.items()) if dark(img, b)])
+    monkeypatch.setattr(stage1.contents, 'detect', lambda *x: None)
+    monkeypatch.setattr(stage2, 'ocr_lines', lambda page, box, *x, **k: [
+        _line(t, b) for b, t in rows.items() if A.part_in(b, box) > .5 and dark(page, b)])
+    blocks, img = _stages(tmp_path, monkeypatch, 'plain', [])
+    texts = lambda bs: [b['text'] for b in bs if b['kind'] == 'text']
+    figures = lambda bs: sorted(b['bbox'] for b in bs if b['kind'] == 'figure')
+    assert texts(blocks) and 'Stempel' in ' '.join(texts(blocks)) and figures(blocks) == pics
+    invalid = [{'kind': k, 'invalid': True, 'box': [b[0] / 600, b[1] / 700, b[2] / 600, b[3] / 700]} for k, b in (
+        ('text', (96, 146, 304, 166)), ('picture', pics[0]), ('text', (320, 320, 360, 340)))]
+    blocks, img = _stages(tmp_path, monkeypatch, 'without', invalid)
+    assert texts(blocks) == ['Ein Satz'] and figures(blocks) == [pics[1]]
+    assert img[140:170, 90:310].min() > 200 and img[300:400, 100:200].min() > 200      # nothing left for a later stage to find
+    assert img[300:400, 300:400].max() < 100 and img[100:112, 100:300].max() < 60
+
+
+def test_a_found_block_becomes_an_area():
+    size = (1000, 500)
+    b = {'kind': 'text', 'box': [.1, .1, .5, .2], 'size': size}
+    assert A.from_found(b) == {'kind': 'text', 'box': [.096, .092, .504, .208]}
+    close = A.from_found(b, [[.1, .204, .5, .3], [.502, .1, .9, .2]])['box']       # no further than its neighbours
+    assert close == [.096, .092, .502, .204]
+    assert A.from_found({'kind': 'picture', 'box': [.1, .1, .5, .2], 'size': size})['box'] == [.1, .1, .5, .2]
+    assert A.covered(b, [{'kind': 'text', 'box': [.1, .1, .4, .2]}]) and not A.covered(b, [{'kind': 'picture', 'box': [0, 0, 1, 1]}])
+    assert A.covered(b, [{'kind': 'picture', 'invalid': True, 'box': [0, 0, 1, 1]}])
+
+
+def test_invalid_areas_are_kept_in_the_settings():
+    a = {'kind': 'text', 'box': [.1, .2, .3, .4], 'invalid': True, 'found': True}
+    s = S.check({'areas': [a, {'kind': 'picture', 'box': [.5, .2, .6, .4], 'invalid': False}]})
+    assert s['areas'] == [a, {'kind': 'picture', 'box': [.5, .2, .6, .4]}] and S.describe(s) == '1 picture area, 1 invalid'
+    assert S.reading(s, 'spread') != S.reading({'areas': s['areas'][1:]}, 'spread')            # the scan is read again
+
+
 def test_the_kind_of_a_found_block():
     text = {'kind': 'text', 'type': 'paragraph'}
     assert A.block_class(text) == 'text' and A.block_class({'kind': 'text', 'type': 'heading'}) == 'heading'

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.166 — Blocks the program found can be changed in Scan settings
+
+- **A click on any block in *Scan settings* selects it**, also one the program found itself. The panel at the right shows what it is, how many lines it has and how surely they were read; the text is shown under the scan. *Kind*, *Direction* and *Font* can be changed there. A changed block becomes an area marked by hand.
+- **New tick *Invalid block: not part of the book*.** It takes out what is not part of the book: a stamp, a stain read as text, a shadow taken for a picture. The block is removed from the page before anything is read, so it is not translated, not printed and not found again. In *Scan settings* it is crossed out in red; without the tick it is back. It works for areas marked by hand as well, e.g. one drawn around a page number.
+- *Kind* can now also be *picture*, and a picture can be made text.
+- *Claude Help!* leaves invalid blocks alone.
+- To use it: change the blocks, *Save*, and run the pipeline with *Keep finished spreads*. Only the scans you changed are read again.
+
 ## 0.165 — Block width is the width, and titles are not hyphenated
 
 - **No word of a title page is divided at the end of a line any more.** Until now only texts read as *heading* were safe; a book title read as an ordinary paragraph could get a hyphen ("nie-mieckiego"). When the words do not fit whole, the lines get wider or the letters a little smaller. Only a word that does not fit in any way is still divided.

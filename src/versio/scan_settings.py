@@ -12,7 +12,7 @@ Most scans of a book are alike; a cover, a blank leaf, a colour chart or one cro
                   (``deskew.refine_by_hand``); positive: the text lines run down to the right; 0: leave the page as it is
 * ``page_type``   what a page is, by page side: ``text`` or ``contents`` (a table of contents, ``contents.py``); missing:
                   the program decides.  It also decides what can be marked on the page (``areas.PAGE_TYPES``)
-* ``areas``       parts of the scan marked by hand as text or as a picture (``areas.py``)
+* ``areas``       parts of the scan marked by hand as text or as a picture, or as invalid: not part of the book (``areas.py``)
 * ``leave_out``   the scan is not part of the book (its finished stages are kept)
 
 ``versio.py --scan-settings FILE`` reads them (``FILE``: a ``project.json`` or any JSON with ``scans``).  The settings a
@@ -108,7 +108,7 @@ def check_areas(items):
         if not ok:
             raise ScanSettingsError('the box of an area must be left, top, right, bottom as fractions of the scan')
         out.append(dict({'kind': a['kind'], 'box': box}, **({'role': role} if role else {}), **({'turn': turn} if turn else {}),
-                        **({'face': face} if face else {})))
+                        **({'face': face} if face else {}), **{k: True for k in ('invalid', 'found') if a.get(k)}))
     return out
 
 
@@ -231,7 +231,10 @@ def describe(s):
     if s.get('page_type'):
         out += ['%s%s page' % ('%s: ' % k if k != 'P' else '', v) for k, v in sorted(s['page_type'].items())]
     for kind in A.KINDS:
-        n = sum(a['kind'] == kind for a in s.get('areas') or [])
+        n = sum(a['kind'] == kind and not a.get('invalid') for a in s.get('areas') or [])
         if n:
             out.append('%d %s area%s' % (n, kind, '' if n == 1 else 's'))
+    n = sum(bool(a.get('invalid')) for a in s.get('areas') or [])
+    if n:
+        out.append('%d invalid' % n)
     return ', '.join(out)

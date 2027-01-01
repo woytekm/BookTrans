@@ -748,7 +748,7 @@ def main():
                 if ln['type']!='caption_line' and i+1<len(lines) and ln['bbox'][1]<page.shape[0]*.55 and ln['bbox'][0]>page.shape[1]*.45:
                     if lines[i+1]['type']=='heading_line':
                         ln['type']='author_byline_candidate'; ln['classification_reason']='right-aligned line immediately before heading'; ln['classification_confidence']=.72
-            looked=second_look.find(page,figs,lines,body,a.lang,a.ocr_scale,fullpage,f,[r['bbox'] for r in marked])
+            looked=second_look.find(page,figs,lines,body,a.lang,a.ocr_scale,fullpage,f,[r['bbox'] for r in marked]+(p.get('invalid') or []))
             for box,own,turn in looked:               # a caption missed under its picture: from here on like an area marked by hand
                 log.info('stage2','  second look: caption under the picture without one: %r' % ' / '.join(l['text'] for l in own))
                 lines=[l for l in lines if not (box[0]<=(l['bbox'][0]+l['bbox'][2])/2<=box[2] and box[1]<=(l['bbox'][1]+l['bbox'][3])/2<=box[3])]

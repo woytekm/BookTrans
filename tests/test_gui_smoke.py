@@ -1876,6 +1876,68 @@ def test_page_type_decides_what_can_be_marked(tmp_path, demo_dir, capsys):
         a.quit_app()
 
 
+def test_a_found_block_is_selected_and_changed(tmp_path, demo_dir):
+    from types import SimpleNamespace as E
+    a = _fresh(tmp_path, demo_dir)
+    try:
+        a.open_scans()
+        w = a.screens['scans']
+        pump(a, lambda: w._shown and w._geo)
+        text = {'kind': 'text', 'type': 'heading', 'id': 'p1-reg-1', 'marked': False, 'turn': '', 'size': (1000, 1000), 'box': [.1, .2, .3, .3],
+                'lines': ['Ein Titel'], 'confidence': 91.0}
+        pic = dict(text, kind='picture', type='illustration', id='p1-reg-2', box=[.05, .1, .4, .6], lines=[], confidence=None)
+        w._found['demo_0001'], w._final = [pic, text], {}
+        w._refresh()
+
+        def click(fx, fy):
+            _, x1, y1, x2, y2 = w._to_screen([fx - .01, fy - .01, fx + .01, fy + .01])
+            e = E(x=(x1 + x2) / 2, y=(y1 + y2) / 2)
+            w._press(e)
+            w._release(e)
+        state = lambda box: str(box.cget('state'))
+        assert state(w.invalid_box) == 'disabled'
+        click(.2, .25)                                               # the text, not the picture around it
+        assert w._block is text and w.v_role.get() == 'heading' and '91%' in w.area_lbl.cget('text') and 'Ein Titel' in w.read_lbl.cget('text')
+        assert 'demo_0001' not in w.scans                            # looking changes nothing
+        w.v_invalid.set(True)
+        w._set_invalid()
+        (one,) = w._areas()
+        assert one['invalid'] and one['found'] and one['kind'] == 'text' and state(w.role_box) == 'disabled' and w._blocks() == [pic]
+        assert any(f.key == 'invalid' and f.value == 1 for f in w.figures())
+        w.v_invalid.set(False)
+        w._set_invalid()
+        assert not w._areas() and w._blocks() == [pic, text]         # found as before
+        click(.2, .25)
+        w.v_face.set('Fraktur')
+        w._set_face()
+        assert [(x['role'], x['face'], x.get('invalid')) for x in w._areas()] == [('heading', 'fraktur', None)]
+        w.v_invalid.set(True)
+        w._set_invalid()
+        w.v_invalid.set(False)
+        w._set_invalid()
+        assert w._areas()[0]['face'] == 'fraktur' and 'invalid' not in w._areas()[0]      # its settings are back
+        click(.07, .5)
+        assert w._block is pic and w.v_role.get() == 'picture' and state(w.turn_box) == 'disabled'
+        w.v_role.set('caption')
+        w._set_role()
+        assert w._areas()[-1]['kind'] == 'text' and w._areas()[-1]['role'] == 'caption'
+        for _ in range(9):
+            w._undo_area()
+        assert not w._areas()
+        w._found['demo_0001'] = [dict(text, type='contents_entry')]
+        click(.2, .25)
+        assert w.v_role.get() == 'entry'
+        w.v_role.set('heading')
+        w._set_role()
+        assert w.scans['demo_0001']['page_type'] == {'L': 'contents'}
+        w.v_found.set(False)
+        w._found_changed()
+        assert w._blocks() == []
+    finally:
+        w._saved = w.scans
+        a.quit_app()
+
+
 def test_scan_settings_prev_and_next(tmp_path, demo_dir):
     a = _fresh(tmp_path, demo_dir)
     try:
