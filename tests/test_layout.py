@@ -1163,6 +1163,35 @@ def test_title_lines_marked_as_text_stay_on_their_page(tmp_path):
         assert b['bbox'][1] <= by[b['unit_id']]['baseline'] <= b['bbox'][3] + 0.3 * (b['bbox'][3] - b['bbox'][1])
 
 
+def _book_title(tmp_path, adj=None):
+    """A book title of two lines, read as a paragraph, on a title page; -> its lines."""
+    doc, tr = _title_doc(tmp_path)
+    b = doc['pages'][0]['blocks'][0]
+    b.update(line_count=2, bbox=[170, 60, 430, 150], lines=[
+        {'bbox': [200, 60, 400, 95], 'text': 'Kunstdenkmäler', 'glyph_height_px': 35},
+        {'bbox': [170, 115, 430, 150], 'text': 'des deutschen Ostens', 'glyph_height_px': 35}])
+    b['typography'].update(glyph_height_px=35, line_pitch_px=55)
+    tr['units']['u1'] = {'pl': 'Zabytki sztuki niemieckiego Wschodu'}
+    plan = L.make_plan(doc, tr, _fonts(), {'blocks': {'a': adj}} if adj else None)
+    return [ln for ln in plan['pages'][0]['lines'] if ln['unit'] == 'u1']
+
+
+def test_the_words_of_a_book_title_are_not_divided(tmp_path):
+    for adj in (None, {'max_width': 0.7}, {'max_width': 1.0}, {'max_width': 1.4}):
+        lines = _book_title(tmp_path, adj)
+        assert lines and not any(ln['hyphen'] for ln in lines)
+        assert ' '.join(w[0] for ln in lines for w in ln['words']) == 'Zabytki sztuki niemieckiego Wschodu'
+
+
+def test_a_block_width_set_by_hand_is_the_width(tmp_path):
+    """It was only the widest allowed: a text that fitted in less stayed as narrow as before."""
+    assert len(_book_title(tmp_path, {'max_width': 1.0})) > 1
+    (one,) = _book_title(tmp_path, {'max_width': 2.0})
+    assert one['width'] > 1.3 * 260 and abs(_mid(one) - 300) < 1
+    (most,) = _book_title(tmp_path, {'max_width': 3.0})                # never over the edge of the sheet
+    assert most['x'] >= 0.02 * 600 - 1 and most['x'] + most['width'] <= 0.98 * 600 + 1
+
+
 def test_marked_lines_beside_running_text_are_part_of_it(tmp_path):
     doc, tr = _title_doc(tmp_path)
     doc['pages'][0]['blocks'].append(_para('q', 'u7', 6, 40, 560, 600))
