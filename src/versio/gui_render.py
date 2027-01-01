@@ -241,7 +241,7 @@ class RenderWindow(tk.Toplevel):
         c.bind('<B1-Motion>', self._motion_event)
         c.bind('<ButtonRelease-1>', self._release_event)
         self.zoomer = PageZoom(c, lambda: self._img and self._photo and (self._img, self._origin, self._scale), self._zoomed,
-                               lambda: (ZOOM_MIN, ZOOM_MAX, self._fit_scale()), turn=self.go)
+                               lambda: (ZOOM_MIN, ZOOM_MAX, self._fit_scale()), turn=self._turn)
         debug_events(c, 'render canvas')
         c.bind('<Enter>', lambda _e: c.focus_set())
         for key, fn in (('plus', lambda: self.zoom_by(ZOOM_STEP)), ('equal', lambda: self.zoom_by(ZOOM_STEP)),
@@ -297,7 +297,7 @@ class RenderWindow(tk.Toplevel):
     def _tab_changed(self):
         self.move_tab.shown()
         self.hint_lbl.configure(text=self.move_tab.HINT if self.move_tab.active() else
-                                'click: select   drag or two fingers: move   pinch or %s + wheel: zoom   PageUp/Down, wheel (whole page): pages' % MOD_LABEL)
+                                'click: select   drag or two fingers: move   pinch or %s + wheel: zoom   PageUp/Down, wheel at the edge: pages' % MOD_LABEL)
         self._overlay()
 
     def _initial_sashes(self, tries=40):
@@ -588,6 +588,12 @@ class RenderWindow(tk.Toplevel):
         if 0 <= n < len(rows):
             self.show_page(*rows[n])
 
+    def _turn(self, delta):
+        """``go`` for the wheel.  -> is it another page now?"""
+        before = self.pi, self.nth
+        self.go(delta)
+        return (self.pi, self.nth) != before
+
     def _tree_select(self):
         sel = self.tree.selection()
         if sel and sel[0] != row_id(self.pi, self.nth):
@@ -742,6 +748,7 @@ class RenderWindow(tk.Toplevel):
             if gen != self._gen or not self.winfo_exists():
                 return
             if err is not None:
+                self.zoomer.turned = None
                 self._error(err)
                 return
             self._img, self._panels = res

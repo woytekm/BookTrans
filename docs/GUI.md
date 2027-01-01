@@ -472,7 +472,7 @@ another page is shown, and the screen keeps its page, zoom and unsaved text whil
 
 **Zooming and moving a page picture** (0.142, `gui_zoom.PageZoom`; *Pages, Correct words, Scan settings, Render*): pinch zooms at the pointer, two
 fingers move in both directions, a double tap with two fingers changes between near and the whole page; Ctrl/Cmd + wheel zooms at the pointer,
-the wheel moves; in *Render* it turns the pages while the whole page is shown (`turn`, 0.161; not two fingers on a touch pad, whose movement runs on). During a pinch the picture that is there is stretched; 0.14 s after the last movement it is drawn anew, sharp. Tk 8.6 knows
+the wheel moves; in *Render* it turns the page when the page cannot move further that way, at its top or bottom or while all of it is shown (`turn`, 0.161, 0.162; the zoom stays, and notches are ignored until the new page is drawn; not two fingers on a touch pad, whose movement runs on). During a pinch the picture that is there is stretched; 0.14 s after the last movement it is drawn anew, sharp. Tk 8.6 knows
 no pinch: on a Mac `gui_touch.py` adds `magnifyWithEvent:` and `smartMagnifyWithEvent:` to Tk's view class through the Objective-C runtime and
 notes the exact distance of a scroll; these functions only write to a pipe, the work is done as an ordinary Tk event. When that fails (another Tk) the
 wheel events remain. Windows sends a pinch as Ctrl + wheel.

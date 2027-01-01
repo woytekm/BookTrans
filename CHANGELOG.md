@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.162 — The wheel goes on to the next page when zoomed in
+
+- **In *Render* the mouse wheel goes through the book also when the page is zoomed in**: it moves the page, and when the page is at its bottom the next notch shows the top of the next page (upwards: the bottom of the page before). The zoom stays the same.
+- Nothing has to be done again.
+
 ## 0.161 — The mouse wheel turns the pages in Render
 
 - **In *Render* a notch of the mouse wheel goes to the next or the previous page** while the whole page is shown. When the page is zoomed in, the wheel moves it as before, and Ctrl or Cmd with the wheel zooms. Two fingers on a touch pad do not turn pages.
