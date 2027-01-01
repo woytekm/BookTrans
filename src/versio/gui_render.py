@@ -8,7 +8,7 @@ book is laid out again and the page redrawn, and so it is when the settings of t
 the PDF (``project.render_command``) -> ``<project>/render/``.
 
 Layout of the window: the page list (with the check counts of every page) on the left; the page in the middle
-(rebuilt, original, or both side by side; click a text block to select it); on the right three tabs: *Page*
+(rebuilt, original, or both side by side; click a text block to select it), or several pages at once (``gui_sheet.py``); on the right three tabs: *Page*
 (the page's fit, its checks, what the whole book is set with), *Move* (blocks given another place, ``gui_move.py``) and *Block* (the selected block: how it is set, its adjustments; its Polish text opens in a window, ``gui_textblock.py``).
 """
 import tkinter as tk
@@ -27,8 +27,9 @@ import view_state
 from project import ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
-from gui_icons import page_buttons, zoom_buttons
+from gui_icons import page_buttons, sheet_buttons, zoom_buttons
 from gui_move import MoveTab
+from gui_sheet import GRIDS, PageSheet, grid_of
 from gui_zoom import PageZoom
 from gui_textblock import TextBlockWindow
 from typeset import EXTRA_FONTS, font_spec
@@ -163,6 +164,7 @@ class RenderWindow(tk.Toplevel):
         self.text_window = None                # the text of the selected block (gui_textblock.py)
         self.text_geometry = view_state.on_screen(last.get('text_window'), self.winfo_screenwidth(), self.winfo_screenheight())
         self._flow_job, self._flow_pages = None, set()
+        self.sheet = PageSheet(self, grid_of(last.get('sheet')))      # several pages at once, while it has a grid
         self._gen = 0                          # bumps with every layout / draw request: stale results are ignored
         self._busy = False
         self._loading = self._new_settings = False      # reading the files; the settings were changed meanwhile
@@ -192,11 +194,15 @@ class RenderWindow(tk.Toplevel):
 
         bar = ttk.Frame(self, padding=(10, 0, 10, 4))
         bar.pack(fill='x')
-        for key, label in VIEWS:
-            ttk.Radiobutton(bar, text=label, value=key, variable=self.view, command=self.redraw).pack(side='left', padx=(0, 8))
+        self.view_btns = {key: ttk.Radiobutton(bar, text=label, value=key, variable=self.view, command=self.redraw) for key, label in VIEWS}
+        for b in self.view_btns.values():
+            b.pack(side='left', padx=(0, 8))
         ttk.Separator(bar, orient='vertical').pack(side='left', fill='y', padx=8)
         for b in zoom_buttons(bar, lambda: self.zoom_by(1 / ZOOM_STEP), lambda: self.zoom_by(ZOOM_STEP), lambda: self.set_zoom(None),
                               lambda: self.set_zoom(1.0)):
+            b.pack(side='left', padx=(0, 2))
+        self.sheet_btns = sheet_buttons(bar, self.show_sheet, GRIDS)
+        for b in self.sheet_btns.values():
             b.pack(side='left', padx=(0, 2))
         self.zoom_lbl = ttk.Label(bar, text='', foreground=MUTED, width=10)
         self.zoom_lbl.pack(side='left', padx=6)
@@ -236,8 +242,9 @@ class RenderWindow(tk.Toplevel):
         mid.rowconfigure(0, weight=1)
         mid.columnconfigure(0, weight=1)
         c = self.canvas
-        c.bind('<Configure>', lambda _e: self._schedule_redraw() if self.zoom is None else self._place())
+        c.bind('<Configure>', lambda _e: self._schedule_redraw() if self.zoom is None or self.sheet.grid else self._place())
         c.bind('<ButtonPress-1>', self._press_event)
+        c.bind('<Double-ButtonPress-1>', self._double_event)
         c.bind('<B1-Motion>', self._motion_event)
         c.bind('<ButtonRelease-1>', self._release_event)
         self.zoomer = PageZoom(c, lambda: self._img and self._photo and (self._img, self._origin, self._scale), self._zoomed,
@@ -261,7 +268,7 @@ class RenderWindow(tk.Toplevel):
         if tab in self._tabs():
             self.nb.select(self._tabs().index(tab))
         self.nb.bind('<<NotebookTabChanged>>', lambda _e: self._tab_changed())
-        self._tab_changed()
+        self._sheet_changed()
 
         sb = ttk.Frame(self, padding=(10, 2, 10, 6))
         sb.pack(fill='x')
@@ -273,7 +280,7 @@ class RenderWindow(tk.Toplevel):
 
     def _view_now(self):
         """What is remembered of the window for this project (``view_state.py``)."""
-        out = dict(self._last, view=self.view.get(), zoom=self.zoom, blocks=self.show_blocks.get(), checks=self.show_checks.get(),
+        out = dict(self._last, view=self.view.get(), zoom=self.zoom, sheet=list(self.sheet.grid) if self.sheet.grid else None, blocks=self.show_blocks.get(), checks=self.show_checks.get(),
                    tab=self._tabs()[self.nb.index('current')], opened_with=self._opened_with, text_window=self.text_geometry)
         if self.session.doc is not None and self._want_page is None:
             out['page'], out['page_no'] = render_overrides.page_key(self.session.doc['pages'][self.pi]), self.session.doc['pages'][self.pi]['page']
@@ -297,7 +304,8 @@ class RenderWindow(tk.Toplevel):
     def _tab_changed(self):
         self.move_tab.shown()
         self.hint_lbl.configure(text=self.move_tab.HINT if self.move_tab.active() else
-                                'click: select   drag or two fingers: move   pinch or %s + wheel: zoom   PageUp/Down, wheel at the edge: pages' % MOD_LABEL)
+                                'double click: open a page   click: select it   PageUp/Down, wheel: more pages' if self.sheet.grid else
+                                'click: select   drag: move   pinch or %s + wheel: zoom   PageUp/Down, wheel at the edge: pages' % MOD_LABEL)
         self._overlay()
 
     def _initial_sashes(self, tries=40):
@@ -584,7 +592,8 @@ class RenderWindow(tk.Toplevel):
         if self.session.doc is None:
             return
         rows = self._rows()
-        n = self._place_of(self.pi, self.nth) + delta
+        n = self._place_of(self.pi, self.nth)
+        n = self.sheet.first(n) + delta * self.sheet.size if self.sheet.grid else n + delta
         if 0 <= n < len(rows):
             self.show_page(*rows[n])
 
@@ -593,6 +602,46 @@ class RenderWindow(tk.Toplevel):
         before = self.pi, self.nth
         self.go(delta)
         return (self.pi, self.nth) != before
+
+    # ------------------------------------------------------------------ several pages at once
+    def show_sheet(self, grid):
+        """Show the sheet of ``grid`` (rows, columns) pages that the page is on."""
+        if grid == self.sheet.grid:
+            return
+        self.move_tab.flush()
+        self.canvas.delete('all')                            # before its pictures go
+        self._img = self._photo = self._drawn = None
+        self._panels = []
+        self._set_sheet(grid)
+
+    def _leave_sheet(self, zoom=None):
+        """Only the selected page again, at ``zoom`` (None: all of it)."""
+        self.canvas.delete('all')
+        self.zoom, self._scroll = zoom, None
+        self._set_sheet(None)
+
+    def _set_sheet(self, grid):
+        self._gen += not self._busy                          # what is being drawn is for the other view; a layout goes on
+        self.zoomer.forget()
+        self.sheet.set(grid)
+        self._sheet_changed()
+        self.show_page(self.pi, self.nth)
+
+    def _sheet_changed(self):
+        grid = self.sheet.grid
+        for g, b in self.sheet_btns.items():
+            b.state(['selected' if g == grid else '!selected'])
+        self.view_btns['both'].configure(state='disabled' if grid else 'normal')         # too small to see anything
+        for b, way in ((self.prev_btn, 'Previous'), (self.next_btn, 'Next')):
+            b.title = '%s page%s' % (way, 's' if grid else '')
+        self._tab_changed()
+
+    def open_page(self, pi, nth=0):
+        """A page of the sheet alone, as large as the window."""
+        if (pi, nth) != (self.pi, self.nth):
+            self.show_page(pi, nth)
+        if (pi, nth) == (self.pi, self.nth):                 # else a text with changes was not left
+            self._leave_sheet()
 
     def _tree_select(self):
         sel = self.tree.selection()
@@ -635,15 +684,20 @@ class RenderWindow(tk.Toplevel):
         if s.plan is None:                                   # being laid out: shown when that is done
             return
         at, count = self._place_of(pi, nth), len(self._rows())
-        self.prev_btn.configure(state='normal' if at > 0 else 'disabled')
-        self.next_btn.configure(state='normal' if at < count - 1 else 'disabled')
+        first, last = (self.sheet.first(at), self.sheet.first(at) + self.sheet.size - 1) if self.sheet.grid else (at, at)
+        self.prev_btn.configure(state='normal' if first > 0 else 'disabled')
+        self.next_btn.configure(state='normal' if last < count - 1 else 'disabled')
         page = s.doc['pages'][pi]
         self.head.configure(text='Page %s   (%d of %d)%s' % (s.page_label(pi, nth), at + 1, count,
                                                           '   source %s' % page['source_tiff'] if page.get('source_tiff') else ''))
         self._fill_page_tab()
         self._fill_block_tab()
         self.move_tab.refresh()
-        self.redraw()
+        if self.sheet.grid and self.sheet.holds((pi, nth)):
+            self._overlay()                                  # another page of the same sheet
+            self._keep_view()
+        else:
+            self.redraw()
 
     def _fill_page_tab(self):
         s = self.session
@@ -698,9 +752,10 @@ class RenderWindow(tk.Toplevel):
         self._overlay()
 
     # ------------------------------------------------------------------ drawing
-    def _work_size(self, kind='original'):
-        sheet = added.of(self.session.plan, self.pi, self.nth) if kind == 'rebuilt' else None
-        p = self.session.doc['pages'][sheet['like'] if sheet else self.pi]
+    def _work_size(self, kind='original', at=None):
+        pi, nth = at or (self.pi, self.nth)
+        sheet = added.of(self.session.plan, pi, nth) if kind == 'rebuilt' else None
+        p = self.session.doc['pages'][sheet['like'] if sheet else pi]
         if p.get('width') and p.get('height'):
             return p['width'], p['height']
         with Image.open('%s/%s' % (self.session.doc['_dir'], p['image'])) as im:
@@ -723,6 +778,12 @@ class RenderWindow(tk.Toplevel):
         s = self.session
         if s.plan is None or self._busy:                     # a layout on its way draws the page itself; a draw request now
             return                                           # would make its result look stale
+        if self.sheet.grid:
+            self._gen += 1
+            self.zoom_lbl.configure(text='%d pages' % self.sheet.size)
+            self.sheet.draw(self._gen)
+            self._keep_view()
+            return
         scale = self._fit_scale() if self.zoom is None else self.zoom
         view = self.view.get()
         pi, nth = self.pi, self.nth
@@ -784,6 +845,9 @@ class RenderWindow(tk.Toplevel):
         c = self.canvas
         c.delete('overlay')
         s = self.session
+        if self.sheet.grid:
+            self.sheet.overlay()
+            return
         if self._photo is None or s.plan is None:
             return
         page = s.doc['pages'][self.pi]
@@ -835,18 +899,34 @@ class RenderWindow(tk.Toplevel):
 
     # ------------------------------------------------------------------ zoom and mouse
     def _zoomed(self, value):
+        if self.sheet.grid:
+            return
         self.zoom = value
         self._schedule_redraw(30)
 
     def set_zoom(self, value):
         """``value``: display pixels per working pixel (clamped); ``None``: the whole page."""
-        if value is None or self._photo is None:
+        if self.sheet.grid:
+            self._leave_sheet(value)
+        elif value is None or self._photo is None:
             self._zoomed(None if value is None else max(ZOOM_MIN, min(ZOOM_MAX, value)))
         else:
             self.zoomer.zoom_to(value)
 
     def zoom_by(self, factor):
-        self.set_zoom(self._scale * factor)
+        if not self.sheet.grid:
+            self.set_zoom(self._scale * factor)
+        elif factor > 1:                               # larger than several pages: one page
+            self._leave_sheet()
+
+    def _double_event(self, e):
+        if not self.sheet.grid:
+            self._press_event(e)
+            return
+        self._press = None
+        at = self.sheet.at(e.x, e.y)
+        if at is not None:
+            self.open_page(*at)
 
     def _press_event(self, e):
         self.canvas.focus_set()
@@ -854,12 +934,14 @@ class RenderWindow(tk.Toplevel):
             self.move_tab.press(e)
             return
         self._press = (e.x, e.y)
+        if self.sheet.grid:
+            return
         self.canvas.scan_mark(e.x, e.y)
 
     def _motion_event(self, e):
         if self.move_tab.active():
             self.move_tab.motion(e)
-        elif self._press is not None:
+        elif self._press is not None and not self.sheet.grid:
             self.canvas.scan_dragto(e.x, e.y, gain=1)
 
     def _release_event(self, e):
@@ -871,6 +953,11 @@ class RenderWindow(tk.Toplevel):
         moved = max(abs(e.x - self._press[0]), abs(e.y - self._press[1]))
         self._press = None
         if moved > 8:                                  # a drag (panning), not a click
+            return
+        if self.sheet.grid:
+            at = self.sheet.at(e.x, e.y)
+            if at is not None and self.session.plan is not None:
+                self.show_page(*at)
             return
         try:
             pt = self.to_work(self.canvas.canvasx(e.x), self.canvas.canvasy(e.y))
@@ -1297,8 +1384,9 @@ class RenderWindow(tk.Toplevel):
         return True
 
     def destroy(self):
-        if self._photo is not None:
+        if self._photo is not None or self.sheet.tiles:
             self._keep_view()
         self._photo = None
+        self.sheet.set(None)
         self._img = None
         super().destroy()

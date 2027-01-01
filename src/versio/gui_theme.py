@@ -141,7 +141,7 @@ def _colours(root, st):
     st.configure('Accent.TButton', foreground=gw.ON_ACCENT)
     st.map('Accent.TButton', foreground=[('disabled', gw.MUTED)])
     st.configure('Icon.TButton', foreground=gw.MUTED, padding=(1, 0))
-    st.map('Icon.TButton', foreground=[('disabled', gw.LINE), ('active', gw.FG)])
+    st.map('Icon.TButton', foreground=[('disabled', gw.LINE), ('selected', gw.ACCENT), ('active', gw.FG)])
     st.configure('TMenubutton', background=gw.BG, foreground=gw.FG, padding=(6, 0))
     st.map('TMenubutton', background=[], foreground=[('disabled', gw.MUTED)])
     for w in ('TCheckbutton', 'TRadiobutton'):

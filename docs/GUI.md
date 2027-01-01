@@ -470,6 +470,11 @@ another page is shown, and the screen keeps its page, zoom and unsaved text whil
 3. *Text of the page*: the review JSON in a `Text` widget with undo and a search (Cmd/Ctrl+F); **Save** (Cmd/Ctrl+S; validates, writes the edit,
    re-marks) and **Revert** stand at the top. *Claude Help!* shows its changes here, highlighted.
 
+**Several pages at once** (0.163, `gui_sheet.PageSheet`; only *Render*): 2 × 2, 2 × 3 or 3 × 3 pages (rows × columns). The book is cut into sheets, so a page is always
+on the same one; the pages are drawn one after the other in a thread, as long as `RenderWindow._gen` stays. The rebuilt pages are shown, or the scans with *Original*
+(*Side by side* is off: too small). A click selects (`show_page`), a double click opens the page fitted to the window (`open_page`), as do *Fit*, *1:1* and +; wheel, arrows and
+Page up / down go by a sheet. Nothing can be moved there (`MoveTab.active`). The grid is kept in the view of the project (`sheet`).
+
 **Zooming and moving a page picture** (0.142, `gui_zoom.PageZoom`; *Pages, Correct words, Scan settings, Render*): pinch zooms at the pointer, two
 fingers move in both directions, a double tap with two fingers changes between near and the whole page; Ctrl/Cmd + wheel zooms at the pointer,
 the wheel moves; in *Render* it turns the page when the page cannot move further that way, at its top or bottom or while all of it is shown (`turn`, 0.161, 0.162; the zoom stays, and notches are ignored until the new page is drawn; not two fingers on a touch pad, whose movement runs on). During a pinch the picture that is there is stretched; 0.14 s after the last movement it is drawn anew, sharp. Tk 8.6 knows

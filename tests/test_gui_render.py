@@ -925,3 +925,94 @@ def test_the_wheel_turns_pages_while_the_whole_page_is_shown(win):
     assert w.pi == 0
     pump(a, lambda: w._drawn == (0, 0) and w.zoomer.turned is None)
     assert w.zoom == zoom and c.yview()[1] == 1                    # the page before from its bottom
+
+
+def _sheet_drawn(w):
+    return bool(w.sheet.tiles) and all(t['photo'] for t in w.sheet.tiles)
+
+
+def _on(tile):
+    from types import SimpleNamespace as E
+    x, y, width, high = tile['box']
+    return E(x=x + width // 2, y=y + high // 2, state=0)
+
+
+def test_several_pages_at_once_and_back_with_a_double_click(win):
+    a, w = win
+    w.set_zoom(1.0)
+    pump(a, lambda: abs(w._scale - 1.0) < 1e-6)
+    w.sheet_btns[2, 2].invoke()
+    pump(a, lambda: _sheet_drawn(w))
+    tiles = w.sheet.tiles
+    assert [t['at'] for t in tiles] == [(0, 0), (1, 0), (2, 0)] and w.sheet_btns[2, 2].instate(['selected'])
+    W, H = w.canvas.winfo_width(), w.canvas.winfo_height()
+    boxes = [t['box'] for t in tiles]
+    assert all(x >= 0 and y >= 0 and x + b <= W and y + h <= H for x, y, b, h in boxes)                 # all of it in the window
+    assert boxes[0][0] + boxes[0][2] < boxes[1][0] and boxes[0][1] + boxes[0][3] < boxes[2][1]           # two rows, two columns
+    assert abs(tiles[0]['photo'].width() - boxes[0][2]) <= 2
+    gen = w._gen
+    w._press_event(_on(tiles[1]))                                  # a click selects, and draws nothing again
+    w._release_event(_on(tiles[1]))
+    assert (w.pi, w.sheet.grid, w._gen) == (1, (2, 2), gen) and w.tree.selection() == ('1',)
+    w._press_event(_on(tiles[2]))
+    w._release_event(_on(tiles[2]))
+    w._double_event(_on(tiles[2]))
+    w._release_event(_on(tiles[2]))
+    pump(a, lambda: w._drawn == (2, 0))
+    assert (w.pi, w.sheet.grid, w.zoom, w.sel) == (2, None, None, None) and not w.sheet_btns[2, 2].instate(['selected'])
+    assert w._scale == w._fit_scale() and [p[0] for p in w._panels] == ['original', 'rebuilt']           # the view it had before
+    w.sheet_btns[3, 3].invoke()
+    pump(a, lambda: _sheet_drawn(w))
+    w.set_zoom(1.0)                                                # 1:1 leaves it, too
+    pump(a, lambda: w._photo is not None)
+    assert w.sheet.grid is None and w._scale == 1.0
+
+
+def test_going_through_the_book_by_sheets(win, monkeypatch):
+    from types import SimpleNamespace as E
+    import gui_sheet
+    import gui_touch
+    a, w = win
+    gui_touch._scrolled.clear()
+    monkeypatch.setattr(gui_sheet.PageSheet, 'size', property(lambda self: 2))           # the demo has three pages
+    w.show_sheet((2, 2))
+    pump(a, lambda: _sheet_drawn(w))
+    assert [t['at'][0] for t in w.sheet.tiles] == [0, 1] and str(w.prev_btn['state']) == 'disabled'
+    w.zoomer.wheel(E(delta=-1, state=0, x=5, y=5))
+    assert w.pi == 2 and str(w.next_btn['state']) == 'disabled'
+    pump(a, lambda: [t['at'][0] for t in w.sheet.tiles] == [2] and _sheet_drawn(w))
+    w.go(1)
+    assert w.pi == 2                                               # no more pages
+    w.go(-1)
+    assert w.pi == 0
+    w.zoomer.pinch(1.5, 50, 50)                                    # no picture to zoom
+    w.zoomer.tap(50, 50)
+    assert w.sheet.grid == (2, 2)
+    w.nb.select(w.move_tab)
+    a.update()
+    assert not w.move_tab.active()                                 # nothing is moved among several pages
+
+
+def test_a_sheet_shows_the_scans_follows_the_layout_and_is_remembered(win):
+    import view_state
+    a, w = win
+    w.show_sheet((2, 3))
+    pump(a, lambda: _sheet_drawn(w))
+    assert w.sheet.kind() == 'rebuilt' and w.view_btns['both'].instate(['disabled'])
+    w.view.set('original')
+    w.redraw()
+    assert w.sheet.kind() == 'original'
+    pump(a, lambda: _sheet_drawn(w))
+    w.relayout()                                                   # a new layout: drawn again
+    pump(a, lambda: not w._busy and w.sheet._plan is w.session.plan)
+    pump(a, lambda: _sheet_drawn(w))
+    w.show_blocks.set(True)
+    w._overlay()
+    assert len(w.canvas.find_withtag('overlay')) > 3
+    w.close()
+    assert view_state.load(a.project)['sheet'] == [2, 3]
+    a.open_render()
+    w = a.render_window
+    w.withdraw()
+    pump(a, lambda: _sheet_drawn(w))                               # also before the window has its size
+    assert w.sheet.grid == (2, 3) and w._photo is None

@@ -86,7 +86,7 @@ class MoveTab(ttk.Frame):
 
     # ------------------------------------------------------------------ state
     def active(self):
-        return self.win.nb.select() == str(self)
+        return self.win.nb.select() == str(self) and not self.win.sheet.grid          # among several pages nothing is moved
 
     def shown(self):
         """The tab in front changed."""
