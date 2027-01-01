@@ -1077,6 +1077,38 @@ def test_a_page_has_the_place_it_is_drawn_in(win, position):
         assert sum(x for x, _ in sizes) * w._fit_scale() <= w.canvas.winfo_width() and max(y for _, y in sizes) * w._fit_scale() <= w.canvas.winfo_height()
 
 
+def test_the_scan_settings_of_a_page(win):
+    a, w = win
+    names = [p['source_tiff'] for p in w.session.doc['pages']]
+    other = next(i for i, n in enumerate(names) if n != names[0])
+    assert w.scan_btn.winfo_manager() == 'pack' and str(w.scan_btn['state']) == 'normal'
+    w.show_page(other)
+    w.scan_btn.invoke()
+    scans = a.screens['scans']
+    assert a.current == 'scans' and scans.selected() == [Path(names[other]).stem]
+    w.show_page(0)
+    w.scan_btn.invoke()                                            # open already: it goes to the other scan
+    assert scans.selected() == [Path(names[0]).stem]
+    scans.select([Path(names[other]).stem])
+    w.scan_btn.invoke()                                            # also when the screen was turned to another one meanwhile
+    assert scans.selected() == [Path(names[0]).stem]
+    scans._change('layout', 'page')
+    w.show_page(other)
+    w.scan_btn.invoke()
+    assert Path(names[0]).stem in scans.scans                      # what is not saved yet stays
+    scans.select([Path(names[0]).stem])
+    scans._change('layout', None)                                  # as it was: nothing to ask about at the end
+    assert scans.scans == scans._saved
+    a.show_screen('pages')
+    w.session.doc['pages'][other]['source_tiff'] = 'gone.tif'
+    w.scan_btn.invoke()
+    assert a.current == 'pages' and 'gone.tif is not in the folder' in w.status_lbl.cget('text')
+    w.show_sheet((2, 2))
+    assert not w.scan_btn.winfo_manager()                          # several pages: no button
+    w.open_page(0)
+    assert w.scan_btn.winfo_manager() == 'pack'
+
+
 def test_a_sheet_shows_the_scans_follows_the_layout_and_is_remembered(win):
     import view_state
     a, w = win

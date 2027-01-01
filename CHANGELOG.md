@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.169 — From a page in Render to the settings of its scan
+
+- **New button *Scan settings…* in *Render***, at the top, while one page is shown. It opens *Scan settings* in the main window at the scan of that page. With several pages at once the button is not there.
+- Nothing has to be done again.
+
 ## 0.168 — Pages of one size when several are shown
 
 - **Several pages at once in *Render***: with the page position *centered* all pages have one size, but a page whose scan is larger or smaller than the others was given a place of another size. It stood beside its frame, or ran over the page numbers and into the next page. Now every page has the place it needs. *Fit* for a single page is right for such pages, too.

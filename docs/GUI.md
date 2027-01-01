@@ -326,7 +326,8 @@ spreads concerned).
 **Scan settings** (since 0.75, `gui_scans.ScanSettingsScreen`, `scan_settings.py`; a screen since 0.142: the scans at the left, the tools under the scan, the settings in a
 panel at the right): what is different about single scans. Before the
 first run the main window lists the scans of the input folder and a double click opens them; afterwards a double click opens the
-OCR correction, and the settings are in the right-click menu, *Page › Settings of its scan…* and *Project › Scan settings…*. The
+OCR correction, and the settings are in the right-click menu, *Page › Settings of its scan…* and *Project › Scan settings…*. *Scan settings…* at the top of the render window opens the scan of the page
+shown there (0.169, only with one page; `RenderWindow.open_scan`, `MainWindow.open_scans(stem=…)`). The
 list has all scans, also those left out; what is set applies to all selected ones. *Page layout* overrides the project's; *Keep as
 a picture* (whole scan, or one page of a spread) skips OCR and translation, and the render shows the scan as it is; *Straighten* takes
 degrees per page (positive: the lines run down to the right; empty: measured by the pipeline; 0: leave it; since 0.84 the
