@@ -3,7 +3,8 @@
 - Touch pad: pinch to zoom at the pointer, two fingers to move in any direction, a double tap with two fingers for near / whole page
   (``gui_touch.py``).
 - Mouse: Ctrl or Cmd + wheel to zoom at the pointer, wheel to move (with Shift: sideways).
-  Where the owner gives ``turn``, a notch of the wheel turns the page while all of it is shown: there is nothing to move then.
+  Where the owner gives ``turn``, a notch of the wheel turns the page when it cannot move further that way: at its top or
+  bottom, or while all of it is shown.  The zoom stays; the next page starts at its top, the one before at its bottom.
 - Buttons and keys: ``zoom_by``, around the middle.
 
 While fingers move, the picture that is there is only stretched, which is quick; when they rest the page is drawn anew, sharp.
@@ -12,7 +13,7 @@ The owner of the canvas gives these functions:
 ``picture()``       -> (PIL image as it is drawn, its place (x, y) on the canvas, its scale), or None
 ``apply(scale)``    draw at this scale, None: the whole page; now or later, and call ``settle`` when the picture is in its place
 ``limits()``        -> (smallest, largest, that of the whole page)
-``turn(delta)``     optional: go to the next page (1) or the one before (-1)
+``turn(delta)``     optional: go to the next page (1) or the one before (-1) -> was there one?
 """
 import math
 import tkinter as tk
@@ -33,6 +34,7 @@ class PageZoom:
     def __init__(self, canvas, picture, apply, limits, turn=None):
         self.canvas, self.picture, self.apply, self.limits, self.turn = canvas, picture, apply, limits, turn
         self._g = None                         # the movement that is going on
+        self.turned = None                     # (1 or -1, the picture of the page before): the wheel turned the page, its picture is on the way
         self._anchor = None                    # (fraction of the picture x, y, place in the window x, y) that stays where it is
         self._due = self._photo = self._drawing = None         # _drawing: a movement that ended, its sharp picture is on the way
         canvas.configure(xscrollincrement=1, yscrollincrement=1)
@@ -74,6 +76,9 @@ class PageZoom:
     def settle(self, origin, size):
         """The picture was put on the canvas at ``origin``, ``size`` large, and the scroll region is set: scroll to what is held."""
         self._photo = self._drawing = None
+        if self.turned is not None and self.picture()[0] is not self.turned[1]:
+            way, self.turned = self.turned[0], None
+            self.canvas.yview_moveto(0 if way > 0 else 1)
         if self._anchor is None:
             return
         (fx, fy, x, y), self._anchor = self._anchor, None
@@ -151,6 +156,14 @@ class PageZoom:
         p = self.picture()
         return bool(p) and p[2] <= self.limits()[2] * 1.03
 
+    def _at_edge(self, way):
+        """The page cannot move further down (``way`` 1) or up (-1)."""
+        if self.picture() is None:
+            return False
+        top, bottom = self.canvas.yview()
+        near = 1.5 / max(1.0, float(str(self.canvas.cget('scrollregion')).split()[3]))          # px that rounding leaves
+        return bottom >= 1 - near if way > 0 else top <= near
+
     # ---------------------------------------------------------------- the wheel, also two fingers
     def wheel(self, e, direction=None):
         fingers = gui_touch.scrolled()
@@ -165,6 +178,12 @@ class PageZoom:
             self.move(*fingers)
         elif self.turn and not e.state & 0x1 and self._whole():
             self.turn(-direction)
+        elif self.turn and not e.state & 0x1 and self.turned is not None:
+            pass                               # until the new page is there: its first lines are not to be skipped
+        elif self.turn and not e.state & 0x1 and self._at_edge(-direction):
+            before = self.picture()[0]
+            if self.turn(-direction):
+                self.turned = -direction, before
         else:
             way = direction * (60 * min(5, abs(e.delta)) if MAC else self.canvas.winfo_height() // 5)
             self.move(*((way, 0) if e.state & 0x1 else (0, way)))

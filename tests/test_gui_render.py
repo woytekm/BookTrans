@@ -904,5 +904,24 @@ def test_the_wheel_turns_pages_while_the_whole_page_is_shown(win):
     scale = w._scale
     w.zoomer.zoom_to(w._fit_scale() * 2)
     pump(a, lambda: w._scale > scale * 1.5)
+    pump(a, lambda: w._redraw_job is None)
+    zoom, c = w.zoom, w.canvas
+    c.yview_moveto(0)
+    notch(1)
+    assert w.pi == 0 and w.zoomer.turned is None                   # at the top of the first page: nothing
     notch(-1)
-    assert w.pi == 0 and w.canvas.canvasy(0) > 0                   # zoomed in: it moves the page
+    assert w.pi == 0 and c.canvasy(0) > 0                          # zoomed in: it moves the page
+    n = 0
+    while c.yview()[1] < 1 and n < 200:
+        notch(-1)
+        n += 1
+    assert w.pi == 0 and 0 < n < 200                               # as far as its bottom
+    notch(-1)
+    notch(-1)                                                      # before the new page is drawn: ignored
+    assert w.pi == 1
+    pump(a, lambda: w._drawn == (1, 0) and w.zoomer.turned is None)
+    assert w.zoom == zoom and c.yview()[0] == 0                    # the next page from its top, zoomed as before
+    notch(1)
+    assert w.pi == 0
+    pump(a, lambda: w._drawn == (0, 0) and w.zoomer.turned is None)
+    assert w.zoom == zoom and c.yview()[1] == 1                    # the page before from its bottom
