@@ -44,11 +44,13 @@ import gui_macos                                       # noqa: E402
 import gui_zoom                                        # noqa: E402
 from gui_foot import Fact, Foot                         # noqa: E402
 from gui_pages import PagePicture                       # noqa: E402
+from gui_projects import ProjectsScreen                # noqa: E402
 from gui_rail import Rail                              # noqa: E402
 from gui_recent import RecentProjects                  # noqa: E402
 import carry                                           # noqa: E402
 import ocr_decisions                                   # noqa: E402
 import scan_settings                                   # noqa: E402
+import spending                                        # noqa: E402
 import unit_edits                                      # noqa: E402
 import version                                         # noqa: E402
 import workflow                                        # noqa: E402
@@ -204,9 +206,9 @@ class MainWindow(tk.Tk):
         self.page_menu = g
         v = tk.Menu(m, tearoff=False)
         m.add_cascade(label='View', menu=v)
-        for k, (_name, title, command) in enumerate(self._places()):
-            v.add_command(label=title.rstrip('\u2026'), accelerator='%s+%d' % (MOD_LABEL, k + 1), command=command)
-            self.bind_all('<%s-Key-%d>' % (MOD, k + 1), lambda _e, c=command: c())
+        for k, (_name, title, command) in enumerate(self._places()):                     # the projects have 0, so that the others keep their numbers
+            v.add_command(label=title.rstrip('\u2026'), accelerator='%s+%d' % (MOD_LABEL, k), command=command)
+            self.bind_all('<%s-Key-%d>' % (MOD, k), lambda _e, c=command: c())
         v.add_separator()
         self.scheme_var = tk.StringVar(value=gui_widgets.scheme())
         colours = tk.Menu(v, tearoff=False)
@@ -235,18 +237,19 @@ class MainWindow(tk.Tk):
         """The entries of the bar at the left, in their order: (name, title, what it does)."""
         do = {'pipeline': self.run_pipeline, 'correct': self.correct_words, 'apply': self.rerun_ocrfix,
               'translate': self.run_translation, 'render': self.open_render}
-        return [('pages', 'Pages', lambda: self.show_screen('pages')), *((k, t, do[k]) for k, t in workflow.TITLES),
+        return [('projects', 'Projects', self.open_projects), ('pages', 'Pages', lambda: self.show_screen('pages')), *((k, t, do[k]) for k, t in workflow.TITLES),
                 ('scans', 'Scan settings\u2026', self.open_scans), ('glossary', 'Glossary', self.open_glossary),
                 ('settings', 'Settings', self.open_settings)]
 
     def _build_ui(self):
         places = self._places()
-        self.rail = Rail(self, places[:1], places[1:6], places[6:8], places[8:])
+        self.rail = Rail(self, places[:2], places[2:7], places[7:9], places[9:])
         self.rail.pack(side='left', fill='y')
         self.rail.select('pages')
         self.screens, self.current = {}, 'pages'              # name -> Screen; the one that is shown ('pages': the page list)
         self.messages = {}                                    # name -> (text, level, when)
         self.run_window = None                                # the run screen that ran or was opened last
+        self.viewer = None                                    # a finished project that is looked at (gui_render.ViewWindow)
         self._figures, self._next = [], None
         self.steps = {k: self.rail.buttons[k] for k, _t in workflow.TITLES}
         self.bind('<FocusIn>', lambda e: e.widget is self and self._fill_steps())     # back from another window
@@ -346,15 +349,19 @@ class MainWindow(tk.Tk):
 
     def show_screen(self, name):
         """Show the page list ('pages') or a screen that was made (``self.screens``)."""
-        if not self.project:
+        if not self.project and name != 'projects':
+            if self.current != 'pages':                        # from the projects to the start page
+                self.show_welcome()
+                self.refresh_foot()
             return
         self.foot.close_panel()
         self._visit = None
-        for w in (self.body, *self.screens.values()):
+        for w in (self.body, self.welcome, *self.screens.values()):
             w.pack_forget()
         self.current = name
         w = self.screens.get(name)
         self.screen_lbl.configure(text=w.TITLE if w else 'Pages')
+        self._title()
         self.rail.select(name)
         if w is None:
             self.body.pack(fill='both', expand=True, padx=(8, 0))
@@ -364,6 +371,14 @@ class MainWindow(tk.Tk):
             w.focus_set()
             w.shown()
         self.refresh_foot()
+
+    def _title(self):
+        """The name of the open project at the top; the list of all projects is not a part of it."""
+        here = self.project is not None and self.current != 'projects'
+        self.name_lbl.configure(text='Project: ' + self.project.name if here else 'Versio', foreground=gui_widgets.TITLE if here else gui_widgets.FG)
+
+    def open_projects(self):
+        self._open_screen('projects', lambda: ProjectsScreen(self.stage, self))
 
     def _open_screen(self, name, make):
         """Show the screen ``name``, made with ``make()`` the first time."""
@@ -388,7 +403,7 @@ class MainWindow(tk.Tk):
 
     def active_run(self):
         """The run screen (or the window of the final render) whose program is running, or None."""
-        for w in (self.run_window, getattr(getattr(self, 'render_window', None), 'run_window', None)):
+        for w in (self.run_window, getattr(getattr(self, 'render_window', None), 'run_window', None), getattr(self.viewer, 'run_window', None)):
             if w is not None and w.winfo_exists() and w.run is not None and w.run.running:
                 return w
         return None
@@ -396,7 +411,7 @@ class MainWindow(tk.Tk):
     def _running_step(self):
         """The step a program is working on now, or None."""
         w = self.active_run()
-        return w.kind() if w else None
+        return w.kind() if w and w.project is self.project else None        # (not that of a finished project)
 
     def refresh_foot(self):
         """The foot shows the figures and the message of the screen that is shown.  A run is seen from everywhere; a new message
@@ -406,7 +421,7 @@ class MainWindow(tk.Tk):
         text, level, when = self.messages.get(self.current, ('', None, 0))
         if not text and screen:
             text, level = screen.hint()
-        if not text and not self.project:
+        if not text and not self.project and not screen:
             text = 'No project open: start a new one, or open one with a click' if self.recent.rows else 'No project open: start a new one, or open one'
         if screen and screen.passing:
             text, level = screen.passing, None
@@ -415,7 +430,7 @@ class MainWindow(tk.Tk):
         self.foot.say(text, level)
         self.foot.progress(bool(run) or getattr(self, '_busy_shown', False), run.progress.share if run and run.progress else None,
                            run.time_left() if run else '')
-        n = self._next if self.project and self._next and self._next.key != self.current else None
+        n = self._next if self.project and self._next and self._next.key != self.current and self.current != 'projects' else None
         self.foot.next_step('%s: %s' % (n.title.rstrip('\u2026'), n.note) if n else '', self.rail.buttons[n.key].invoke if n else None)
 
     def _watch_runs(self, angle=90):
@@ -541,13 +556,33 @@ class MainWindow(tk.Tk):
             return
         rec = [str(path)] + [p for p in self._recent() if p != str(path)]
         try:
-            write_json(RECENT_FILE, {**self._remembered(), 'recent': rec[:8]})
+            self.know_project(path)
+            self.remember(recent=rec[:8])
         except OSError:
             pass
 
+    # ---- all projects, for the project manager
+    def known_projects(self):
+        """The folders of all projects, in the order they were made or added.  Before the first time: the recent ones."""
+        known = self.remembered('projects')
+        return [str(p) for p in (known if isinstance(known, list) else reversed(self._recent()))]
+
+    def know_project(self, path):
+        known = self.known_projects()
+        if str(path) not in known or self.remembered('projects') is None:
+            self.remember(projects=known + [str(path)] * (str(path) not in known))
+
+    def forget_projects(self, paths):
+        self.remember(projects=[p for p in self.known_projects() if p not in paths], recent=[p for p in self._recent() if p not in paths])
+
+    def projects_moved(self, places):
+        """``places``: {folder before: now}."""
+        recent = self.remembered('recent', [])
+        self.remember(projects=[places.get(p, p) for p in self.known_projects()], recent=[places.get(p, p) for p in recent])
+
     def clear_recent(self):
         """Empty the list of recent projects.  The projects themselves are not touched."""
-        self.remember(recent=[])
+        self.remember(projects=self.known_projects(), recent=[])           # (they stay in the project manager)
         self.recent.show([])
 
     def _fill_recent(self):
@@ -560,9 +595,11 @@ class MainWindow(tk.Tk):
 
     # ------------------------------------------------------------------ projects
     def show_welcome(self):
-        self.name_lbl.configure(text='Versio', foreground=gui_widgets.FG)
-        self.screen_lbl.configure(text='No project open')
         self.current = 'pages'
+        self._title()
+        self.screen_lbl.configure(text='No project open')
+        for w in self.screens.values():
+            w.pack_forget()
         self.rail.select('pages')
         self.info_lbl.configure(text='A new project sets up a book: the folder with the scans, the folder for the result and the settings.\n'
                                      'An open project shows its pages here.')
@@ -590,27 +627,39 @@ class MainWindow(tk.Tk):
         if not self._can_close_windows():
             return
         try:
-            self.set_project(Project.load(path))
+            p = Project.load(path)
+            if p.finished:
+                self.know_project(p.root)
+                self.open_projects()
+                self.screens['projects'].finished_opened(str(p.root))
+                return
+            self.set_project(p)
         except ProjectError as e:
             messagebox.showerror('Cannot open project', str(e), parent=self)
             self.recent.show(self._recent())                     # one that is gone leaves the list
 
-    def close_project(self):
+    def close_project(self, to='pages'):
+        """``to``: 'projects' to stay on the project manager.  -> False when the user stays."""
         if not self._can_close_windows():
-            return
+            return False
         self._close_windows()
         self.project, self.index, self.rows = None, None, []
         self.tree.delete(*self.tree.get_children())
         self.page_lbl.configure(text='')
         self._figures, self._next = [], None
         self.messages.clear()
+        spending.use(None)
         self.show_welcome()
+        if to == 'projects':
+            self.open_projects()
         self.refresh_foot()
         self._menu_state()
+        return True
 
     def set_project(self, proj):
         self._close_windows()
         self.project, self.index, self.rows = proj, None, []
+        spending.use(proj.root)
         self.edits, self.stale_edits = unit_edits.empty(), []
         self.decisions = ocr_decisions.empty()
         self.tree.delete(*self.tree.get_children())
@@ -626,7 +675,7 @@ class MainWindow(tk.Tk):
     def _header(self):
         p = self.project
         st = p.status()
-        self.name_lbl.configure(text='Project: ' + p.name, foreground=gui_widgets.TITLE)
+        self._title()
         folder, home = p.input_dir, str(Path.home())
         short = lambda q: '~' + str(q)[len(home):] if str(q).startswith(home + os.sep) else str(q)
         facts = [Fact('pages', 'Pages', len(self.rows))] if self.rows else []
@@ -878,8 +927,9 @@ class MainWindow(tk.Tk):
             w.destroy()
         self.render_window = None
         self.current = 'pages'
-        for w in list(self.screens.values()):
-            w.destroy()                            # a run belongs to the project that is being closed: it stops
+        for name, w in list(self.screens.items()):
+            if name != 'projects':                 # those of all projects
+                w.destroy()                        # a run belongs to the project that is being closed: it stops
         self.run_window = None
 
     # ------------------------------------------------------------------ the list
@@ -1255,6 +1305,8 @@ class MainWindow(tk.Tk):
         if not self._can_close_windows():
             return
         self._close_windows()
+        if self.viewer is not None and self.viewer.winfo_exists():
+            self.viewer.destroy()
         gc.collect()
         gc.enable()
         self.destroy()

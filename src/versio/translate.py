@@ -43,6 +43,7 @@ sys.path.insert(0, str(HERE))
 import glossary as G   # noqa: E402
 import footnotes       # noqa: E402
 import log             # noqa: E402
+import spending        # noqa: E402
 
 ROOT = HERE.parent.parent
 KIND_HINT = {
@@ -182,7 +183,8 @@ def post_json(url, headers, body, timeout, tries=4):
             raise RuntimeError('HTTP %d from %s: %s' % (e.code, url, msg))
 
 
-def _note_usage(dt, inp, out, cache_read=0, cache_write=0):
+def _note_usage(dt, inp, out, cache_read=0, cache_write=0, model='', usd=None):
+    spending.note('translation', model, inp, out, cache_read, cache_write, usd)
     USAGE['calls'] += 1; USAGE['seconds'] += dt
     USAGE['input'] += inp or 0; USAGE['output'] += out or 0
     USAGE['cache_read'] += cache_read or 0; USAGE['cache_write'] += cache_write or 0
@@ -201,7 +203,7 @@ def chat_openai(endpoint, model, prompt, temperature, max_tokens, timeout, api_k
     content = msg.get('content') or ''
     use = data.get('usage') or {}
     pt, ct = use.get('prompt_tokens'), use.get('completion_tokens')
-    _note_usage(dt, pt, ct)
+    _note_usage(dt, pt, ct, model=model)
     reasoning = msg.get('reasoning_content') or msg.get('reasoning') or ''
     log.info('translate', '  model call: %.1fs, prompt %s tok, answer %s tok%s, finish=%s%s' % (
         dt, pt if pt is not None else '?', ct if ct is not None else '?',
@@ -231,7 +233,7 @@ def chat_anthropic(endpoint, model, prompt, temperature, max_tokens, timeout, ap
     content = ''.join(b.get('text', '') for b in data.get('content', []) if b.get('type') == 'text')
     use = data.get('usage') or {}
     inp, out = use.get('input_tokens'), use.get('output_tokens')
-    _note_usage(dt, inp, out, use.get('cache_read_input_tokens'), use.get('cache_creation_input_tokens'))
+    _note_usage(dt, inp, out, use.get('cache_read_input_tokens'), use.get('cache_creation_input_tokens'), model)
     log.info('translate', '  model call: %.1fs, input %s tok, output %s tok, stop=%s' % (
         dt, inp if inp is not None else '?', out if out is not None else '?', data.get('stop_reason')))
     if data.get('stop_reason') == 'max_tokens':
@@ -343,8 +345,8 @@ def chat_claude_code(claude_bin, model, prompt, timeout, extra_args=None, keep_a
             raise RuntimeError('Claude Code: %s' % msg[:300])
         use = data.get('usage') or {}
         inp, outt = use.get('input_tokens'), use.get('output_tokens')
-        _note_usage(dt, inp, outt, use.get('cache_read_input_tokens'), use.get('cache_creation_input_tokens'))
         cost = data.get('total_cost_usd', data.get('cost_usd'))
+        _note_usage(dt, inp, outt, use.get('cache_read_input_tokens'), use.get('cache_creation_input_tokens'), model, cost)
         if isinstance(cost, (int, float)):
             USAGE['reported_cost'] += cost
         log.info('translate', '  model call (claude-code %s): %.1fs, input %s tok (+%s cached), output %s tok%s' % (
@@ -1029,6 +1031,8 @@ def main():
         a.endpoint = a.endpoint or os.environ.get('LMSTUDIO_ENDPOINT', 'http://localhost:1234/v1')
         a.api_key = a.api_key or os.environ.get('LMSTUDIO_API_KEY')
     os.environ.setdefault('VERSIO_T0', str(time.time()))
+    root = Path(a.output).resolve().parent.parent if a.output else None
+    spending.use(root if root and (root / 'project.json').exists() else None)          # of a project: what it costs is noted there
     given = a.document
     doc = load_document(a)
     if a.document != given:

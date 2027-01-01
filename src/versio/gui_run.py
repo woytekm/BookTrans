@@ -880,8 +880,8 @@ class RenderRunWindow(ProcessScreen):
     AREA = 'page'
     mode = 'render'
 
-    def __init__(self, master, project, on_done=None, pages=''):
-        self._pages0 = pages
+    def __init__(self, master, project, on_done=None, pages='', own=True):
+        self._pages0, self._own = pages, own               # own: the project that is open, with its settings screen
         self.window = top = tk.Toplevel(master)
         top.title('Render book: %s' % project.name)
         top.geometry('960x600')
@@ -931,7 +931,8 @@ class RenderRunWindow(ProcessScreen):
 
     def _build_settings(self, f):
         r = self.project.render_settings
-        self._settings_row(f)
+        if self._own:
+            self._settings_row(f)
         self.v = {'pages': tk.StringVar(value=''), 'pdf': tk.BooleanVar(value=True),
                   'resolution': tk.StringVar(value=r.get('resolution', 'auto'))}
         self._heading(f, 'This run')
@@ -953,7 +954,7 @@ class RenderRunWindow(ProcessScreen):
                         'window are used.' % self.project.render_dir, pady=(12, 0))
 
     def _prepare(self):
-        if not self._check_settings('render'):
+        if self._own and not self._check_settings('render'):
             return None
         pages = self.v['pages'].get().strip()
         if pages and not all(p.strip().replace('-', '', 1).isdigit() for p in pages.split(',') if p.strip()):

@@ -2020,7 +2020,7 @@ def test_the_icon_keeps_its_size_in_the_mac_app(app, monkeypatch):
 
 def test_the_bar_at_the_left_shows_how_the_steps_stand(app):
     from gui_rail import count_in
-    assert list(app.rail.buttons) == ['pages', *(k for k, _t in gui.workflow.TITLES), 'scans', 'glossary', 'settings']
+    assert list(app.rail.buttons) == ['projects', 'pages', *(k for k, _t in gui.workflow.TITLES), 'scans', 'glossary', 'settings']
     assert app.rail.buttons['pages'].current and app.rail.icons is not None                 # the font with the icons is there
     steps = list(app.steps.values())
     assert app.steps['translate'].note and [t._step for t in steps].count('todo') == 1
