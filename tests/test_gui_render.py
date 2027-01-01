@@ -968,6 +968,63 @@ def test_several_pages_at_once_and_back_with_a_double_click(win):
     assert w.sheet.grid is None and w._scale == 1.0
 
 
+@pytest.fixture()
+def sheet():
+    """A sheet over a book that is only given by the sides of its pages: show(sides, page, grid) -> PageSheet."""
+    import gui_sheet
+    from types import SimpleNamespace as E
+
+    def show(sides, page, grid=(2, 2)):
+        win = E(pi=page, nth=0, session=E(plan=None, doc={'pages': [{'side': x.strip()} for x in sides]}),
+                _rows=lambda: [(k, 0) for k in range(len(sides))], _place_of=lambda pi, nth: pi)
+        return gui_sheet.PageSheet(win, grid)
+    return show
+
+
+def _cells(sh):
+    sides = sh._sides()
+    return dict((cell, i) for i, cell in sh._cells(sh._here(sides), sides))
+
+
+def _go(sh, way):
+    at = sh.turn(way)
+    if at is not None:
+        sh.win.pi = at
+    return at
+
+
+def test_spreads_keep_their_sides_and_start_with_the_left_page(sheet):
+    sh = sheet('LRLRLRLR', 3)                                      # a right page: from the left page beside it
+    assert _cells(sh) == {0: 2, 1: 3, 2: 4, 3: 5}
+    sh.win.pi = 5
+    assert _cells(sh)[0] == 2                                      # another page of the same sheet: it stays
+    assert _go(sh, 1) == 6 and _cells(sh) == {0: 6, 1: 7} and _go(sh, 1) is None
+    assert _go(sh, -1) == 2 and _go(sh, -1) == 0 and _go(sh, -1) is None
+    sh = sheet('  LRLRL R', 0)                                     # covers, a left page alone, a single page
+    assert _cells(sh) == {0: 0, 1: 1, 2: 2, 3: 3}
+    sh = sheet(' LRLR', 0)
+    assert _cells(sh) == {0: 0, 2: 1, 3: 2}                        # the cell beside the cover stays empty
+    assert _go(sh, 1) == 3 and _go(sh, -1) == 0
+    assert _cells(sheet('RLR', 0)) == {1: 0, 2: 1, 3: 2}
+
+
+@pytest.mark.parametrize('sides', ['LR' * 15, ' ' + 'LR' * 14 + ' ', 'RLRLL R' + 'LR' * 9, ' ' * 25, 'L' * 11, 'R' * 11])
+@pytest.mark.parametrize('grid', [(2, 2), (2, 3), (3, 3)])
+def test_no_page_is_left_out_between_two_sheets(sheet, sides, grid):
+    for way, page in ((1, 0), (-1, len(sides) - 1)):
+        sh, seen = sheet(sides, page, grid), set()
+        for _ in range(60):
+            cells = _cells(sh)
+            assert sh.win.pi in cells.values()
+            first = min(cells.values())
+            assert not (first and sides[first] == 'R' and sides[first - 1] == 'L')
+            assert grid[1] != 2 or all(sides[i] == ' ' or (sides[i] == 'R') == cell % 2 for cell, i in cells.items())
+            seen |= set(cells.values())
+            if _go(sh, way) is None:
+                break
+        assert seen == set(range(len(sides)))
+
+
 def test_going_through_the_book_by_sheets(win, monkeypatch):
     from types import SimpleNamespace as E
     import gui_sheet
@@ -975,9 +1032,11 @@ def test_going_through_the_book_by_sheets(win, monkeypatch):
     a, w = win
     gui_touch._scrolled.clear()
     monkeypatch.setattr(gui_sheet.PageSheet, 'size', property(lambda self: 2))           # the demo has three pages
+    monkeypatch.setattr(gui_sheet.PageSheet, '_sides', lambda self: ['L', 'R', 'L'])
+    w.show_page(1)
     w.show_sheet((2, 2))
     pump(a, lambda: _sheet_drawn(w))
-    assert [t['at'][0] for t in w.sheet.tiles] == [0, 1] and str(w.prev_btn['state']) == 'disabled'
+    assert [t['at'][0] for t in w.sheet.tiles] == [0, 1] and w.pi == 1 and str(w.prev_btn['state']) == 'disabled'
     w.zoomer.wheel(E(delta=-1, state=0, x=5, y=5))
     assert w.pi == 2 and str(w.next_btn['state']) == 'disabled'
     pump(a, lambda: [t['at'][0] for t in w.sheet.tiles] == [2] and _sheet_drawn(w))
