@@ -1132,6 +1132,16 @@ def test_a_wheel_turns_while_the_book_is_laid_out(win, monkeypatch):
     assert 'ZeroDivisionError' in w.status_lbl.cget('text')
 
 
+def test_a_right_click_copies_the_status_line(win, monkeypatch):
+    from test_gui_smoke import right_click
+    a, w = win
+    pump(a, lambda: not w._busy)
+    w.status('Something to copy', 'warn')
+    assert right_click(monkeypatch, w.status_lbl) == {'Copy message': 'Something to copy'}
+    w.status('')
+    assert right_click(monkeypatch, w.status_lbl) is None
+
+
 def test_the_scan_settings_of_a_page(win):
     a, w = win
     names = [p['source_tiff'] for p in w.session.doc['pages']]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.172 — Copy text from the status bar
+
+- **A right click on the status bar copies its text**: *Copy message* takes the whole message, also when it is cut off on the screen; on the upper line, *Copy* takes the figure under the pointer, such as a folder; *Copy everything* takes all figures and the last messages. A plain click still opens them as a list, where a part can be selected; a right click there copies, too.
+- **The status line of *Render*** and the line below the text in its text window have *Copy message*, too.
+- Nothing has to be done again.
+
 ## 0.171 — A wheel while the book is laid out, and back from Scan settings to Render
 
 - **A turning wheel in the status line of *Render***, like the one at the foot of the main window, while the book is loaded and laid out, two blocks are joined or split, or a text is translated.

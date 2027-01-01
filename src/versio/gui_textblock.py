@@ -7,7 +7,7 @@ import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from gui_widgets import MOD, MOD_LABEL, MUTED, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG
+from gui_widgets import MOD, MOD_LABEL, MUTED, SEL_BG, SEL_FG, STATUS_COLORS, TEXT_BG, TEXT_FG, copy_menu
 from typeset import EXTRA_FONTS, HTAGS, TAG as TAG_RE, strip_tags
 
 MARKS = (('i', 'Italic'), ('b', 'Bold'), ('sp', 'Spaced'), ('sp2', 'Wide'), ('sup', 'Sup'), ('c', 'Centre'), ('', 'Plain'))
@@ -58,6 +58,7 @@ class TextBlockWindow(tk.Toplevel):
         self.german.grid(row=7, column=0, sticky='nsew', pady=(2, 0))
         self.result = ttk.Label(body, text='', foreground=MUTED, justify='left', wraplength=600)
         self.result.grid(row=8, column=0, sticky='we', pady=(8, 0))
+        copy_menu(self.result, lambda _e: [('Copy message', str(self.result.cget('text')))])
         body.columnconfigure(0, weight=1)
         body.rowconfigure(4, weight=3, minsize=90)
         body.rowconfigure(7, weight=1, minsize=50)
