@@ -485,6 +485,7 @@ the left page of its spread (`spread_start`); with two columns left and right pa
 left out between two sheets, one can come twice (`turn`). The pages are drawn one after the other in a thread, as long as `RenderWindow._gen` stays. The rebuilt pages are shown, or the scans with *Original*
 (*Side by side* is off: too small). A click selects (`show_page`), a double click opens the page fitted to the window (`open_page`), as do *Fit*, *1:1* and +; wheel, arrows and
 Page up / down go by a sheet. Nothing can be moved there (`MoveTab.active`). The grid is kept in the view of the project (`sheet`).
+The place of a page has the size in which it is drawn (`RenderSession.page_size`, 0.168): with the page position `centered` that is the book's, not that of its scan.
 
 **Zooming and moving a page picture** (0.142, `gui_zoom.PageZoom`; *Pages, Correct words, Scan settings, Render*): pinch zooms at the pointer, two
 fingers move in both directions, a double tap with two fingers changes between near and the whole page; Ctrl/Cmd + wheel zooms at the pointer,

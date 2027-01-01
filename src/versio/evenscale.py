@@ -9,12 +9,17 @@ margins and larger pictures.
 page in working px, and ``scale``.  Nothing has to be read again.  Only where it at least halves the difference between the
 height of the page and that of the others: in a book scanned page by page at different zooms the scale of another scan says
 nothing.
+
+A scan can also be measured wrongly: a list in small print with close lines looks like a page of text that was scanned smaller, and came out
+a quarter too large.  When a scan is as high as the others of its book and only its scale is another (by more than ``WRONG``), the sheet
+was the same and the measure is wrong (``mistaken``).
 """
 import statistics
 
 REF_DPI, MIN_WORK_HEIGHT = 135.0, 1250      # as in scale.py (which needs OpenCV; a test compares them)
 BOXES = ('bbox', 'crop_bbox', 'figure_bbox', 'holes', 'solid', 'text_area', 'content_area')         # (lists of) x1, y1, x2, y2
 NUMBERS = ('baseline', 'foot', 'top', 'left', 'right', 'pitch')      # besides all *_px
+WRONG, SAME_SHEET = 0.08, 0.03       # a measured scale this far from the book's is an error when the sheet is as high as the others, within this
 MIN_MEASURED = 4                 # pages: fewer do not say what the scale of the book is
 
 
@@ -26,6 +31,12 @@ def measured(page):
     if f == 1.0 or whole(f * REF_DPI / 10):
         return False
     return not (whole(f * MIN_WORK_HEIGHT) and abs((page.get('height') or 0) - MIN_WORK_HEIGHT) <= 0.02 * MIN_WORK_HEIGHT)
+
+
+def mistaken(page, book, height):
+    """A page with a measured scale that cannot be right: with the scale of the ``book`` it is as high as the others (``height``)."""
+    k = float(page['scale']) / book
+    return abs(k - 1) > WRONG and abs(page['height'] * k / height - 1) <= SAME_SHEET
 
 
 def _times(x, k):
@@ -54,7 +65,7 @@ def even_out(doc):
     book, height = statistics.median(known), statistics.median(p['height'] for p in pages if measured(p))
     out = []
     for p in pages:
-        if p.get('evened') or not p.get('scale') or measured(p):
+        if p.get('evened') or not p.get('scale') or measured(p) and not mistaken(p, book, height):
             continue
         k = float(p['scale']) / book
         if abs(k - 1) < 0.005 or abs(p['height'] * k - height) > 0.5 * abs(p['height'] - height):

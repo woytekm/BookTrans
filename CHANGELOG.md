@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.168 — Pages of one size when several are shown
+
+- **Several pages at once in *Render***: with the page position *centered* all pages have one size, but a page whose scan is larger or smaller than the others was given a place of another size. It stood beside its frame, or ran over the page numbers and into the next page. Now every page has the place it needs. *Fit* for a single page is right for such pages, too.
+- **A list in small print is no longer set too large.** The program measures from the lines of text how large a scan is. Small print with close lines, as in a list of contents or of the illustrations, looked like a page that was scanned smaller, and its text and margins came out up to a quarter too large; widely spaced lines had the opposite effect. When the sheet is as high as the others of the book, its scale is now that of the book.
+- No scan has to be read again. Run *Render* again for books with such pages.
+
 ## 0.167 — Invalid blocks are noted briefly in the list of scans
 
 - **The list in *Scan settings* notes invalid blocks at the end, as *5 inv***, after what else is set for the scan: *straightened L 1°, R 0.5°, 2 text areas, 5 inv*.

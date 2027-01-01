@@ -48,6 +48,20 @@ def test_a_page_of_another_size_or_a_book_without_measures_stays():
         assert E.even_out(doc) == [] and doc == before
 
 
+@pytest.mark.parametrize('odd', [2.561, 3.89])
+def test_a_wrong_measure_gets_the_scale_of_the_book(odd):
+    doc = _book(odd)                                                     # the sheet is as high as the others: small print, or wide lines
+    assert E.measured(doc['pages'][5]) and E.even_out(doc) == [6]
+    assert doc['pages'][5]['scale'] == pytest.approx(3.284, abs=0.002) and abs(doc['pages'][5]['height'] - doc['pages'][1]['height']) <= 2
+
+
+@pytest.mark.parametrize('odd, full', [(2.561, (3000, 4000)), (3.1, (3700, 5130)), (2.561, (4700, 6600))])
+def test_a_measured_page_of_another_size_or_nearly_the_same_scale_stays(odd, full):
+    doc = _book(odd, full=full)
+    before = copy.deepcopy(doc)
+    assert E.even_out(doc) == [] and doc == before
+
+
 def test_the_numbers_are_those_of_the_scale_detection():
     import scale
     assert (E.REF_DPI, E.MIN_WORK_HEIGHT) == (scale.REF_DPI, scale.MIN_WORK_HEIGHT)

@@ -185,6 +185,14 @@ class RenderSession:
         dx, dy, _, _ = R.page_frame(self.doc, pi, self.settings.get('page_position') or 'original', self.plan)
         return dx, dy
 
+    def page_size(self, pi, nth=0):
+        """(width, height) of the rebuilt page in working px, as ``draw`` and ``draw_added`` make it."""
+        position = self.settings.get('page_position') or 'original'
+        if nth:
+            return added.frame(self.doc, added.of(self.plan, pi, nth), position)[2:]
+        sheet = added.instead(self.plan, pi)
+        return added.frame(self.doc, sheet, position)[2:] if sheet else R.page_frame(self.doc, pi, position, self.plan)[2:]
+
     # ------------------------------------------------------------ what the window shows
     def page_count(self):
         return len(self.doc['pages']) if self.doc else 0
