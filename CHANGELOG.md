@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.174 — The open project is marked in Projects
+
+- **The list in *Projects* shows which project is open**: a dot in front of its name, and *Open now* beside its details. Its button is *Go to its pages* instead of *Open*; a double click goes there, too, instead of opening it a second time.
+- **The two *Move or rename…* buttons** no longer touch each other when the folders are short enough for one line.
+- Nothing has to be done again.
+
 ## 0.173 — A project manager
 
 - **New screen *Projects***, the topmost icon at the left (Cmd+0). It is there without an open project, too. Two lists, *Ongoing* and *Finished*: every new project is among the ongoing ones by itself, the recent ones are there from the start, and *Add existing…* brings in others. *Remove from list* leaves the files alone.

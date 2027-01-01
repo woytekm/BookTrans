@@ -64,7 +64,18 @@ def test_the_projects_are_there_without_an_open_one(app):
     assert app.project.name == 'one' and app.current == 'pages'
     app.open_projects()
     assert app.name_lbl.cget('text') == 'Versio' and 'open' in ongoing.list.item(app.roots[0], 'tags')
+    name = lambda: ongoing.list.item(app.roots[0], 'text')
+    assert name() == '\u25cf one' and ongoing.now.cget('text').endswith('Open now')
+    p = app.project
+    assert ongoing.buttons['open'].cget('text') == 'Go to its pages'
+    ongoing.open()                                                   # not opened a second time
+    assert app.project is p and app.current == 'pages'
+    a, b = (ongoing.move_btns[k].grid_info()['pady'] for k in ('input', 'root'))
+    assert a and b                                                   # room between the two, also when a folder takes one line
     app.close_project()
+    app.open_projects()
+    assert name() == 'one' and not ongoing.now.cget('text') and ongoing.buttons['open'].cget('text') == 'Open'
+    app.show_screen('pages')
     assert app.current == 'pages' and app.welcome.winfo_manager() and not s.winfo_manager()
 
 
