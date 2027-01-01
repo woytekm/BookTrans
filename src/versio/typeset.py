@@ -73,7 +73,7 @@ def font_spec(spec):
 
 def load_font(spec, size):
     path, wght = font_spec(spec)
-    f = ImageFont.truetype(path, size)
+    f = ImageFont.truetype(path, max(1.0, size))     # below half a pixel there is no font (a page drawn very small)
     if wght is not None:
         axes = f.get_variation_axes()
         f.set_variation_by_axes([wght if a.get('name', b'') in (b'Weight', 'Weight') or i == 0 else a['default']

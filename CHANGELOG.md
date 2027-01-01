@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.164 — Spreads in the view with several pages, and every page appears
+
+- **With 2 × 2 pages a left page is always in the left column and its right page beside it.** Beside a page that stands alone, such as the cover, a place can stay empty.
+- **The view starts at the page you were on**, or at the left page of its spread when it is a right page. With three columns (2 × 3, 3 × 3) the pages follow each other, as pairs do not fit into three columns; there, too, the first page is never the second half of a spread.
+- **"Page … cannot be drawn: index -1 is out of bounds" in *Render* is gone.** A very small piece of a page, such as a speck or a thin line, was less than one pixel high when the page was drawn small, and the whole page stayed empty. It is now drawn at least one pixel high.
+- Nothing has to be done again; rendered books are not affected.
+
 ## 0.163 — Several pages at once in Render
 
 - **Three new icons in *Render*, right of 1:1, show 4, 6 or 9 pages at once** (2 × 2, 2 × 3, 3 × 3), to look through the book for larger faults. The pages appear one after the other.

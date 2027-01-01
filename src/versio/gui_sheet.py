@@ -1,7 +1,9 @@
 """Several pages at once in the render window, small, to look through the book for larger faults.
 
-``PageSheet`` belongs to a ``gui_render.RenderWindow`` and draws on its canvas while ``grid`` is (rows, columns).  The book is cut
-into sheets of that many pages, so that a page is always on the same one.  The pages appear one after the other, as each is drawn.
+``PageSheet`` belongs to a ``gui_render.RenderWindow`` and draws on its canvas while ``grid`` is (rows, columns).  It starts at the
+page of the window, or at the left page of its spread.  With two columns a left page is always in the left one and a right page in the
+right one: a cell stays empty where a page stands alone.  Three columns cannot hold spreads side by side: there the pages follow each
+other, and only the first one is never the second half of a spread.  The pages appear one after the other, as each is drawn.
 A click selects a page, a double click opens it in the window (``RenderWindow.open_page``).
 
 The rebuilt pages are shown, or the scans with the view *Original*; side by side they would be too small to see anything.
@@ -19,22 +21,74 @@ def grid_of(value):
     return next((g for g in GRIDS if isinstance(value, (list, tuple)) and tuple(value) == g), None)
 
 
+def spread_start(sides, i):
+    """Row ``i``, or the one before when that is the left page of the same spread."""
+    return i - 1 if i and sides[i] == 'R' and sides[i - 1] == 'L' else i
+
+
 class PageSheet:
     def __init__(self, win, grid=None):
         self.win, self.grid = win, grid
+        self.start = None                            # the row of the first page
         self.tiles = []                              # {'at': (pi, nth), 'box': (x, y, w, h), 'scale', 'photo'}
         self._plan = None                            # the layout they were drawn from
 
     def set(self, grid):
-        self.grid, self.tiles, self._plan = grid, [], None
+        self.grid, self.start, self.tiles, self._plan = grid, None, [], None
 
     @property
     def size(self):
         return self.grid[0] * self.grid[1]
 
-    def first(self, place):
-        """The first row of the sheet with the page in row ``place``."""
-        return place // self.size * self.size
+    # ---------------------------------------------------------------- which pages, and where
+    def _sides(self):
+        """'L', 'R' or '' (a page alone) of every row of the book."""
+        s = self.win.session
+        out = []
+        for pi, nth in self.win._rows():
+            sheet = added.of(s.plan, pi, nth)
+            side = sheet['side'] if sheet else s.doc['pages'][pi].get('side')
+            out.append(side if side in ('L', 'R') else '')
+        return out
+
+    def _cells(self, start, sides):
+        """[(row of the book, cell)] of the sheet that starts at ``start``."""
+        out, cell = [], 0
+        for i in range(start, len(sides)):
+            if self.grid[1] == 2 and sides[i] and (sides[i] == 'R') != cell % 2:
+                cell += 1                                                      # its own side: one cell stays empty
+            if cell >= self.size:
+                break
+            out.append((i, cell))
+            cell += 1
+        return out
+
+    def _here(self, sides):
+        """The first row: as it was while the page of the window is on that sheet, else the page, or the left one of its spread."""
+        place = self.win._place_of(self.win.pi, self.win.nth)
+        if self.start is None or self.start >= len(sides) or place not in [i for i, _ in self._cells(self.start, sides)]:
+            self.start = spread_start(sides, place)
+        return self.start
+
+    def span(self):
+        """(first, last) row of the sheet."""
+        sides = self._sides()
+        cells = self._cells(self._here(sides), sides)
+        return cells[0][0], cells[-1][0]
+
+    def turn(self, way):
+        """To the next sheet (1) or the one before (-1).  -> its first row, or None.  No page is left out between two sheets."""
+        sides, (first, last) = self._sides(), self.span()
+        if way > 0:
+            if last + 1 >= len(sides):
+                return None
+            self.start = spread_start(sides, last + 1)
+        else:
+            if first == 0:
+                return None
+            fits = [i for i in range(max(0, first - self.size), first) if spread_start(sides, i) == i and self._cells(i, sides)[-1][0] >= first - 1]
+            self.start = fits[0] if fits else spread_start(sides, first - 1)
+        return self.start
 
     def kind(self):
         return 'original' if self.win.view.get() == 'original' else 'rebuilt'
@@ -52,8 +106,8 @@ class PageSheet:
         return None
 
     # ---------------------------------------------------------------- drawing
-    def _lay(self, pages):
-        """The places of the pages: as large as the window allows, side by side in its middle."""
+    def _lay(self, pages, cells):
+        """The places of the pages, each in its cell: as large as the window allows, side by side in its middle."""
         (rows, cols), c = self.grid, self.win.canvas
         W, H = max(c.winfo_width(), 100), max(c.winfo_height(), 100)
         room = max(20, (W - SPACE * (cols + 1)) / cols), max(20, (H - SPACE * (rows + 1)) / rows - LABEL)
@@ -64,8 +118,8 @@ class PageSheet:
         left = (W - cols * wide - (cols - 1) * SPACE) / 2
         top = (H - rows * (high + LABEL) - (rows - 1) * SPACE) / 2
         out = []
-        for i, (at, (w, h), k) in enumerate(zip(pages, drawn, scales)):
-            row, col = divmod(i, cols)
+        for cell, at, (w, h), k in zip(cells, pages, drawn, scales):
+            row, col = divmod(cell, cols)
             x, y = left + col * (wide + SPACE) + (wide - w) / 2, top + row * (high + LABEL + SPACE) + (high - h) / 2
             out.append({'at': at, 'box': (round(x), round(y), w, h), 'scale': k, 'photo': None})
         return out, (W, H)
@@ -74,9 +128,10 @@ class PageSheet:
         """Draw the sheet with the page of the window.  ``gen``: as long as it is the window's, nothing newer was asked for."""
         win, c = self.win, self.win.canvas
         rows = win._rows()
-        start = self.first(win._place_of(win.pi, win.nth))
+        sides = self._sides()
+        on = self._cells(self._here(sides), sides)
         before = {(t['at'], t['box']): t['photo'] for t in self.tiles}
-        self.tiles, (W, H) = self._lay(rows[start:start + self.size])
+        self.tiles, (W, H) = self._lay([rows[i] for i, _ in on], [cell for _, cell in on])
         self._plan = win.session.plan
         c.delete('all')
         c.configure(scrollregion=(0, 0, W, H))

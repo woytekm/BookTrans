@@ -592,8 +592,12 @@ class RenderWindow(tk.Toplevel):
         if self.session.doc is None:
             return
         rows = self._rows()
-        n = self._place_of(self.pi, self.nth)
-        n = self.sheet.first(n) + delta * self.sheet.size if self.sheet.grid else n + delta
+        if self.sheet.grid:
+            n = self.sheet.turn(delta)
+            if n is not None:
+                self.show_page(*rows[n])
+            return
+        n = self._place_of(self.pi, self.nth) + delta
         if 0 <= n < len(rows):
             self.show_page(*rows[n])
 
@@ -605,7 +609,7 @@ class RenderWindow(tk.Toplevel):
 
     # ------------------------------------------------------------------ several pages at once
     def show_sheet(self, grid):
-        """Show the sheet of ``grid`` (rows, columns) pages that the page is on."""
+        """Show ``grid`` (rows, columns) pages, from the spread of the page on."""
         if grid == self.sheet.grid:
             return
         self.move_tab.flush()
@@ -684,7 +688,7 @@ class RenderWindow(tk.Toplevel):
         if s.plan is None:                                   # being laid out: shown when that is done
             return
         at, count = self._place_of(pi, nth), len(self._rows())
-        first, last = (self.sheet.first(at), self.sheet.first(at) + self.sheet.size - 1) if self.sheet.grid else (at, at)
+        first, last = self.sheet.span() if self.sheet.grid else (at, at)
         self.prev_btn.configure(state='normal' if first > 0 else 'disabled')
         self.next_btn.configure(state='normal' if last < count - 1 else 'disabled')
         page = s.doc['pages'][pi]

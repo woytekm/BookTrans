@@ -6,6 +6,7 @@ import pytest
 import numpy as np
 from PIL import Image
 
+import layout
 import render as R
 
 
@@ -213,3 +214,21 @@ def test_a_kept_page_number_is_whole_and_brings_no_paper():
     assert canvas.getpixel((110, 210)) == (235, 225, 190) and max(canvas.getpixel((102, 210))) < 80
     over = dict(page, blocks=[block, {'block_id': 'f', 'kind': 'figure', 'bbox': [0, 0, 300, 300]}])
     assert not R._on_paper(over, block, scan.crop((93, 201, 117, 213)))        # a part of a picture stays as it is
+
+
+@pytest.mark.parametrize('background', ['paper', 'scan'])
+@pytest.mark.parametrize('scale', [0.02, 0.05, 0.2])
+def test_a_page_can_be_drawn_very_small(tmp_path, background, scale):
+    """Several pages at once: a speck and a thin rule are less than a pixel then ("index -1 is out of bounds")."""
+    doc, trans = _doc(tmp_path)
+    Image.new('RGB', (80, 1), (40, 40, 40)).save(tmp_path / 'figures' / 'rule.png')
+    page = doc['pages'][0]
+    page['blocks'] += [{'block_id': 'p1-reg-2', 'kind': 'text', 'role': 'paragraph', 'bbox': [300, 300, 301, 301], 'line_count': 1, 'unit_id': None,
+                        'lines': [{'bbox': [300, 300, 301, 301], 'text': '.', 'glyph_height_px': 1}], 'reading_order': 3, 'typography': {}},
+                       {'block_id': 'p1-rule', 'kind': 'graphic', 'role': 'rule', 'bbox': [300, 350, 380, 351], 'crop_bbox': [300, 350, 380, 351],
+                        'file': 'figures/rule.png', 'reading_order': 4}]
+    fonts = R.Fonts()
+    plan = layout.make_plan(doc, trans, fonts)
+    plan['pages'][0]['keep'] = ['p1-reg-2']
+    rebuilt, original = R.draw_page(doc, plan, 0, fonts, background, scale=scale)
+    assert rebuilt.size == original.size == (round(600 * scale), round(400 * scale))

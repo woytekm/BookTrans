@@ -348,7 +348,7 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
         if placing and b['kind'] in ('figure', 'graphic'):
             img = Image.open(base / b['file']).convert('RGB')
             x1, y1, x2, y2 = shifted(b['crop_bbox'], offset(pp, b['block_id']))
-            size = (int(round((x2 - x1) * S)), int(round((y2 - y1) * S)))
+            size = (max(1, int(round((x2 - x1) * S))), max(1, int(round((y2 - y1) * S))))      # a thin rule on a small page: not nothing
             if img.size != size:
                 img = img.resize(size, Image.LANCZOS)
             pos = (int(round(x1 * S)), int(round(y1 * S)))
@@ -360,7 +360,8 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
     for bid in pp.get('keep', []):                  # untranslated text: the original pixels
         x1, y1, x2, y2 = [int(round(v * S)) for v in blocks[bid]['bbox']]
         pad = int(round(2 * S))
-        box = (max(0, x1 - pad), max(0, y1 - pad), x2 + pad, y2 + pad)
+        box = (max(0, x1 - pad), max(0, y1 - pad))
+        box += (max(box[0] + 1, x2 + pad), max(box[1] + 1, y2 + pad))                       # a speck on a small page
         dx, dy = (int(round(v * S)) for v in offset(pp, bid))
         if background == 'paper' and _on_paper(page, blocks[bid], orig.crop(box)):     # (a page number read as text)
             box = _whole_signs(page, blocks[bid], orig, box, S)
