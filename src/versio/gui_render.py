@@ -27,6 +27,7 @@ import view_state
 from project import ProjectError
 from figure_edits import ROLES as FE_ROLES
 from render_session import CHECK_KINDS, RenderSession, output_files
+from gui_foot import Wheel
 from gui_icons import page_buttons, sheet_buttons, zoom_buttons
 from gui_move import MoveTab
 from gui_sheet import GRIDS, PageSheet, grid_of
@@ -275,6 +276,7 @@ class RenderWindow(tk.Toplevel):
         sb.pack(fill='x')
         self.status_lbl = ttk.Label(sb, text='', foreground=MUTED)
         self.status_lbl.pack(side='left')
+        self.wheel = Wheel(sb, self.status_lbl, lambda: self._busy or self._translating)
 
     def _tabs(self):
         return [self.nb.tab(t, 'text') for t in self.nb.tabs()]
@@ -449,6 +451,7 @@ class RenderWindow(tk.Toplevel):
         gen = self._gen
         self.status('Loading and laying out the book…')
         self._busy = self._loading = True
+        self.wheel.start()
 
         def work():
             self.session.load()
@@ -493,6 +496,7 @@ class RenderWindow(tk.Toplevel):
         gen = self._gen
         self.status(message)
         self._busy = True
+        self.wheel.start()
 
         def done(_res, err):
             if gen != self._gen or not self.winfo_exists():
@@ -1129,6 +1133,7 @@ class RenderWindow(tk.Toplevel):
     def translate_unit(self, uid):
         """Send the unit to the model (the project's translation settings) and show its translation."""
         self._translating = True
+        self.wheel.start()
         self._text_refresh()
         self.status('Translating %s with the model (%s)…' % (uid, self.project.translation.get('provider', '')))
 
@@ -1231,6 +1236,7 @@ class RenderWindow(tk.Toplevel):
         self.move_tab.reset()
         self._gen += 1
         self._busy = self._loading = True
+        self.wheel.start()
         self.status('%s: the text is corrected and laid out again\u2026' % doing)
 
         def done(r, err):

@@ -20,6 +20,7 @@ from gui_icons import ARCS, FILE, ICONS, icon_font
 Fact = collections.namedtuple('Fact', 'key label value level share more', defaults=(None, None, False))
 ROW, SIZE, GAP = 26, 64, 3                            # height of a line, of the logo; between the two lines
 FRAME = 40                                           # ms between two pictures of the wheel and the logo
+STEP = 14                                            # degrees the wheel turns from one to the next
 MEMORY = 40                                          # messages that are kept
 
 
@@ -99,6 +100,37 @@ class Logo(tk.Canvas):
             self._paint()
 
 
+def draw_wheel(c, x, y, turned):
+    """The wheel that turns while something runs; its left edge at ``x``, its middle at ``y``."""
+    c.create_oval(x, y - 6, x + 12, y + 6, outline=gw.CANVAS_BG, width=2)
+    c.create_arc(x, y - 6, x + 12, y + 6, start=-turned, extent=100, style='arc', outline=gw.ACCENT, width=2, tags='wheel')
+
+
+class Wheel(tk.Canvas):
+    """The wheel of the foot for a status line without a foot, in front of ``text``: there from ``start`` until ``busy()`` is false."""
+
+    def __init__(self, master, text, busy):
+        super().__init__(master, width=16, height=16, highlightthickness=0, borderwidth=0, background=gw.BG)
+        self.text, self.busy, self.turned, self._due = text, busy, 0, None
+
+    def start(self):
+        if self._due is None:
+            self.configure(background=gw.BG)                  # the colours may be others since
+            self.delete('all')
+            draw_wheel(self, 2, 8, self.turned)
+            self.pack(side='left', padx=(0, 6), before=self.text)
+            self._due = self.after(FRAME, self._turn)
+
+    def _turn(self):
+        self._due = None
+        if not self.busy():
+            self.pack_forget()
+            return
+        self.turned = (self.turned + STEP) % 360
+        self.itemconfigure('wheel', start=-self.turned)
+        self._due = self.after(FRAME, self._turn)
+
+
 class Foot(tk.Frame):
     def __init__(self, master, logo=True):
         super().__init__(master, background=gw.BG)
@@ -162,7 +194,7 @@ class Foot(tk.Frame):
             if self.logo:
                 self.logo.rest()
             return
-        self._wheel = (self._wheel + 14) % 360
+        self._wheel = (self._wheel + STEP) % 360
         if self.winfo_viewable():
             self.row.itemconfigure('wheel', start=-self._wheel)
             if self.logo:
@@ -228,8 +260,7 @@ class Foot(tk.Frame):
             right -= self.font.measure('Next') + 16
         x, colour = 10, gw.STATUS_COLORS.get(self.level, gw.MUTED) if self.level else gw.MUTED
         if self.busy:
-            c.create_oval(x, y - 6, x + 12, y + 6, outline=gw.CANVAS_BG, width=2)
-            c.create_arc(x, y - 6, x + 12, y + 6, start=-self._wheel, extent=100, style='arc', outline=gw.ACCENT, width=2, tags='wheel')
+            draw_wheel(c, x, y, self._wheel)
             x += 21
         elif self.text and self.level:
             c.create_oval(x, y - 3, x + 7, y + 4, width=0, fill=colour, tags='dot')
