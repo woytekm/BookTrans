@@ -127,6 +127,7 @@ def letter(path, left, top, size, bolder=0.12):
 BOOK = 'M12 11 2.8 9.4V19.6L12 21.6 21.2 19.6V9.4L12 11V21.6'
 SLANT, LETTER_HIGH, LETTER_AT = 0.16, 6.6, (7.35, 16.65, 15.6)       # of the pages; of the letters; their middles across, and down
 START, TIP, RISE = (4.8, 6.7), (19.2, 6.3), 2.0                      # of the arrow: its ends, and how far it bends upwards
+THIN, STRONG = (0.78, 1.65, 0.0), (1.08, 2.3, 0.12)                  # lines of the book and of the A of today, added to the Fraktur A: in the window; in the icon
 SHAFT, HEAD, SPREAD = 2.3, 4.8, math.radians(36)                     # its width, the length of the sides of its head and their angle
 
 
@@ -142,11 +143,12 @@ def on_arrow(t):
     return START[0] + (TIP[0] - START[0]) * t, START[1] + (TIP[1] - START[1]) * t - 4 * RISE * t * (1 - t)
 
 
-def logo():
-    """name -> shape of each part.  The shaft is in ``ARCS`` pieces, so that a light can go along it, and ends inside the head."""
+def logo(weight=THIN):
+    """name -> shape of each part; ``weight``: of the book and the letters, the arrow has one.  The shaft is in ``ARCS`` pieces, so that a light can go along it, and ends inside the head."""
+    book, modern, more = weight
     old = letter(FRAKTUR_A, 0, 0, 1, 0)
-    new = unary_union([stroke('M0 10 3.9 0 7.8 10', 2.3), stroke('M1.4 6.6H6.4', 2.3)])
-    out = {'logo_book': stroke(BOOK, 1.08), 'logo_left': on_page(old, LETTER_AT[0], SLANT).buffer(0.12), 'logo_right': on_page(new, LETTER_AT[1], -SLANT)}
+    new = unary_union([stroke('M0 10 3.9 0 7.8 10', modern), stroke('M1.4 6.6H6.4', modern)])
+    out = {'logo_book': stroke(BOOK, book), 'logo_left': on_page(old, LETTER_AT[0], SLANT).buffer(more), 'logo_right': on_page(new, LETTER_AT[1], -SLANT)}
     (x, y), before = TIP, on_arrow(0.925)
     a = math.atan2(y - before[1], x - before[0])
     sides = [(x - HEAD * math.cos(a + s), y - HEAD * math.sin(a + s)) for s in (SPREAD, -SPREAD)]

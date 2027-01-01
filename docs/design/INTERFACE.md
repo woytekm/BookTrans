@@ -41,7 +41,7 @@ Everything that reports is at the bottom of the window, in two rows; a screen ha
 - A run is shown on every screen; a new message of the screen covers its sentence for a few seconds.
 - A click opens all figures and the last messages, as text to copy.
 - The percentage comes from what the programs log (`progress.py`). When it cannot be known the wheel turns without one.
-- In the lower right corner: the logo: a light grey book, a light yellow Fraktur A at the left, a light blue A of today at the right, an indigo arrow. While something
+- In the lower right corner: the logo: a light grey book, a light yellow Fraktur A at the left, a light blue A of today at the right, an indigo arrow. Book and letters have thinner lines than in the Dock icon (0.170, `THIN` and `STRONG` in `assets/make_icon_font.py`). While something
   runs the left page, the arrow and the right page light up one after the other. The program icon is the same drawing.
 
 ## Look
