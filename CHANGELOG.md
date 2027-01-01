@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.163 — Several pages at once in Render
+
+- **Three new icons in *Render*, right of 1:1, show 4, 6 or 9 pages at once** (2 × 2, 2 × 3, 3 × 3), to look through the book for larger faults. The pages appear one after the other.
+- **A double click opens a page** as large as the window; an icon brings the pages back. A click only selects a page: the list and the panel at the right show its values.
+- The mouse wheel, Page up / down and the arrows go to the next pages. The rebuilt pages are shown, or the scans with *Original*. *checks* marks text that collides or does not fit, as on a single page.
+- Nothing has to be done again.
+
 ## 0.162 — The wheel goes on to the next page when zoomed in
 
 - **In *Render* the mouse wheel goes through the book also when the page is zoomed in**: it moves the page, and when the page is at its bottom the next notch shows the top of the next page (upwards: the bottom of the page before). The zoom stays the same.

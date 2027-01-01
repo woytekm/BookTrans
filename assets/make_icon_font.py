@@ -27,6 +27,16 @@ OUT = ROOT / 'assets' / 'versio_icons.ttf'
 UNIT = 1000                                          # font units for the field of 24
 WIDTH = 1.5                                          # of the lines, on the field of 24
 BOLD = {'check': 2.4, 'back': 2.6, 'forward': 2.6}    # icons with thicker lines
+
+
+def cells(rows, cols, gap=2.9):
+    """Pages in rows and columns, each a small upright box."""
+    wide, high = (18.4 - gap * (cols - 1)) / cols, (18.4 - gap * (rows - 1)) / rows
+    wide = min(wide, 0.86 * high)
+    left = 12 - (cols * wide + (cols - 1) * gap) / 2
+    return ''.join('M%.2f %.2fh%.2fv%.2fh%.2fz' % (left + c * (wide + gap), 2.8 + r * (high + gap), wide, high, -wide) for r in range(rows) for c in range(cols))
+
+
 PATHS = {                                            # lines; an icon can also have a letter (LETTERS), thinner lines (FINE) and sparks (SPARKS)
     'pipeline': 'M4.5 3.5v17M1.7 17.6 4.5 20.5 7.3 17.6M11.5 2.8h8.5v4.4h-8.5zM11.5 9.8h8.5v4.4h-8.5zM11.5 16.8h8.5v4.4h-8.5zM15.75 7.2v2.6M15.75 14.2v2.6',
     'correct': 'M15.5 6h6.5M15.5 10h4M21.8 13.6l-5.4 5.4-2.5.7.7-2.5 5.4-5.4z',
@@ -43,6 +53,9 @@ PATHS = {                                            # lines; an icon can also h
     'zoom_out': 'M3.8 10.4a6.6 6.6 0 1 0 13.2 0a6.6 6.6 0 1 0-13.2 0M15.2 15.2 20.5 20.5M7.6 10.4h5.6',
     'zoom_in': 'M3.8 10.4a6.6 6.6 0 1 0 13.2 0a6.6 6.6 0 1 0-13.2 0M15.2 15.2 20.5 20.5M7.6 10.4h5.6M10.4 7.6v5.6',
     'zoom_fit': 'M3.5 8.5v-5h5M15.5 3.5h5v5M20.5 15.5v5h-5M8.5 20.5h-5v-5M8.5 7.5h7v9h-7z',
+    'sheet_2x2': cells(2, 2),
+    'sheet_2x3': cells(2, 3),
+    'sheet_3x3': cells(3, 3),
     'zoom_full': 'M4.8 8 7.6 6V18M16.4 8 19.2 6V18M12.2 9.8h.01M12.2 14.6h.01',
 }
 

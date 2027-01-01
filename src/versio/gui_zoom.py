@@ -60,6 +60,12 @@ class PageZoom:
         self._anchor = inside((c.canvasx(x) - ox) / im.width), inside((c.canvasy(y) - oy) / im.height), x, y
         return scale
 
+    def forget(self):
+        """Another view comes: nothing of a movement in the old picture goes on."""
+        if self._due is not None:
+            self.canvas.after_cancel(self._due)
+        self._due = self._g = self._anchor = self._drawing = self._photo = self.turned = None
+
     def zoom_to(self, scale, x=None, y=None):
         if scale is None:
             self._anchor = None
@@ -152,9 +158,9 @@ class PageZoom:
             self.canvas.yview_scroll(-round(dy), 'units')
 
     def _whole(self):
-        """All of the page is shown."""
+        """All of the page is shown, or there is no picture that could be moved (several pages at once)."""
         p = self.picture()
-        return bool(p) and p[2] <= self.limits()[2] * 1.03
+        return not p or p[2] <= self.limits()[2] * 1.03
 
     def _at_edge(self, way):
         """The page cannot move further down (``way`` 1) or up (-1)."""

@@ -20,8 +20,9 @@ ARCS = 6                                             # pieces of the logo's arro
 LOGO = ('logo_book', 'logo_left', 'logo_right', *('logo_arc%d' % k for k in range(1, ARCS + 1)), 'logo_head')
 ICONS = {n: chr(0xE001 + k) for k, n in enumerate(
     ('pages', 'pipeline', 'correct', 'apply', 'translate', 'render', 'scans', 'glossary', 'settings', 'check',
-     'back', 'forward', 'zoom_out', 'zoom_in', 'zoom_fit', 'zoom_full', *LOGO))}
-PLAIN = {'back': '\u25c0', 'forward': '\u25b6', 'zoom_out': '\u2212', 'zoom_in': '+', 'zoom_fit': 'Fit', 'zoom_full': '100%'}      # without the font
+     'back', 'forward', 'zoom_out', 'zoom_in', 'zoom_fit', 'zoom_full', 'sheet_2x2', 'sheet_2x3', 'sheet_3x3', *LOGO))}
+PLAIN = {'back': '\u25c0', 'forward': '\u25b6', 'zoom_out': '\u2212', 'zoom_in': '+', 'zoom_fit': 'Fit', 'zoom_full': '100%',
+         'sheet_2x2': '2\u00d72', 'sheet_2x3': '2\u00d73', 'sheet_3x3': '3\u00d73'}      # without the font
 _registered = None
 
 
@@ -110,6 +111,11 @@ def page_buttons(master, go, what='page'):
     """-> (back, forward): to the previous and the next page or scan."""
     return (IconButton(master, 'back', 'Previous ' + what, lambda: go(-1), 'Page up'),
             IconButton(master, 'forward', 'Next ' + what, lambda: go(1), 'Page down'))
+
+
+def sheet_buttons(master, show, grids):
+    """-> {(rows, columns): button} for several pages at once."""
+    return {g: IconButton(master, 'sheet_%dx%d' % g, '%d pages at once' % (g[0] * g[1]), lambda g=g: show(g)) for g in grids}
 
 
 def zoom_buttons(master, smaller, larger, fit, full=None):
