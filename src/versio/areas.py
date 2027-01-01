@@ -20,6 +20,13 @@ What an area does (the rest of the page is analysed as always):
 * a line with its letters far apart (*V e r l a g*) is read with the letters moved together (``closed_up``); stage 1 finds such
   lines by itself, too (``find_spaced``), and treats them like marked ones;
 * stages 3 and 4 neither drop it as noise nor join it to a neighbour on the page.
+
+An area with ``"invalid": true`` is something the book does without: a stamp, a stain read as text, a shadow taken for a picture.  Stage 1
+does not look at it and saves the page without it (``erase``), so no later stage can find it again; where it lies on a picture or on another
+marked area, that keeps its pixels (a picture is gone when it is the invalid thing itself).  ``"found": true``: the box is a block the program
+found, only the tick was set; without the tick it is found again as before.
+
+A block the program found becomes an area, too, once a human changes something about it (``from_found``).
 """
 import difflib
 import re
@@ -37,12 +44,25 @@ ALL_ROLES = tuple(dict.fromkeys(r for roles in PAGE_TYPES.values() for r in role
 TURNS = ('across',) + vertical.TURNS          # how the text of an area runs; not given: decided by the reading
 LINE_TYPE = {'heading': 'heading_line', 'caption': 'caption_line', 'paragraph': 'body_line', 'footnote': 'footnote_or_footer'}
 FAR = .4                   # letters this far apart (x the height of the row) are moved together to be read
+FOUND_PAD = 4              # px of the working page: a found block that becomes an area gets this much paper around its letters
+SAME = .6                  # a block with this part of it in an area is what the area is about
 MIN_SIDE = 12              # px of the working page: what is left of a picture beside an area must be larger
 
 
 # ---------------------------------------------------------------- boxes
 def crosses(a, b):
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+
+def part_in(a, b):
+    """The part of box ``a`` that lies in ``b``."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    return max(0, w) * max(0, h) / max(1e-12, (a[2] - a[0]) * (a[3] - a[1]))
+
+
+def split(areas):
+    """(the areas that are read or kept, those that are invalid)."""
+    return [a for a in areas if not a.get('invalid')], [a for a in areas if a.get('invalid')]
 
 
 def set_apart(region, pictures):
@@ -160,6 +180,29 @@ def paint_over(img, areas, f=1.0):
     for a in areas:
         x1, y1, x2, y2 = (int(round(v * f)) for v in a['box'])
         out[y1:y2, x1:x2] = _ground(img, max(0, x1), max(0, y1), min(img.shape[1], x2), min(img.shape[0], y2), paper, f)
+    return out
+
+
+def erase(img, invalid, keep=(), f=1.0):
+    """A copy of a page without its ``invalid`` areas; the boxes ``keep`` (pictures, other marked areas) stay as they are."""
+    out = paint_over(img, invalid, f)
+    for a in invalid:
+        for b in keep:
+            if crosses(a['box'], b):
+                x1, y1, x2, y2 = (int(round(v * f)) for v in b)
+                cut = np.s_[max(0, y1):max(0, y2), max(0, x1):max(0, x2)]
+                out[cut] = img[cut]
+    return out
+
+
+def put_back(img, before, areas):
+    """``img`` with its ``areas`` as they were in ``before``."""
+    if not areas:
+        return img
+    out = img.copy()
+    for a in areas:
+        x1, y1, x2, y2 = a['box']
+        out[y1:y2, x1:x2] = before[y1:y2, x1:x2]
     return out
 
 
@@ -558,8 +601,34 @@ def block_class(area, block=None):
     return CLASSES.get(area.get('type'), 'text')
 
 
+def _mean(values):
+    return sum(values) / len(values) if values else None
+
+
+def covered(block, areas):
+    """Whether a human has said something about a found block already: an area of its kind, or an invalid one, lies on it."""
+    return any((a.get('invalid') or a['kind'] == block['kind']) and part_in(block['box'], a['box']) >= SAME for a in areas)
+
+
+def from_found(block, others=()):
+    """The area a found block becomes when a human changes something about it.  A text gets a little paper around it, as far as the boxes
+    ``others`` leave room (its box ends at the letters, and a text cut that close is read worse)."""
+    box = [float(v) for v in block['box']]
+    if block['kind'] == 'text' and block.get('size'):
+        near = [o for o in others if not crosses(o, box)]
+        for i, sign in enumerate((-1, -1, 1, 1)):
+            new = list(box)
+            new[i] = min(1.0, max(0.0, box[i] + sign * FOUND_PAD / block['size'][i % 2]))
+            for o in near:
+                if crosses(o, new):
+                    new[i] = o[i - 2] if sign * (o[i - 2] - box[i]) >= 0 else box[i]
+            box = new
+    return {'kind': block['kind'], 'box': [round(float(min(1.0, max(0.0, v))), 5) for v in box]}
+
+
 def found(stage_dir):
-    """What the program made of a finished scan: [{'kind', 'type', 'id', 'marked', 'box'}], boxes as fractions of the scan."""
+    """What the program made of a finished scan: [{'kind', 'type', 'id', 'marked', 'box', 'size', 'lines', 'confidence', 'turn'}], boxes
+    as fractions of the scan, whose ``size`` is in px of the working page; ``lines``: the text as it was read."""
     import json
     from pathlib import Path
     try:
@@ -572,7 +641,9 @@ def found(stage_dir):
                 x1, y1, x2, y2 = move(r['bbox'], back)
                 x1, x2 = x1 + p1['x_offset'], x2 + p1['x_offset']
                 out.append({'kind': 'picture' if r['type'] == 'illustration' else 'text', 'marked': bool(r.get('marked')),
-                            'type': r['type'], 'id': 'p%d-reg-%s' % (n, r.get('id')),
+                            'type': r['type'], 'id': 'p%d-reg-%s' % (n, r.get('id')), 'size': (W, H), 'turn': r.get('turn') or '',
+                            'lines': [ln.get('text') or '' for ln in r.get('lines') or []],
+                            'confidence': _mean([ln['confidence'] for ln in r.get('lines') or [] if ln.get('confidence') is not None]),
                             'box': [x1 / W, y1 / H, x2 / W, y2 / H]})
         return out
     except (OSError, ValueError, KeyError, TypeError):

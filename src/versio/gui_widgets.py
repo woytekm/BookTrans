@@ -137,7 +137,7 @@ SCHEME_NAMES = [*SCHEMES[DEFAULT_SCHEME], 'TREE_BG', 'TREE_FG', 'TREE_SEL_BG', '
 # render window: outlines over the page image
 CHECK_COLORS = {'collision': '#ff4d4d', 'overflow': '#ff8c1a', 'drift': '#c792ea', 'blank': '#6cb6ff',
                 'loose': '#e6c229', 'tight': '#e6c229'}
-AREA_COLORS = {'text': '#ffb02e', 'picture': '#c792ea'}                    # scan settings: areas marked by hand
+AREA_COLORS = {'text': '#ffb02e', 'picture': '#c792ea', 'invalid': '#e5484d'}     # scan settings: areas marked by hand
 # scan settings, strong markings: what the program found, by kind (areas.CLASSES); solid lines on paper, so darker than the others
 FOUND_COLORS = {'text': '#1f6fd1', 'heading': '#d62f2f', 'caption': '#00897b', 'footnote': '#8d5524', 'entry': '#5b3fd6',
                 'picture': '#d4149c', 'out': '#7d8288'}

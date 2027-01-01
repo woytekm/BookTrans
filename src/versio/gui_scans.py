@@ -3,7 +3,7 @@
 The list has all scans of the input folder, also those left out; the settings shown belong to the selected scans and are
 changed for all of them at once.  The preview shows where a spread is divided, the straightened page, and which pages stay
 pictures.  Dragging on it measures the tilt along a line of text, or marks an area as text or as a picture (``areas.py``);
-thin dashed outlines are what the program found by itself; with *Strong markings* they are solid, one colour for each
+thin dashed outlines are what the program found by itself: a click selects such a block, too, and a change of its settings makes it an area; with *Strong markings* they are solid, one colour for each
 kind of block, with a legend.  Nothing is stored before *Save*; until then the changes stay here, also while another screen is shown.
 """
 import copy
@@ -33,17 +33,20 @@ MIXED = '(different)'
 TYPE_TEXT = {'': 'automatic', 'text': 'text', 'contents': 'contents'}
 TURN_TEXT = {'': 'runs: auto', 'across': 'runs across', 'up': 'runs up', 'down': 'runs down'}
 FACE_TEXT = {'': 'font: as the book', 'antiqua': 'Antiqua', 'fraktur': 'Fraktur'}
+PICTURE_KIND = 'picture'
 ROLE_TEXT = {'': 'decide by itself', 'entry': 'entry', 'heading': 'heading', 'caption': 'caption', 'paragraph': 'paragraph', 'footnote': 'footnote'}
+CLASS_TEXT = {'text': 'paragraph', 'heading': 'heading', 'caption': 'caption', 'footnote': 'footnote', 'entry': 'entry', 'picture': PICTURE_KIND,
+              'out': 'not translated'}         # areas.block_class, in the words of the list above
 MODES = [('tilt', 'Measure tilt'), ('text', 'Mark text'), ('picture', 'Mark picture')]
-MODE_HELP = {'tilt': 'Drag along a line of text to straighten the page.',
+MODE_HELP = {'tilt': 'Drag along a line of text to straighten the page. Click a block to see and change its settings.',
              'text': 'Drag a rectangle around one paragraph, heading or caption: it becomes one block. On a drawing it cuts a hole: '
-                     'the text is translated and gone from the drawing. Click an area to select it.',
-             'picture': 'Drag a rectangle around a picture or drawing: nothing in it is read. Click an area to select it.'}
+                     'the text is translated and gone from the drawing. Click a block to see and change its settings.',
+             'picture': 'Drag a rectangle around a picture or drawing: nothing in it is read. Click a block to see and change its settings.'}
 CONTENTS_HELP = 'Drag a rectangle around one entry (all its lines, with or without the page number) or around a heading: what is in it ' \
                 'stays together. Only entries the program divides wrongly need it. Click an area to select it.'
 LEGEND = [('text', 'Text'), ('heading', 'Heading'), ('caption', 'Caption'), ('footnote', 'Footnote'), ('entry', 'Contents entry'),
           ('picture', 'Picture'), ('out', 'Not translated')]
-LEGEND_MARKED = [('text', 'Marked by hand: text'), ('picture', 'Marked by hand: picture')]
+LEGEND_MARKED = [('text', 'Marked by hand: text'), ('picture', 'Marked by hand: picture'), ('invalid', 'Invalid: not in the book')]
 PREVIEW = 2600                     # px: the longer side of the copy the preview is drawn from
 CLICK = 5                          # px on screen: less than this in both directions is a click, not a drag
 MIN_LINE = 40                      # px on screen: a shorter drag is a click
@@ -82,6 +85,10 @@ def page_parts(im, fold, spread):
     return [('L', im.crop((0, 0, cut, im.height))), ('R', im.crop((cut, 0, im.width, im.height)))]
 
 
+def _short(text, most=400):
+    return text if len(text) <= most else text[:most].rsplit(' ', 1)[0] + ' \u2026'
+
+
 def tilt_of(x0, y0, x1, y1):
     """Degrees a line drawn on the screen runs down to the right (drawn in either direction)."""
     if x1 < x0:
@@ -111,6 +118,7 @@ class ScanSettingsScreen(Screen):
         self._drag = None
         self._geo = []                           # [(side, x, y, width, height)] of the pages on the canvas
         self._area = None                        # number of the selected area of the scan shown
+        self._block = None                       # or the selected block the program found (one of self._found)
         self._undo = []                          # [(stem, its settings before the last change of an area)]
         self._found = {}                         # stem -> what the program found (areas.found)
         self._final = None                       # the blocks of the finished book (areas.final_blocks), read when needed
@@ -154,7 +162,7 @@ class ScanSettingsScreen(Screen):
 
     def book_changed(self):
         """The pipeline ran: what it found is another."""
-        self._found, self._final = {}, None
+        self._found, self._final, self._block = {}, None, None
         self._fill_list()
         for stem in self.tiffs:
             self._row(stem)
@@ -170,8 +178,11 @@ class ScanSettingsScreen(Screen):
         facts, n = [Fact('unsaved', 'Not saved', 'changes', 'warn')] if self.scans != self._saved else [], len(self._current)
         if n == 1:
             items = (self.scans.get(self._current[0]) or {}).get('areas') or []
-            facts += [Fact('text', 'Text areas', sum(a['kind'] == 'text' for a in items)),
-                      Fact('picture', 'Picture areas', sum(a['kind'] == 'picture' for a in items))]
+            valid, invalid = A.split(items)
+            facts += [Fact('text', 'Text areas', sum(a['kind'] == 'text' for a in valid)),
+                      Fact('picture', 'Picture areas', sum(a['kind'] == 'picture' for a in valid))]
+            if invalid:
+                facts.append(Fact('invalid', 'Invalid', len(invalid)))
             if self._shown:
                 facts.append(Fact('zoom', 'Zoom', '%d%%' % round(100 * self._scale / self._fit) if self.zoom else 'whole scan'))
         out = sum(1 for s in self.tiffs if (self.scans.get(s) or {}).get('leave_out'))
@@ -292,27 +303,29 @@ class ScanSettingsScreen(Screen):
         wrapped(ttk.Label(p, text='Degrees: empty is measured by the pipeline; a rough value is enough, it is adjusted; 0 leaves the page '
                                   'as it is.', foreground=MUTED, justify='left')).grid(row=7, column=0, columnspan=2, sticky='we', pady=(4, 0))
 
-        title(8, 'Selected area')
-        self.area_lbl = ttk.Label(p, text='')
-        self.area_lbl.grid(row=9, column=0, columnspan=2, sticky='w', pady=(0, 2))
-        self.v_role, self.v_turn, self.v_face = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        title(8, 'Selected block')
+        self.area_lbl = wrapped(ttk.Label(p, text='', justify='left'))
+        self.area_lbl.grid(row=9, column=0, columnspan=2, sticky='we', pady=(0, 2))
+        self.v_role, self.v_turn, self.v_face, self.v_invalid = tk.StringVar(), tk.StringVar(), tk.StringVar(), tk.BooleanVar()
         self.role_box = choice(10, 'Kind', self.v_role, self._set_role, list(ROLE_TEXT.values()))
         self.turn_box = choice(11, 'Direction', self.v_turn, self._set_turn, list(TURN_TEXT.values()))
         self.face_box = choice(12, 'Font', self.v_face, self._set_face, list(FACE_TEXT.values()))
+        self.invalid_box = ttk.Checkbutton(p, text='Invalid block: not part of the book', variable=self.v_invalid, command=self._set_invalid)
+        self.invalid_box.grid(row=13, column=0, columnspan=2, sticky='w', pady=(4, 0))
         b = ttk.Frame(p)
-        b.grid(row=13, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        b.grid(row=14, column=0, columnspan=2, sticky='w', pady=(6, 0))
         self.read_btn = ttk.Button(b, text='Read now', command=self._read_now)
         self.del_btn = ttk.Button(b, text='Delete area', command=self._delete_area)
         self.undo_btn = ttk.Button(b, text='Undo', command=self._undo_area)
         for x in (self.read_btn, self.del_btn, self.undo_btn):
             x.pack(side='left', padx=(0, 6))
 
-        title(14, 'Blocks')
+        title(15, 'Blocks')
         self.found_box = ttk.Checkbutton(p, text='Show what was found', variable=self.v_found, command=self._found_changed)
-        self.found_box.grid(row=15, column=0, columnspan=2, sticky='w')
+        self.found_box.grid(row=16, column=0, columnspan=2, sticky='w')
         self.v_strong = tk.BooleanVar(value=self.app.remembered('strong_blocks') is True)
         self.strong_box = ttk.Checkbutton(p, text='Strong markings, a colour for each kind', variable=self.v_strong, command=self._strong_changed)
-        self.strong_box.grid(row=16, column=0, columnspan=2, sticky='w', pady=2)
+        self.strong_box.grid(row=17, column=0, columnspan=2, sticky='w', pady=2)
         self.legend = ttk.Frame(p)
         rows = [(FOUND_COLORS[k], text) for k, text in LEGEND] + [(AREA_COLORS[k], text) for k, text in LEGEND_MARKED]
         for i, (color, text) in enumerate(rows):
@@ -339,12 +352,14 @@ class ScanSettingsScreen(Screen):
         on = self.v_found.get()
         self.strong_box.configure(state='normal' if on else 'disabled')
         if on and self.v_strong.get():
-            self.legend.grid(row=17, column=0, columnspan=2, sticky='w', pady=(6, 0))
+            self.legend.grid(row=18, column=0, columnspan=2, sticky='w', pady=(6, 0))
         else:
             self.legend.grid_remove()
 
     def _found_changed(self):
         self._show_legend()
+        if not self.v_found.get():
+            self._block = None
         self._draw()
 
     def _strong_changed(self):
@@ -384,7 +399,7 @@ class ScanSettingsScreen(Screen):
 
     def _selected(self):
         self._commit_tilt()
-        self._area = self._shown = None
+        self._area = self._block = self._shown = None
         self._current = self.selected()
         self.read_lbl.configure(text=self._help(), foreground=MUTED)
         self._fill()
@@ -554,25 +569,77 @@ class ScanSettingsScreen(Screen):
     def _mode_changed(self):
         self.read_lbl.configure(text=self._help(), foreground=MUTED)
 
-    def _fill_area(self):
+    def _blocks(self):
+        """What the program found on the scan shown, without what an area speaks for already and pages kept as pictures."""
+        if not self._shown or not self.v_found.get():
+            return []
+        stem, s = self._shown[0], self.scans.get(self._shown[0]) or {}
+        if s.get('leave_out') or s.get('picture') == 'all':
+            return []
+        if stem not in self._found:
+            self._found[stem] = A.found(self._stage_dir(stem))
+        sides, items = S.sides_of(self.layout_of(stem)), s.get('areas') or []
+        return [b for b in self._found[stem] if not A.covered(b, items)
+                and not any(S.picture_of(s, k) and self._on_side(b, k, self._shown[2]) for k in sides)]
+
+    def _kind_of(self, block):
+        """The role an area needs to be what the found ``block`` is now ('' when the program should decide)."""
+        cls = self._class_of(self._shown[0], block)
+        if cls == 'text':
+            return 'paragraph' if block['type'] == 'paragraph' else ''
+        return cls if cls in A.ALL_ROLES else ''
+
+    def _as_area(self, block):
+        """The found ``block`` as an area with the settings it has now."""
+        a = A.from_found(block, [b['box'] for b in self._found.get(self._shown[0], []) if b is not block] + [x['box'] for x in self._areas()])
+        if a['kind'] == 'text':
+            a.update({k: v for k, v in (('role', self._kind_of(block)), ('turn', block.get('turn'))) if v})
+        return a
+
+    def _chosen(self):
+        """The selected block as an area: one marked by hand, or what a found one would become; or None."""
+        if self._area is not None and self._area < len(self._areas()):
+            return self._areas()[self._area]
+        return self._as_area(self._block) if self._block is not None and self._shown else None
+
+    def _what(self, a):
+        """The line above the settings: which block this is."""
         items = self._areas()
-        if self._area is not None and self._area >= len(items):
+        if self._area is not None:
+            return 'Area %d of %d: %s' % (self._area + 1, len(items), 'invalid' if a.get('invalid') else a['kind'])
+        if self._block is not None:
+            n, conf = len(self._block.get('lines') or []), self._block.get('confidence')
+            said = ['%d line%s' % (n, '' if n == 1 else 's')] if n else []
+            return 'Found by the program: %s' % ', '.join([CLASS_TEXT[self._class_of(self._shown[0], self._block)]] + said + (
+                ['read %d%% sure' % round(conf)] if conf is not None else []))
+        valid, invalid = A.split(items)
+        n = [sum(x['kind'] == k for x in valid) for k in A.KINDS]
+        return '%d text, %d picture area%s%s' % (n[0], n[1], '' if n[1] == 1 else 's', ', %d invalid' % len(invalid) if invalid else '') if items else \
+            'Click a block on the scan' if self._blocks() else 'No areas marked'
+
+    def _fill_area(self):
+        if self._area is not None and self._area >= len(self._areas()):
             self._area = None
-        a = items[self._area] if self._area is not None else None
-        n = [sum(x['kind'] == k for x in items) for k in A.KINDS]
-        self.area_lbl.configure(text='Area %d of %d: %s' % (self._area + 1, len(items), a['kind']) if a else
-                                '%d text, %d picture area%s' % (n[0], n[1], '' if n[1] == 1 else 's') if items else 'No areas marked')
+        if self._area is not None or not self._shown or self._block is not None and not any(b is self._block for b in self._blocks()):
+            self._block = None
+        a = self._chosen()
+        self.area_lbl.configure(text=self._what(a))
+        invalid = a is not None and bool(a.get('invalid'))
         text = a is not None and a['kind'] == 'text'
-        self.v_role.set(ROLE_TEXT[a.get('role') or ''] if text else '')
-        roles = A.PAGE_TYPES[self._type_at(a['box']) or 'text'] if text else ()
-        self.role_box.configure(state='readonly' if text else 'disabled', values=[ROLE_TEXT[r] for r in ('',) + tuple(roles)])
+        type_ = (self._type_at(a['box']) or ('contents' if self._in_contents(self._block) else 'text')) if a else 'text'
+        self.v_role.set('' if not a else PICTURE_KIND if not text else CLASS_TEXT['out'] if self._block is not None and
+                        self._class_of(self._shown[0], self._block) == 'out' else ROLE_TEXT[a.get('role') or ''])
+        self.role_box.configure(state='readonly' if a and not invalid else 'disabled',
+                                values=[ROLE_TEXT[r] for r in ('',) + tuple(A.PAGE_TYPES[type_])] + [PICTURE_KIND] if a else [])
         self.v_turn.set(TURN_TEXT[a.get('turn') or ''] if text else '')
-        self.turn_box.configure(state='readonly' if text else 'disabled')
-        alone = text and not (self._type_at(a['box']) == 'contents' and (a.get('role') or '') in ('', 'entry', 'heading'))
+        self.turn_box.configure(state='readonly' if text and not invalid else 'disabled')
+        alone = text and not invalid and not (type_ == 'contents' and (a.get('role') or '') in ('', 'entry', 'heading'))
         self.v_face.set(FACE_TEXT[a.get('face') or ''] if text else '')              # entries are read with their whole table
         self.face_box.configure(state='readonly' if alone else 'disabled')
-        self.read_btn.configure(state='normal' if text else 'disabled')
-        self.del_btn.configure(state='normal' if a else 'disabled')
+        self.v_invalid.set(invalid)
+        self.invalid_box.configure(state='normal' if a else 'disabled')
+        self.read_btn.configure(state='normal' if text and not invalid else 'disabled')
+        self.del_btn.configure(state='normal' if self._area is not None else 'disabled')
         self.claude_btn.configure(state='normal' if self._shown and not self._asking and self._pages_to_ask() else 'disabled')
         self.undo_btn.configure(state='normal' if self._undo and self._current == [self._undo[-1][0]] else 'disabled')
 
@@ -593,33 +660,76 @@ class ScanSettingsScreen(Screen):
 
     def _set_areas(self, items, select=None):
         self._remember()
-        self._area = select
+        self._area, self._block = select, None
         self._change('areas', items)
         self._refresh()
 
-    def _set_role(self):
+    def _in_contents(self, block):
+        """Whether a found block is an entry of a table of contents the program recognised by itself."""
+        return bool(block) and block['type'] == 'contents_entry' and not self._type_at(block['box'])
+
+    def _alter(self, change):
+        """``change(area)`` for the selected block.  One the program found becomes an area with what it is now, and the change."""
         items = copy.deepcopy(self._areas())
-        role = {v: k for k, v in ROLE_TEXT.items()}[self.v_role.get()]
-        items[self._area].pop('role', None)
-        if role:
-            items[self._area]['role'] = role
-        self._set_areas(items, self._area)
+        if self._area is not None:
+            change(items[self._area])
+            items[self._area].pop('found', None)
+            self._set_areas(items, self._area)
+        elif self._block is not None:
+            block, new = self._block, self._as_area(self._block)
+            change(new)
+            items = A.add(items, new)
+            self._set_areas(items, len(items) - 1)
+            if self._in_contents(block) and new['kind'] == 'text':
+                self._type_contents(block)
+
+    def _type_contents(self, block):
+        """An area on a table of contents stays part of it only when the page is set to be one."""
+        side = next(k for k in S.sides_of(self.layout_of(self._shown[0])) if self._on_side(block, k, self._shown[2]))
+        self._change('page_type', dict((self.scans.get(self._shown[0]) or {}).get('page_type') or {}, **{side: 'contents'}))
+        self._refresh()
+        self._tell('The page type was set to contents as well, so that the block stays in its table.')
+
+    def _set_key(self, key, value):
+        self._alter(lambda a: a.update({key: value}) if value else a.pop(key, None))
+
+    def _set_role(self):
+        said = self.v_role.get()
+        role = {v: k for k, v in ROLE_TEXT.items()}.get(said, '')
+
+        def change(a):
+            a['kind'] = 'picture' if said == PICTURE_KIND else 'text'
+            a.pop('role', None)
+            if said == PICTURE_KIND:
+                a.pop('turn', None)
+                a.pop('face', None)
+            elif role:
+                a['role'] = role
+        self._alter(change)
 
     def _set_turn(self):
-        items = copy.deepcopy(self._areas())
-        turn = {v: k for k, v in TURN_TEXT.items()}[self.v_turn.get()]
-        items[self._area].pop('turn', None)
-        if turn:
-            items[self._area]['turn'] = turn
-        self._set_areas(items, self._area)
+        self._set_key('turn', {v: k for k, v in TURN_TEXT.items()}[self.v_turn.get()])
 
     def _set_face(self):
+        self._set_key('face', {v: k for k, v in FACE_TEXT.items()}[self.v_face.get()])
+
+    def _set_invalid(self):
+        """The tick: the book does without the selected block.  Without it an area is what it was, a found block is found again."""
         items = copy.deepcopy(self._areas())
-        face = {v: k for k, v in FACE_TEXT.items()}[self.v_face.get()]
-        items[self._area].pop('face', None)
-        if face:
-            items[self._area]['face'] = face
-        self._set_areas(items, self._area)
+        if self._area is not None:
+            a = items[self._area]
+            if self.v_invalid.get():
+                a['invalid'] = True
+            elif a.get('found'):
+                del items[self._area]
+                self._set_areas(items)
+                return
+            else:
+                a.pop('invalid', None)
+            self._set_areas(items, self._area)
+        elif self._block is not None:
+            self._set_areas(items + [dict(A.from_found(self._block, [b['box'] for b in self._blocks() if b is not self._block]), invalid=True, found=True)],
+                            len(items))
 
     def _delete_area(self):
         if self._area is not None:
@@ -675,7 +785,7 @@ class ScanSettingsScreen(Screen):
             return
         stem, im, fold = self._shown
         sides = self._pages_to_ask()
-        old = [a for a in self._areas() if any(self._on_side(a, k, fold) for k in sides)]
+        old = [a for a in A.split(self._areas())[0] if any(self._on_side(a, k, fold) for k in sides)]
         if not sides or old and not messagebox.askyesno(
                 'Claude Help!', 'This scan has %d marked area%s. Replace %s with what Claude suggests?\n\nUndo brings %s back.' % (
                     len(old), '' if len(old) == 1 else 's', *(('it', 'it') if len(old) == 1 else ('them', 'them'))), parent=self):
@@ -713,7 +823,8 @@ class ScanSettingsScreen(Screen):
             return
         new = copy.deepcopy(sent)
         tilt, types = dict(new.get('straighten') or {}), dict(new.get('page_type') or {})
-        items = [a for a in new.get('areas') or [] if not any(self._on_side(a, k, fold) for k, _ in pages)]
+        items = [a for a in new.get('areas') or [] if a.get('invalid') or not any(self._on_side(a, k, fold) for k, _ in pages)]
+        invalid = A.split(items)[1]                # what a human took out of the book stays out
         said, count = [], {'text': 0, 'picture': 0}
         for (side, part), r in zip(pages, res):
             where = '' if side == 'P' else SIDE_TEXT[side].lower() + ' '
@@ -735,7 +846,7 @@ class ScanSettingsScreen(Screen):
             for a in found:
                 b = a['box']
                 b = page_to_scan(side, fold, w, h, tilt.get(side) or 0, b[0] * w, b[1] * h, b[2] * w, b[3] * h)
-                if b[2] > b[0] and b[3] > b[1]:
+                if b[2] > b[0] and b[3] > b[1] and not any(A.part_in(b, x['box']) >= A.SAME for x in invalid):
                     items.append(dict(a, box=b))
                     count[a['kind']] += 1
         for key, value in (('straighten', tilt), ('page_type', types), ('areas', items)):
@@ -770,9 +881,10 @@ class ScanSettingsScreen(Screen):
 
     def _read_now(self):
         """Read the selected text area as the pipeline will, and show the text; nothing is changed."""
-        if self._area is None or self._areas()[self._area]['kind'] != 'text':
+        area = self._chosen()
+        if area is None or area['kind'] != 'text' or area.get('invalid'):
             return
-        stem, area, fold = self._shown[0], dict(self._areas()[self._area]), self._shown[2]
+        stem, area, fold = self._shown[0], dict(area), self._shown[2]
         s = self.scans.get(stem) or {}
         mid = (area['box'][0] + area['box'][2]) / 2
         side = ('L' if mid < fold else 'R') if self.layout_of(stem) == 'spread' else 'P'
@@ -784,7 +896,7 @@ class ScanSettingsScreen(Screen):
             if not self.winfo_exists():
                 return
             self._fill_area()
-            if self._current != [stem] or self._area is None or self._areas()[self._area] != area:
+            if self._current != [stem] or self._chosen() != area:
                 return                                      # another area is selected by now, or this one was changed
             if err:
                 self._tell('Cannot read it: %s' % err, 'fail')
@@ -902,11 +1014,11 @@ class ScanSettingsScreen(Screen):
         if s.get('leave_out') or s.get('picture') == 'all':
             return
         if self.v_found.get():
-            if stem not in self._found:
-                self._found[stem] = A.found(self._stage_dir(stem))
-            for a in self._found[stem]:
+            for a in self._blocks():
                 b = self._to_screen(a['box'])
-                if b and self.v_strong.get():
+                if b and a is self._block:
+                    c.create_rectangle(b[1] - 3, b[2] - 3, b[3] + 3, b[4] + 3, outline=SELECT_OUTLINE, width=3, tags='found')
+                elif b and self.v_strong.get():
                     c.create_rectangle(b[1] - 3, b[2] - 3, b[3] + 3, b[4] + 3, outline=FOUND_COLORS[self._class_of(stem, a)], width=2,
                                        tags='found')         # a little outside: a line of small print stays readable
                 elif b:
@@ -915,10 +1027,14 @@ class ScanSettingsScreen(Screen):
         for i, a in enumerate(s.get('areas') or []):
             b = self._to_screen(a['box'])
             if b:
-                on = i == self._area
-                c.create_rectangle(*b[1:], outline=SELECT_OUTLINE if on else AREA_COLORS[a['kind']], width=3 if on else 2, tags='area')
-                c.create_text(b[1] + 3, b[2] - 2, anchor='sw', fill=AREA_COLORS[a['kind']], tags='area',
-                              text=(a.get('role') or 'text') + {'up': ' \u2191', 'down': ' \u2193'}.get(a.get('turn'), '') if a['kind'] == 'text' else 'picture')
+                on, what = i == self._area, 'invalid' if a.get('invalid') else a['kind']
+                color = AREA_COLORS[what]
+                c.create_rectangle(*b[1:], outline=SELECT_OUTLINE if on else color, width=3 if on else 2, tags='area')
+                if what == 'invalid':                          # crossed out
+                    c.create_line(b[1], b[2], b[3], b[4], fill=color, tags='area')
+                    c.create_line(b[1], b[4], b[3], b[2], fill=color, tags='area')
+                c.create_text(b[1] + 3, b[2] - 2, anchor='sw', fill=color, tags='area',
+                              text=(a.get('role') or 'text') + {'up': ' \u2191', 'down': ' \u2193'}.get(a.get('turn'), '') if what == 'text' else what)
 
     def _side_at(self, x, y):
         for side, gx, gy, w, h in self._geo:
@@ -942,6 +1058,16 @@ class ScanSettingsScreen(Screen):
             draw(self._drag[1], self._drag[2], self.canvas.canvasx(e.x), self.canvas.canvasy(e.y), width=2, tags='measure',
                  **{'fill' if self.v_mode.get() == 'tilt' else 'outline': SELECT_OUTLINE})
 
+    def _pick(self, x, y):
+        """Select the smallest block at a place of the canvas: the text on a picture, not the picture; an area before a found block."""
+        hit = [(i, None, a['box']) for i, a in reversed(list(enumerate(self._areas())))] + [(None, b, b['box']) for b in self._blocks()]
+        hit = [h for h in hit for b in [self._to_screen(h[2])] if b and b[1] <= x <= b[3] and b[2] <= y <= b[4]]
+        size = lambda h: (h[2][2] - h[2][0]) * (h[2][3] - h[2][1])
+        self._area, self._block, _ = min(hit, key=size) if hit else (None, None, None)
+        self._refresh()
+        lines = self._block.get('lines') if self._block is not None else None
+        self.read_lbl.configure(text='Read: %s' % _short(' / '.join(lines)) if lines else self._help(), foreground=FG if lines else MUTED)
+
     def _release(self, e):
         self.canvas.delete('measure')
         d, self._drag = self._drag, None
@@ -949,12 +1075,8 @@ class ScanSettingsScreen(Screen):
             return
         side, x, y = d
         ex, ey = self.canvas.canvasx(e.x), self.canvas.canvasy(e.y)
-        if abs(ex - x) < CLICK and abs(ey - y) < CLICK:             # a click selects the area under it
-            hit = [i for i, a in enumerate(self._areas()) for b in [self._to_screen(a['box'])]
-                   if b and b[1] <= x <= b[3] and b[2] <= y <= b[4]]
-            size = lambda i: (lambda b: (b[2] - b[0]) * (b[3] - b[1]))(self._areas()[i]['box'])
-            self._area = min(reversed(hit), key=size) if hit else None      # the text on a picture, not the picture
-            self._refresh()
+        if abs(ex - x) < CLICK and abs(ey - y) < CLICK:             # a click selects what is under it
+            self._pick(x, y)
             return
         if self.v_mode.get() != 'tilt':
             if abs(ex - x) >= CLICK and abs(ey - y) >= CLICK:

@@ -355,6 +355,16 @@ The two arrows or PageUp / PageDown go through the scans.
 `areas.block_class`: the kind the block has in the finished document, or, where it is not there (no finished run, a block joined to another), the type
 stage 2 gave it; *Not translated* is a text with `translation_status: exclude`. The legend is shown with it; without *Show what was found* the tick is inactive.
 
+**Blocks the program found** (0.166): a click selects the smallest block under the pointer, an area or a found block (`_pick`, `_blocks`; only while *Show what was found* is
+on, and without those an area speaks for already, `areas.covered`). The panel shows its kind, lines and confidence, the line under the scan its text. Changing *Kind*, *Direction* or
+*Font* makes it an area with the kind it has now and the change (`_alter`, `areas.from_found`: 4 px of paper around the letters, as far as the
+neighbours leave room). On a table of contents the program recognised by itself the page type is then set to *contents*. *Kind* includes *picture*.
+
+**Invalid blocks** (0.166, `"invalid": true` on an area, text or picture): not part of the book. Stage 1 looks for text on a copy with them painted over, but for pictures with them in
+place, so that the other pictures stay as they were; a picture with 60 % of it in an invalid area is dropped. The saved page images are without them (`areas.erase`), so no later stage
+can find them again; a picture or a marked area they lie on keeps its pixels. *Original* in *Render* shows the page without them, too. `"found": true` notes that only the tick was set on a found block: without the tick the area is
+deleted and the block is found as before; an area drawn by hand gets its settings back.
+
 **What can be marked follows the page type** (`areas.PAGE_TYPES`). On a page set to *contents*, text areas without a type, *entry* and *heading* are not read
 alone: stage 1 passes them to `contents.entries` as groups; the lines in one are one entry, nothing else joins it, and it gets the number on its line. Such a row is read whole also in the ignored edge of the page (0.103). Where the
 analysis saw no text, the printed rows inside the area are taken. A *paragraph* is a block of its own, as on other pages. If no page number is found
