@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws assets/versio_icon.png (the GUI's window / Dock icon): the logo of the program on a dark tile: an open book in light grey,
-a Fraktur A at the left in light yellow, an A of today at the right in light blue, a glowing arrow from one to the other.  The same drawing is
-in the foot of the window (its shapes are in make_icon_font.py; needs fontTools and shapely).
+a Fraktur A at the left in light yellow, an A of today at the right in light blue, a glowing arrow from one to the other.  The same drawing, with
+thinner lines, is in the foot of the window (its shapes are in make_icon_font.py; needs fontTools and shapely).
 versio_icon_busy.png is the same with a stopwatch, shown while something is running.
 Run again after changing it: python3 assets/make_icon.py"""
 import shutil
@@ -13,8 +13,9 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from shapely.ops import unary_union
 
-from make_icon_font import LOGO
+from make_icon_font import STRONG, logo
 
+LOGO = logo(STRONG)                        # in the Dock it is often small: stronger lines than in the window
 S = 1024                                   # drawn at 2x, saved at 512
 OUT = Path(__file__).with_name('versio_icon.png')
 

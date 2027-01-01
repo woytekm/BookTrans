@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.170 — A lighter logo
+
+- **The logo at the foot of the window** has thinner lines: the book and both letters. The arrow and the icon in the Dock stay as they were.
+- Nothing has to be done again.
+
 ## 0.169 — From a page in Render to the settings of its scan
 
 - **New button *Scan settings…* in *Render***, at the top, while one page is shown. It opens *Scan settings* in the main window at the scan of that page. With several pages at once the button is not there.
