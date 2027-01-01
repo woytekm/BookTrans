@@ -250,7 +250,7 @@ projects with name and folder, the same list as *File › Open recent*.
 **Projects** (0.173, `gui_projects.ProjectsScreen`; the work is in `projects.py`, without a toolkit): all projects, in the tabs *Ongoing* and *Finished*. The list
 is the program's (`projects` in `~/.versio_gui.json`, `MainWindow.known_projects`; before the first time the recent ones); `notes` and `finished` (the day)
 are in `project.json`. The screen belongs to no project: it stays when one is closed, and is shown without one. `projects.summary` measures a project in
-a thread, one after the other. The cost comes from `spending.py`: `translate.py` notes every request in `<project>/spending.jsonl`; before that file it is
+a thread, one after the other. The open project has a dot, and *Go to its pages* in place of *Open* (0.174). The cost comes from `spending.py`: `translate.py` notes every request in `<project>/spending.jsonl`; before that file it is
 estimated.
 *Move or rename…*: `projects.move_folder` renames the folder, or copies, compares and removes it on another disk, and changes `input_dir`, the glossary
 files and the fonts in every known project; when anything fails, all is as before. An open project is closed and opened again at the new place.

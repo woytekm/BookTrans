@@ -227,7 +227,9 @@ class ProjectsTab(ttk.Frame):
         d = self.detail = ttk.Frame(self.scroll.inner)
         d.columnconfigure(1, weight=1)
         self.title = ttk.Label(d, text='', font=('TkDefaultFont', 14, 'bold'))
-        self.title.grid(row=0, column=0, columnspan=3, sticky='w', pady=(0, 8))
+        self.title.grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
+        self.now = ttk.Label(d, text='', foreground=TITLE)
+        self.now.grid(row=0, column=2, sticky='e', padx=(10, 8), pady=(0, 8))
         self.values = {}
         for r, (key, name) in enumerate((('work', 'Work'), ('pages', 'Pages'), ('texts', 'Texts'), ('spent', 'Cost of translation'),
                                          ('pdf', 'PDF'), ('disk', 'Disk space'), ('dates', 'Dates'), ('input', 'Scans'), ('root', 'Project folder')), 1):
@@ -235,8 +237,8 @@ class ProjectsTab(ttk.Frame):
             v = self.values[key] = CopyText(d)
             v.grid(row=r, column=1, sticky='we', pady=4)
         self.move_btns = {k: ttk.Button(d, text='Move or rename\u2026', command=lambda k=k: self.move(k)) for k in ('input', 'root')}
-        self.move_btns['input'].grid(row=8, column=2, padx=(10, 8), sticky='e')
-        self.move_btns['root'].grid(row=9, column=2, padx=(10, 8), sticky='e')
+        self.move_btns['input'].grid(row=8, column=2, padx=(10, 8), pady=3, sticky='ne')
+        self.move_btns['root'].grid(row=9, column=2, padx=(10, 8), pady=3, sticky='ne')
         ttk.Label(d, text='Notes', foreground=MUTED).grid(row=10, column=0, sticky='nw', padx=(0, 16), pady=(12, 4))
         self.notes = tk.Text(d, height=6, width=30, wrap='word', bg=TEXT_BG, fg=TEXT_FG, insertbackground=TEXT_FG, relief='flat', font='TkDefaultFont',
                              highlightthickness=0, padx=8, pady=6, undo=True, selectbackground=SEL_BG, selectforeground=SEL_FG)
@@ -286,7 +288,7 @@ class ProjectsTab(ttk.Frame):
             return
         s = self.screen.known.get(root)
         gone = not (Path(root) / 'project.json').exists()
-        self.list.item(root, values=('not found', '') if gone else (PM.work_done(s), human_bytes(s['bytes'])) if isinstance(s, dict) else ('\u2026', ''),
+        self.list.item(root, text=('\u25cf ' if self.screen.is_open(root) else '') + name_of(root), values=('not found', '') if gone else (PM.work_done(s), human_bytes(s['bytes'])) if isinstance(s, dict) else ('\u2026', ''),
                        tags=('gone',) if gone else ('open',) if self.screen.is_open(root) else ())
 
     def _selected(self):
@@ -310,7 +312,11 @@ class ProjectsTab(ttk.Frame):
         s = self.screen.known.get(root)
         gone = not (Path(root) / 'project.json').exists()
         known = isinstance(s, dict) and not gone
-        self.title.configure(text=name_of(root))
+        here = self.screen.is_open(root)
+        self.title.configure(text=name_of(root), foreground=TITLE if here else TEXT_FG)
+        self.now.configure(text='\u25cf Open now' if here else '')
+        if not self.finished:
+            self.buttons['open'].configure(text='Go to its pages' if here else 'Open')
         say = lambda k, text, level=None: self.values[k].configure(text=text, foreground=STATUS_COLORS[level] if level else TEXT_FG)
         for k in self.values:
             say(k, '' if gone else '\u2026')
@@ -376,7 +382,10 @@ class ProjectsTab(ttk.Frame):
     def open(self):
         if self.root and str(self.buttons['open'].cget('state')) == 'normal':
             self.store_notes()
-            self.screen.app.open_project(self.root)
+            if self.screen.is_open(self.root):                                 # opened again it would lose what its screens show
+                self.screen.app.show_screen('pages')
+            else:
+                self.screen.app.open_project(self.root)
 
     def view(self):
         if self.root and str(self.buttons['render'].cget('state')) == 'normal':
