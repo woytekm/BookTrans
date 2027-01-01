@@ -363,7 +363,7 @@ neighbours leave room). On a table of contents the program recognised by itself 
 **Invalid blocks** (0.166, `"invalid": true` on an area, text or picture): not part of the book. Stage 1 looks for text on a copy with them painted over, but for pictures with them in
 place, so that the other pictures stay as they were; a picture with 60 % of it in an invalid area is dropped. The saved page images are without them (`areas.erase`), so no later stage
 can find them again; a picture or a marked area they lie on keeps its pixels. *Original* in *Render* shows the page without them, too. `"found": true` notes that only the tick was set on a found block: without the tick the area is
-deleted and the block is found as before; an area drawn by hand gets its settings back.
+deleted and the block is found as before; an area drawn by hand gets its settings back. The list of scans has their number last, after the other settings: *5 inv* (0.167).
 
 **What can be marked follows the page type** (`areas.PAGE_TYPES`). On a page set to *contents*, text areas without a type, *entry* and *heading* are not read
 alone: stage 1 passes them to `contents.entries` as groups; the lines in one are one entry, nothing else joins it, and it gets the number on its line. Such a row is read whole also in the ignored edge of the page (0.103). Where the

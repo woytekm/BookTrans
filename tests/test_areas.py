@@ -241,7 +241,8 @@ def test_a_found_block_becomes_an_area():
 def test_invalid_areas_are_kept_in_the_settings():
     a = {'kind': 'text', 'box': [.1, .2, .3, .4], 'invalid': True, 'found': True}
     s = S.check({'areas': [a, {'kind': 'picture', 'box': [.5, .2, .6, .4], 'invalid': False}]})
-    assert s['areas'] == [a, {'kind': 'picture', 'box': [.5, .2, .6, .4]}] and S.describe(s) == '1 picture area, 1 invalid'
+    assert s['areas'] == [a, {'kind': 'picture', 'box': [.5, .2, .6, .4]}] and S.describe(s) == '1 picture area, 1 inv'
+    assert S.describe(dict(s, straighten={'R': -1}, page_type={'L': 'text'})) == 'straightened R -1°, L: text page, 1 picture area, 1 inv'
     assert S.reading(s, 'spread') != S.reading({'areas': s['areas'][1:]}, 'spread')            # the scan is read again
 
 

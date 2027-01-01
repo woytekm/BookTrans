@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.167 — Invalid blocks are noted briefly in the list of scans
+
+- **The list in *Scan settings* notes invalid blocks at the end, as *5 inv***, after what else is set for the scan: *straightened L 1°, R 0.5°, 2 text areas, 5 inv*.
+- Nothing has to be done again.
+
 ## 0.166 — Blocks the program found can be changed in Scan settings
 
 - **A click on any block in *Scan settings* selects it**, also one the program found itself. The panel at the right shows what it is, how many lines it has and how surely they were read; the text is shown under the scan. *Kind*, *Direction* and *Font* can be changed there. A changed block becomes an area marked by hand.
