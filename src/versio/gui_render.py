@@ -191,6 +191,7 @@ class RenderWindow(tk.Toplevel):
         ttk.Button(top, text='Output folder', command=self.show_output).pack(side='right', padx=6)
         ttk.Button(top, text='Reload', command=self.reload).pack(side='right')
         ttk.Button(top, text='Settings…', command=lambda: self.app.open_settings('fonts')).pack(side='right', padx=6)
+        self.scan_btn = ttk.Button(top, text='Scan settings…', command=self.open_scan, state='disabled')      # with one page: _sheet_changed
 
         bar = ttk.Frame(self, padding=(10, 0, 10, 4))
         bar.pack(fill='x')
@@ -636,6 +637,10 @@ class RenderWindow(tk.Toplevel):
         for g, b in self.sheet_btns.items():
             b.state(['selected' if g == grid else '!selected'])
         self.view_btns['both'].configure(state='disabled' if grid else 'normal')         # too small to see anything
+        if grid:
+            self.scan_btn.pack_forget()                      # which of the pages it means would not be clear
+        else:
+            self.scan_btn.pack(side='right')
         for b, way in ((self.prev_btn, 'Previous'), (self.next_btn, 'Next')):
             b.title = '%s page%s' % (way, 's' if grid else '')
         self._tab_changed()
@@ -646,6 +651,12 @@ class RenderWindow(tk.Toplevel):
             self.show_page(pi, nth)
         if (pi, nth) == (self.pi, self.nth):                 # else a text with changes was not left
             self._leave_sheet()
+
+    def open_scan(self):
+        """*Scan settings* in the main window, at the scan of this page."""
+        name = self.session.doc['pages'][self.pi]['source_tiff']
+        if self.app.open_scans(stem=Path(name).stem) is False:
+            self.status('The scan %s is not in the folder of the scans.' % name, 'fail')
 
     def _tree_select(self):
         sel = self.tree.selection()
@@ -694,6 +705,7 @@ class RenderWindow(tk.Toplevel):
         page = s.doc['pages'][pi]
         self.head.configure(text='Page %s   (%d of %d)%s' % (s.page_label(pi, nth), at + 1, count,
                                                           '   source %s' % page['source_tiff'] if page.get('source_tiff') else ''))
+        self.scan_btn.configure(state='normal' if page.get('source_tiff') else 'disabled')
         self._fill_page_tab()
         self._fill_block_tab()
         self.move_tab.refresh()

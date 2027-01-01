@@ -368,6 +368,8 @@ class MainWindow(tk.Tk):
         if name not in self.screens:
             self.screens[name] = make()
         self.show_screen(name)
+        if self.state() == 'iconic':
+            self.deiconify()
         self.lift()                                            # asked for from another window
         return self.screens[name]
 
@@ -1015,20 +1017,24 @@ class MainWindow(tk.Tk):
         m.add_command(label='Scan settings…', command=lambda: self.open_scans(True))
         m.tk_popup(event.x_root, event.y_root)
 
-    def open_scans(self, of_page=False):
+    def open_scans(self, of_page=False, stem=None):
         """The settings of single scans.  ``of_page``: at the scan of the selected page, also when the screen was open at another one;
-        else that happens only when another page was selected since."""
+        else that happens only when another page was selected since.  ``stem``: at that scan (the render window asks for its own).
+        -> False when that scan is not in the folder."""
         if not self.project:
             return
+        if stem and stem not in {t.stem for t in tiffs_in(self.project.input_dir)}:
+            return False
         if not tiffs_in(self.project.input_dir):
             messagebox.showinfo('Scan settings', 'No TIFF files in %s.' % self.project.input_dir, parent=self)
             return
         from gui_scans import ScanSettingsScreen
-        stem, new = self._selected_scan(), 'scans' not in self.screens
-        w = self._open_screen('scans', lambda: ScanSettingsScreen(self.stage, self, self.project, [stem], on_done=self._scans_changed))
-        if not new and (of_page or stem != self._scan_of_page) and stem in w.tiffs:
-            w.select([stem])
-        self._scan_of_page = stem
+        here, new = self._selected_scan(), 'scans' not in self.screens
+        at = stem or here
+        w = self._open_screen('scans', lambda: ScanSettingsScreen(self.stage, self, self.project, [at], on_done=self._scans_changed))
+        if not new and (stem or of_page or here != self._scan_of_page) and at in w.tiffs:
+            w.select([at])
+        self._scan_of_page = here
 
     def _scans_changed(self):
         if self.index is None:
