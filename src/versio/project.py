@@ -34,6 +34,7 @@ SCHEMA = '1.2'           # 1.1: "translation" settings; 1.2: "render" settings (
 KIND = 'booktrans-project'                              # stays, as do the names of the schemas: existing projects have them
 FILE = 'project.json'
 LAYOUTS = ('spread', 'page', 'crop')
+SCAN_WORDS = {'spread': 'spread', 'page': 'page', 'crop': 'scan'}      # what one scan of the book is called
 OCR_LANGS = ('auto', 'deu', 'deu_latf')      # offered by the GUI; any Tesseract language can be typed
 OCRFIX_MODES = ('strict', 'aggressive', 'off')
 TIFF_SUFFIXES = ('.tif', '.tiff')
@@ -372,8 +373,8 @@ class Project:
             out.append('There are no TIFF files in %s.' % new)
         if (self.book_dir() / 'document.json').exists() or any(self.pipeline_root.glob('*/stages')):
             out.append('The pipeline result in %s was made from %s. Run the pipeline without --resume (or use Clear project '
-                       'data first) to process the new folder: with --resume, spreads whose TIFF has the same name in both '
-                       'folders would be kept from the old one.' % (self.pipeline_root, self.input_dir))
+                       'data first) to process the new folder: with --resume, %s whose TIFF has the same name in both '
+                       'folders would be kept from the old one.' % (self.pipeline_root, self.input_dir, self.scan_word(2)))
             if (len(t) == 1) != (len(tiffs_in(self.input_dir)) == 1):
                 out.append('The result folder name changes too (a single TIFF is processed under its own name, several '
                            'under the project name).')
@@ -609,6 +610,22 @@ class Project:
                 out[stem] = s
         self.data['scans'] = out
         self.save()
+
+    def scan_word(self, n=1):
+        """What the scans of this book are called, by its layout: 'spread' (two pages on a scan), 'page' or 'scan'; ``n`` of them."""
+        return SCAN_WORDS.get(self.params['layout'], 'scan') + ('' if n == 1 else 's')
+
+    def scans_finished(self):
+        """Stems of the scans whose stages 1-3 are there: a run that keeps them does not read them again."""
+        t, b = [x.stem for x in tiffs_in(self.input_dir)], self.book_dir()
+        if len(t) == 1:                                # a single TIFF has its stages directly in its folder
+            return t if (b / 'stages' / 's3' / 'page_structure_stage3.json').exists() else []
+        return [s for s in t if spreads.spread_state(b, s) == 'done']
+
+    def scans_to_read(self):
+        """Stems of the scans every run reads: new ones, and those a stopped run did not finish.  Not those left out."""
+        done = set(self.scans_finished())
+        return [x.stem for x in tiffs_in(self.input_dir) if x.stem not in done and not (self.scans.get(x.stem) or {}).get('leave_out')]
 
     def scans_to_redo(self):
         """Stems of finished scans whose own settings changed since they were read: the next run redoes them."""

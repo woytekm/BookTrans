@@ -302,7 +302,7 @@ def _base(project):
     if not doc.get('joined_blocks'):
         return doc, copy.deepcopy(doc)
     if not f.with_name(BASE).exists():
-        raise JoinError('%s is missing: run the pipeline with "Keep finished spreads" first.' % BASE)
+        raise JoinError('%s is missing: run the pipeline first (it can keep what is finished).' % BASE)
     return doc, _read(f.with_name(BASE))
 
 
@@ -529,7 +529,7 @@ def split(project, bid):
     data = load(project.joins_file)
     n = max(block['joined_by'])
     if n >= len(data['joins']):
-        raise JoinError('%s has changed: run the pipeline with "Keep finished spreads" first.' % project.joins_file.name)
+        raise JoinError('%s has changed: run the pipeline first (it can keep what is finished).' % project.joins_file.name)
 
     def work():
         w = _Work(project)

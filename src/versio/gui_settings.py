@@ -33,7 +33,7 @@ WRAP = 560                           # px: the width of the explanations
 DOT = '  •'                          # behind the name of an area with changes that are not stored
 
 READ_AGAIN = ('Takes effect when a scan is read. Finished scans keep their text until they are read again: Run pipeline, "Everything '
-              'from scratch" or "Keep finished spreads, but redo".')
+              'from scratch" or "Redo chosen".')
 TRANSLATE = 'Takes effect with the next translation. After a change of the engine or the model all texts are sent to it again.'
 RENDER = 'Changes only the rendered pages. An open render window shows it at once; the final pages need Render book… again.'
 # (key, name in the list, what a change costs)

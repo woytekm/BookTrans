@@ -185,7 +185,7 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
             shutil.rmtree(st)
     typeface.store(face, out)                        # at once: an interrupted run is continued with the same OCR data
     s4 = out / 'stages' / 's4'
-    log.info('wrap', 'book %s: %d spreads -> %s' % (name, len(book), out))
+    log.info('wrap', 'book %s: %d scans -> %s' % (name, len(book), out))
     s3_files = []
     for k, (_, tiff) in enumerate(book, 1):
         own = scans.get(tiff.stem)
@@ -206,7 +206,7 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
             run([HERE / 'stage3.py', s2 / 'page_structure_stage2.json', '--stage1-json', s1 / 'page_structure.json', '-o', s3])
             spreads.stamp_reading(st, scan_settings.reading(own, layout))
         s3_files.append(s3 / 'page_structure_stage3.json')
-    log.info('wrap', '=== stage 4: cross-page and cross-spread links, translation units ===')
+    log.info('wrap', '=== stage 4: links between pages, translation units ===')
     run([HERE / 'stage4.py'] + s3_files + ['-o', s4]
         + (['--index', ','.join(str(k) for k, _ in book)] if len(book) < len(tiffs) else []))
     units_doc = json.loads((s4 / 'units.json').read_text(encoding='utf-8'))

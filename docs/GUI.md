@@ -353,7 +353,7 @@ pipeline measures what is left after your value and corrects it by up to 1.5°, 
 text in the preview; *Page type* (since 0.93, per page: automatic,
 text, contents; also for several scans at once) says what a page is instead of leaving it to `contents.detect`. *Leave this scan out of the book* keeps its finished stages. *Save* stores `scans` in `project.json`, *Revert* goes back to them. Changes that are
 not saved stay on the screen while another one is shown; closing the project and starting the pipeline ask about them (`ScanSettingsScreen.unsaved`). Each scan
-notes the settings it was read with in `stages/<scan>/reading.json`; a run with *Keep finished spreads* redoes those where they differ
+notes the settings it was read with in `stages/<scan>/reading.json`; a run with *Process new pages* redoes those where they differ
 (`Project.scans_to_redo`), and the run window names them. A scan read before 0.75 has no note and counts as read without settings,
 except that a layout it already has is no change.
 
@@ -400,14 +400,14 @@ index; on a title page every paragraph is a heading, else the lines would be set
 Zoom with +, − or Ctrl/Cmd and the wheel; dashed outlines show what the last run found.
 
 **What to process** (*Run pipeline*, since 2026-11-20): *Everything from scratch* (deletes the result folder first),
-*Keep finished spreads* (`--resume`: new scans get stages 1-3, stage 4 onwards is redone for all), *Redo changed pages:* (since 0.117; the list is
-filled in by `RunScreen._find_changed`: scans read by an older version and scans with new settings, without those left out) or *Keep finished
-spreads, but redo:* a list of scans (`--redo`): their `stages/<scan>` folders are deleted and run again, the others are
+*Process new pages* (`--resume`: new scans get stages 1-3, stage 4 onwards is redone for all; below it how many there are, `Project.scans_to_read`, since 0.175), *Redo changed pages:* (since 0.117; the list is
+filled in by `RunScreen._find_changed`: scans read by an older version and scans with new settings, without those left out) or *Redo
+chosen pages:* a list of scans (`--redo`): their `stages/<scan>` folders are deleted and run again, the others are
 kept - after a detection fix, or a setting such as the edge margin that only matters for a few scans. The field takes scan
 names or numbers with ranges (`0010, 0012-0014`, `10,12-14`, `scan_0012-scan_0014`; `spreads.select`); *Choose…* opens a
 checklist of the input folder's scans with their state, done / incomplete / new (`gui_run.SpreadChooser`,
 `spreads.spread_state`). The scan of the page selected in the main window is suggested in the field (the choice stays
-*Keep finished spreads*). The warning line names the spreads and what a redo can invalidate: where a paragraph's
+*Process new pages*). These names say *pages*, *spreads* or *scans* by the layout of the project (`Project.scan_word`). The warning line names the scans and what a redo can invalidate: where a paragraph's
 German text comes out different it is translated again, its corrections are carried over (section 6), and Block-tab text edits
 (keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
 `stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there; or, since 0.127, a scan with a picture without a caption that was read before `version.LOOKS_AGAIN`, or, since 0.155, one where the last line of a paragraph was taken for a footnote (`footnotes.cut_off`), or, since 0.136, one with a "photograph" that is paper in shade, read before `version.SEES_SHADE`, or, since 0.157, one with ink like text that belongs to nothing, or with a title in a paragraph (`stray.missed`, before `version.FINDS_STRAY`): `outdated_why`) the window opens with a question

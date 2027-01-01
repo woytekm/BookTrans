@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.175 — How many new pages a run processes
+
+- **The run screen says how many new pages there are**: below the first choice, in yellow, for example *34 pages to process: 0101-0134*. Scans that a stopped run did not finish are counted, too; those left out of the book are not.
+- **Clearer names**: *Keep finished spreads* is now *Process new pages*, and *Keep finished spreads, but redo* is *Redo chosen pages*. They do the same as before: finished pages are kept, and new ones are processed with each of these choices, which is now said as well.
+- **Pages or spreads, as the project says**: a project with one page on a scan reads *pages* on this screen and in its questions, one with two pages on a scan *spreads*, one with parts of pages *scans*.
+- Nothing has to be done again.
+
 ## 0.174 — The open project is marked in Projects
 
 - **The list in *Projects* shows which project is open**: a dot in front of its name, and *Open now* beside its details. Its button is *Go to its pages* instead of *Open*; a double click goes there, too, instead of opening it a second time.

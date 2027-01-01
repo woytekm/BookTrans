@@ -71,7 +71,7 @@ class Progress:
         self._at(READ * (self.k - 1 + inner) / self.n)
 
     def _pipeline(self, t):
-        m = re.match(r'book .*: (\d+) spreads ->', t)
+        m = re.match(r'book .*: (\d+) \w+ ->', t)
         if m:
             self.n = max(1, int(m.group(1)))
             return
