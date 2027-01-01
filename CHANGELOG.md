@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.176 — A redo leaves new pages alone
+
+- ***Redo changed pages* and *Redo chosen pages* read only those pages.** New scans in the folder are left for later; before, every run read them as well. The yellow text on the run screen and the table before *Start all stages* say which ones wait, and *Process new pages* reads them.
+- A page of the book that a stopped run did not finish is still read with every choice: without it the page would be missing from the book.
+- On the command line this is `--only-redo` together with `--redo`; without it `--redo` works as before.
+- Nothing has to be done again.
+
 ## 0.175 — How many new pages a run processes
 
 - **The run screen says how many new pages there are**: below the first choice, in yellow, for example *34 pages to process: 0101-0134*. Scans that a stopped run did not finish are counted, too; those left out of the book are not.

@@ -656,10 +656,11 @@ def test_the_table_before_all_stages_counts_scans_and_texts(app, tmp_path):
         (tmp_path / 'stages' / s / 's3').mkdir(parents=True)
         (tmp_path / 'stages' / s / 's3' / 'page_structure_stage3.json').write_text('{}')
     p = SimpleNamespace(scans={'0005': {'leave_out': True}}, book_dir=lambda: tmp_path)
-    rows, again = G.scan_rows(p, stems, 'redo', {'0001', '0002', '0004'})
+    rows, again = G.scan_rows(p, stems, 'redo', {'0001', '0002', '0004'})       # 0004 is new, and named
     assert rows == [('Read again', 2, '0001-0002', 'work'), ('Read for the first time', 1, '0004', 'work'),
                     ('Keep as they are', 1, '0003', 'stay'), ('Left out of the book', 1, '0005', 'stay')] and again == ['0001', '0002']
     assert G.scan_rows(p, stems, 'scratch', set())[0][0] == ('Read again', 3, '0001-0003', 'work')
+    assert ('New, left for later', 1, '0004', 'stay') in G.scan_rows(p, stems, 'changed', {'0001'})[0]
     doc = tmp_path / 'document.json'
     doc.write_text(json.dumps({'pages': [{'source_tiff': 'x/0001.tif', 'blocks': [{'unit_id': 'u1'}, {'unit_id': 'u2'}, {}]},
                                          {'source_tiff': 'x/0002.tif', 'blocks': [{'unit_id': 'u2'}]},
@@ -1466,7 +1467,7 @@ def test_run_window_redoes_chosen_spreads(app, monkeypatch):
     w.destroy()
 
 
-def test_run_window_says_how_many_new_pages_it_processes(edit_app):
+def test_run_window_says_how_many_new_pages_it_processes(edit_app, monkeypatch):
     """Scans added to the folder are counted below the first choice, in the words of the project: spreads, or pages."""
     a = edit_app
     stages = a.project.book_dir() / 'stages'
@@ -1482,7 +1483,10 @@ def test_run_window_says_how_many_new_pages_it_processes(edit_app):
     w.redo.set('demo_0001')
     w.what.set('redo')
     w._warn()
-    assert 'Redo 1 spread (demo_0001)' in w.warn.cget('text') and 'because it is new: demo_0002.' in w.warn.cget('text')
+    assert 'Redo 1 spread (demo_0001)' in w.warn.cget('text') and 'did not finish it: demo_0002.' in w.warn.cget('text')
+    monkeypatch.setattr(spreads, '_in_document', lambda *a: {'demo_0001'})      # demo_0002 is not in the book yet
+    w._warn()
+    assert 'New, and left for later: demo_0002.' in w.warn.cget('text') and '--only-redo' in w._prepare()[0]
     a.project.params['layout'] = 'page'                            # changed in the settings while the screen is there
     w.what.set('resume')
     w._warn()

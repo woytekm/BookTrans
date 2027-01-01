@@ -403,7 +403,7 @@ Zoom with +, − or Ctrl/Cmd and the wheel; dashed outlines show what the last r
 *Process new pages* (`--resume`: new scans get stages 1-3, stage 4 onwards is redone for all; below it how many there are, `Project.scans_to_read`, since 0.175), *Redo changed pages:* (since 0.117; the list is
 filled in by `RunScreen._find_changed`: scans read by an older version and scans with new settings, without those left out) or *Redo
 chosen pages:* a list of scans (`--redo`): their `stages/<scan>` folders are deleted and run again, the others are
-kept - after a detection fix, or a setting such as the edge margin that only matters for a few scans. The field takes scan
+kept, and new scans are left for later (`--only-redo`, `spreads.not_in_book`, since 0.176) - after a detection fix, or a setting such as the edge margin that only matters for a few scans. The field takes scan
 names or numbers with ranges (`0010, 0012-0014`, `10,12-14`, `scan_0012-scan_0014`; `spreads.select`); *Choose…* opens a
 checklist of the input folder's scans with their state, done / incomplete / new (`gui_run.SpreadChooser`,
 `spreads.spread_state`). The scan of the page selected in the main window is suggested in the field (the choice stays

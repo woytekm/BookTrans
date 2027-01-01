@@ -638,7 +638,7 @@ class Project:
 
     def command(self, resume=False, redo=''):
         """The ``versio.py`` command line for this project (argument list).  ``redo``: a spec of spreads to redo
-        completely (``versio.py --redo``, which implies ``--resume`` for the others)."""
+        completely (``versio.py --redo``, which implies ``--resume`` for the others); new scans are then left for later."""
         p = self.params
         cmd = [sys.executable, str(HERE / 'versio.py'), self.input_dir, '-o', str(self.pipeline_root),
                '--name', self.name, '--lang', p['lang'], '--layout', p['layout'], '--scale', str(p['scale']),
@@ -656,7 +656,7 @@ class Project:
             if p['ocr_suggest']:
                 cmd.append('--ocr-suggest')
         if redo and redo.strip():
-            cmd += ['--resume', '--redo', ','.join(x.strip() for x in redo.split(',') if x.strip())]
+            cmd += ['--resume', '--redo', ','.join(x.strip() for x in redo.split(',') if x.strip()), '--only-redo']
         elif resume:
             cmd.append('--resume')
         return cmd
