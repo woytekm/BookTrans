@@ -199,6 +199,8 @@ def place_change(old, change, now, human=''):
     if put and any(words[s:e] == put for s, e in spans):
         return ()
     s, e = spans[0]
+    if e > len(words):                                          # the new text ends before the place
+        return None
     if words[s:e] != gone and len(gone) == len(put) == 1 and e - s == 1 and _RAISED.search(words[s]) \
             and _core(words[s]) in (_core(gone[0]), _core(put[0])):              # the word is the same, its footnote number is read now
         own = words[s][len(_core(words[s])):]

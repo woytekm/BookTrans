@@ -154,3 +154,13 @@ def test_hash_of_an_edited_unit_without_ocr_correction_is_that_of_the_ocr_text()
     UE.set_edit(edits, u, B + '!')
     UE.apply_edits({'units': [u]}, edits)
     assert UE.text_hash(u) == h
+
+
+def test_the_last_word_corrected_where_the_new_text_ends_before_it():
+    """A register read as running text, now one unit per entry: the corrected word is in the next unit, and the text that
+    has the words before it ends there."""
+    old = 'Gersdorf bei Görlitz Ober-Lichteng'
+    n, edits, r, _ = _again([old], {0: old.replace('Lichteng', 'Lichtenau')}, ['Gersdorf bei Görlitz', 'Ober-Lichtenau'])
+    assert [u['text'] for u in n['units']] == ['Gersdorf bei Görlitz', 'Ober-Lichtenau']
+    assert r == {'carried': [], 'left': ['u0001~stale']}
+    assert edits['units']['u0001~stale']['text'] == 'Gersdorf bei Görlitz Ober-Lichtenau'     # kept, listed in the GUI
