@@ -73,6 +73,35 @@ def test_redo_runs_the_chosen_spreads_again_and_keeps_the_others(tmp_path, monke
     assert B.spreads.outdated(out, ['0009', '0010']) == ['0009']         # a kept spread stays marked as old
 
 
+def test_a_redo_alone_leaves_new_scans_for_later(tmp_path, monkeypatch):
+    """``--only-redo``: what is new waits and the others keep their numbers; a scan of the book that is not finished is read."""
+    calls = _fake(monkeypatch)
+    given, fake = [], B.run
+    monkeypatch.setattr(B, 'run', lambda cmd: (given.append([str(c) for c in cmd]), fake(cmd)))
+    in_book = ['0009', '0011', '0012']
+    monkeypatch.setattr(B, 'build_document', lambda units, s1, out, name, book=False: {
+        'pages': [{'source_tiff': s + '.tif', 'blocks': []} for s in in_book], 'units': []})
+    monkeypatch.setattr(B.docmodel, 'remove_old_page_images', lambda doc, out: [])
+    tiffs = [tmp_path / (s + '.tif') for s in in_book]
+    for x in tiffs:
+        x.write_bytes(b'')
+    out, _ = B.process_book(tiffs, tmp_path / 'o', 'book')
+    new = tmp_path / '0010.tif'                                        # comes between the others
+    new.write_bytes(b'')
+    tiffs = sorted(tiffs + [new])
+    (out / 'stages' / '0012' / 's3' / 'page_structure_stage3.json').unlink()      # a stopped redo
+    calls.clear(), given.clear()
+    B.process_book(tiffs, tmp_path / 'o', 'book', redo=['0009'], only_redo=True)
+    read = [Path(c[1]).stem for c in given if c[0].endswith('stage1.py')]
+    assert read == ['0009', '0012'] and not (out / 'stages' / '0010').exists()
+    s4 = next(c for c in given if c[0].endswith('stage4.py'))
+    assert s4[s4.index('--index') + 1] == '1,3,4'
+    given.clear()
+    B.process_book(tiffs, tmp_path / 'o', 'book', resume=True)          # the next run takes the new one
+    assert [Path(c[1]).stem for c in given if c[0].endswith('stage1.py')] == ['0010']
+    assert B.spreads.not_in_book(out, ['0010', '0099'], ['0099']) == []
+
+
 def test_redo_with_an_unknown_scan_stops_before_anything_is_deleted(tmp_path, monkeypatch):
     import sys
     import pytest

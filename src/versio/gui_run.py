@@ -396,7 +396,7 @@ class RunScreen(ProcessScreen):
             self.controls.append(self.all_btn)
 
     def _build_what(self, f):
-        """What to process: the new scans (--resume), also those that changed or the ones in the field, or everything from scratch.
+        """What to process: the new scans (--resume), only those that changed or the ones in the field, or everything from scratch.
         The scans are called pages or spreads, as the project says (``_name_choices``)."""
         self._heading(f, 'What to process')
         self.choice = {}
@@ -527,9 +527,13 @@ class RunScreen(ProcessScreen):
         more = []
         if self.what.get() in ('changed', 'redo'):
             chosen = self.redo_spec()[0]
-            too = [s for s in self.new if s not in chosen]
+            later = spreads.not_in_book(self.project.book_dir(), self.new, chosen) if len(stems) > 1 else []
+            too = [s for s in self.new if s not in chosen and s not in later]
+            if later:
+                more.append('New, and left for later: %s. "Process new %s" reads %s.' % (
+                    spreads.compact(later, stems), self.project.scan_word(2), 'it' if len(later) == 1 else 'them'))
             if too:
-                more.append('Processed too, because %s new: %s.' % ('it is' if len(too) == 1 else 'they are', spreads.compact(too, stems)))
+                more.append('Processed too, because a stopped run did not finish %s: %s.' % ('it' if len(too) == 1 else 'them', spreads.compact(too, stems)))
         if new:
             more.append('Redone too, because %s settings changed: %s.' % ('its' if len(new) == 1 else 'their', spreads.compact(new, stems)))
         if self.what.get() == 'changed' and self.resettled and self.outdated:

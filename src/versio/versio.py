@@ -157,11 +157,12 @@ def collect_debug_images(out, stages):
 
 
 def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto', layout='spread', resume=False,
-                 edge_margin='auto', redo=(), scans=None, joins=None):
+                 edge_margin='auto', redo=(), scans=None, joins=None, only_redo=False):
     """Several spreads -> one document (stage 4 runs over all of them, in the order given).  ``redo``: stems of
     spreads whose stages are thrown away and run again although they are finished (implies ``resume`` for the rest).
     ``scans``: settings of single scans (``scan_settings.py``): finished ones whose settings changed are redone too, and
-    those left out are no part of the document (their stages stay)."""
+    those left out are no part of the document (their stages stay).  ``only_redo``: new scans are not read but left for a later run
+    (``spreads.not_in_book``)."""
     out = Path(out_root) / name
     scans = scans or {}
     if redo:
@@ -172,6 +173,11 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
         raise SystemExit('every scan is left out of the book (scan settings)')
     if len(book) < len(tiffs):
         log.info('wrap', 'left out of the book: %s' % ', '.join(t.name for t in tiffs if t not in [b for _, b in book]))
+    if redo and only_redo:
+        later = spreads.not_in_book(out, [t.stem for _, t in book], redo)
+        if later:
+            log.info('wrap', 'new, left for a later run: %s' % spreads.compact(later, [t.stem for t in tiffs]))
+            book = [(k, t) for k, t in book if t.stem not in later]
     face = type_of_book(lang, readable([t for _, t in book], scans), out, resume)
     lang = face['lang']
     if out.exists() and not resume:
@@ -247,6 +253,7 @@ def main():
     ap.add_argument('--redo', default='', metavar='SCANS',
                     help='redo these spreads completely although they are finished, keep the others (implies --resume): '
                          'scan names or numbers, ranges allowed, e.g. "0010,0012-0014" or "10,12-14"')
+    ap.add_argument('--only-redo', action='store_true', help='with --redo: do not read new scans, they stay out of the book until a later run')
     ap.add_argument('-o', '--output', type=Path, default=Path('output'))
     ap.add_argument('--lang', default='auto',
                     help='Tesseract language: auto (default) = deu or, for a book in Fraktur, deu_latf, found from a few scans '
@@ -311,7 +318,7 @@ def main():
     if len(tiffs) > 1 and not a.separate:
         name = a.name or (folder.resolve().name if folder else '%s-%s' % (tiffs[0].stem, tiffs[-1].stem))
         out, doc = process_book(tiffs, a.output, name, a.lang, a.ocr_scale, a.scale, a.layout, a.resume, a.edge_margin,
-                                redo, scans, a.joins)
+                                redo, scans, a.joins, a.only_redo)
         jobs.append((name, out, doc))
     else:
         kept = [f for f in tiffs if not (scans.get(f.stem) or {}).get('leave_out')]

@@ -4,6 +4,7 @@ A spec is a comma-separated list of scan names or numbers: ``0010``, ``10``, ``0
 ``0010.tif``, ``scan_0012-scan_0014``.  A name matches the scan's file stem; a number matches the number at the end of the stem
 (``scan_0010`` is 10).  ``spread_state`` says how far a scan got in a book folder.
 """
+import functools
 import json
 import re
 from pathlib import Path
@@ -202,6 +203,26 @@ def outdated_why(book_dir, stems):
         if made < version.READING:
             out[stem] = 'version'
     return out
+
+
+@functools.lru_cache(maxsize=4)
+def _in_document(path, _mtime, _size):
+    try:
+        return frozenset(Path(str(p.get('source_tiff') or '')).stem for p in json.loads(Path(path).read_text(encoding='utf-8'))['pages'])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return frozenset()
+
+
+def not_in_book(book_dir, stems, redo=()):
+    """The scans a run that only redoes ``redo`` leaves for later: not finished, and not in the book so far either.  One that is in
+    the book but not finished (a redo was stopped) is not among them: without it its pages would go missing."""
+    open_ = [s for s in stems if s not in redo and spread_state(book_dir, s) != 'done']
+    doc = Path(book_dir) / 'document.json'
+    if not open_ or not doc.exists():
+        return open_
+    st = doc.stat()
+    have = _in_document(str(doc), st.st_mtime_ns, st.st_size)
+    return [s for s in open_ if s not in have]
 
 
 def spread_state(book_dir, stem):

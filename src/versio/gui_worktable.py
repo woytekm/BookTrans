@@ -25,7 +25,9 @@ def scan_rows(project, stems, what, redo):
     done = [s for s in book if spreads.spread_state(project.book_dir(), s) == 'done'] if len(stems) > 1 else \
         [s for s in book if project.status()['processed']]                  # (a single scan has its stages elsewhere)
     again = [s for s in done if what == 'scratch' or s in redo]
-    rows = [('Read again', again, 'work'), ('Read for the first time', [s for s in book if s not in done], 'work'),
+    later = spreads.not_in_book(project.book_dir(), book, redo) if what in ('changed', 'redo') and len(stems) > 1 else []
+    rows = [('Read again', again, 'work'), ('Read for the first time', [s for s in book if s not in done and s not in later], 'work'),
+            ('New, left for later', later, 'stay'),
             ('Keep as they are', [s for s in done if s not in again], 'stay'), ('Left out of the book', out, 'stay')]
     return [(name, len(which), 'all' if len(which) == len(stems) else spreads.compact(which, stems), kind) for name, which, kind in rows if which], again
 
