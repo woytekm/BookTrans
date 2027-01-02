@@ -47,19 +47,21 @@ def test_a_second_line_stands_one_row_below_and_takes_the_number_along():
     pp = plan['pages'][0]
     a, b = [ln['baseline'] for ln in pp['lines'] if ln['unit'] == 'u2']
     assert b - a == pytest.approx(23, abs=.1)
-    assert list(pp['moved']) == ['n2'] and pp['moved']['n2'][1] == pytest.approx(23, abs=1)
+    # what stands below makes room, each number with its entry; what stands above stays
+    assert sorted(pp['moved']) == ['n2', 'n3', 'n4', 'n5'] and all(m[1] == pytest.approx(23, abs=1) for m in pp['moved'].values())
+    assert [ln['baseline'] for ln in pp['lines'] if ln['unit'] == 'u3'][0] - b == pytest.approx(23, abs=1)
     row = next(r for r in pp['dots'] if r['unit'] == 'u2')
     assert all(abs(y - b) < 8 for _, y in row['at'])
     kinds = [(c['kind'], c['block']) for c in plan['report']['checks']]
-    assert ('collision', 'b3') in kinds and not any(k == 'overflow' for k, _ in kinds)
-    # everything down to the long entry one row up: room for its second line
+    assert not any(k in ('collision', 'overflow') for k, _ in kinds)
+    # everything down to the long entry moved one row up by hand: room for its second line, nothing below it has to move
     up = {'b%d' % i: {'dy': -23} for i in range(3)}
     plan2 = layout.make_plan(doc, tr, render.Fonts(), {'blocks': up})
     assert not [c for c in plan2['report']['checks'] if c['kind'] in ('collision', 'overflow')]
     moved = plan2['pages'][0]['moved']
-    assert moved['n0'] == [0, -23] and moved['n2'][1] == pytest.approx(0, abs=1) if 'n2' in moved else True
-    assert MV.place(doc, plan, up, {}) == [0] and plan['pages'] == plan2['pages']      # on a finished layout: the same
-    assert MV.place(doc, plan, up, {}) == []
+    assert moved['n0'] == [0, -23] and abs(moved.get('n2', [0, 0])[1]) < 1 and abs(moved.get('n5', [0, 0])[1]) < 1
+    assert MV.place(doc, plan, up, {}) == [0] and MV.place(doc, plan, up, {}) == []     # on a finished layout: only these move
+    assert [ln['baseline'] for ln in pp['lines'] if ln['unit'] == 'u2'] == pytest.approx([a - 23, b - 23])
     MV.place(doc, plan, {}, {})
     assert [ln['baseline'] for ln in pp['lines'] if ln['unit'] == 'u2'] == [a, b]
 

@@ -115,6 +115,8 @@ write into it.
 | `src/versio/stage4.py` | cross-page paragraph links, dehyphenation, translation units (`units.json`) |
 | `src/versio/docmodel.py` | builds `document.json` (layout, typography, blocks, figures, units), crops figures |
 | `src/versio/contents.py` | tables of contents: finds the column of page numbers, builds entries, reads their lines |
+| `src/versio/nonstandard.py` | pages with a layout of their own: class (`contents-1`, `contents-2`), two columns, leftover print, blocks of neighbouring pages |
+| `src/versio/listflow.py` | layout of such a block when entries grow: free space, next column, next page, added pages |
 | `src/versio/typeface.py`, `tessdata/` | Fraktur or Antiqua (`--lang auto`), Tesseract data for Fraktur (`fetch`; the folder is git-ignored), cleaned Fraktur text, `image_data`: every OCR call that needs word boxes (Fraktur is read twice: words, numbers) |
 | `src/versio/marks.py` | page numbers, printer's marks, rules (kept as image crops) |
 | `src/versio/typeset.py` | fonts, pieces, optimum-fit line breaking (no page model). `Fonts.typeset_cache` keeps broken paragraphs from one layout to the next: whatever changes the line breaks must be in the key (`flow.Flow._typeset`) |

@@ -213,7 +213,7 @@ Written by `versio.py`. Top level: `schema_version`, `source_file`, `coordinate_
 - top level (since 0.69): `typeface` (`antiqua` | `fraktur`, the original's type) and `ocr_lang` (the Tesseract language used);
 - table of contents (since 0.69): the page has `type: contents`; text blocks with `role: contents_entry` (or `heading`) may carry
   `page_ref` (`bbox`, `text`, `value` of the printed page number), `leader` (`bbox` of the row of dots, `pitch`) and `anchor`
-  (`left` | `center` | `right`); `layout.columns` ends before the numbers; every number is a graphic with `role: page_ref`.
+  (`left` | `center` | `right`); `layout.columns` ends before the numbers; every number is a graphic with `role: page_ref`. Since 0.178 the page has `class` (`contents-1`, `contents-2`), and with two columns every entry has `column` (0 or 1, the index in `layout.columns`; the title has none). `page_ref.text` can hold several numbers (`49, 50`), `value` is the first;
 - graphic (`kind: graphic`, `role`: `page_mark` | `rule` | `page_ref`): `file`, `crop_bbox`; page numbers, printer's marks and horizontal rules (e.g. above a footnote), kept as image crops.
 
 Text blocks joined by hand (0.136, `block_joins.py`): the block has the lines of all pieces and `joined_by[]` (numbers of the joins in `review/block_joins.json`), the document has `joined_blocks` (how many joins it carries); `document.unjoined.json` beside it is the document as the pipeline made it.

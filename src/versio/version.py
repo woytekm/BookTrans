@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = '0.177'
+__version__ = '0.178'
 
 # The last pull request that changed what stages 1-3 make of a scan (lines, regions, OCR text).  Raise it with such a
 # change: the run window then says that the finished scans of a book were read by an older version.
@@ -38,6 +38,10 @@ FINDS_STRAY = (0, 157)
 # The first version that leaves out "lines" read on blank paper.  Only the scans with such a line in a text (``stray.read_nothing``) are
 # worth reading again for it.
 LEAVES_BLANK = (0, 160)
+
+# The first version that reads lists in two columns, and lists whose page numbers do not rise.  Only the scans with a page that looks like one
+# and was read as running text (``nonstandard.suspects``) are worth reading again for it.
+READS_LISTS = (0, 178)
 
 REPO_URL = 'https://github.com/woytekm/booktrans'
 HERE = Path(__file__).resolve().parent

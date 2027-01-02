@@ -35,6 +35,9 @@ import sys
 import json
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
@@ -42,7 +45,9 @@ import block_joins                     # noqa: E402
 import docmodel                        # noqa: E402
 from docmodel import build_document   # noqa: E402
 import evenscale                       # noqa: E402
+from illustrations import edge_margins # noqa: E402
 import log                             # noqa: E402
+import nonstandard                     # noqa: E402
 import scan_settings                   # noqa: E402
 import spreads                         # noqa: E402
 import typeface                        # noqa: E402
@@ -100,6 +105,65 @@ def readable(tiffs, scans):
     return [t for t in tiffs if (scans.get(t.stem) or {}).get('picture') != 'all'] or tiffs
 
 
+def read_scan(tiff, st, own, layout, lang, ocr_scale, scale, edge_margin, types=None):
+    """Stages 1 to 3 of one scan, into the folder ``st``.  ``types``: what the pages beside it say its pages are (by page side)."""
+    s1, s2, s3 = st / 's1', st / 's2', st / 's3'
+    use = dict(own or {}, page_type=dict(types, **((own or {}).get('page_type') or {}))) if types else own
+    step(1, 'page split, deskew, illustrations, text regions')
+    run([HERE / 'stage1.py', tiff, '-o', s1, '--lang', lang, '--scale', scale, '--edge-margin', str(edge_margin)]
+        + scan_settings.stage1_args(use, layout))
+    step(2, 'OCR lines, captions, paragraphs')
+    run([HERE / 'stage2.py', tiff, '--stage1-json', s1 / 'page_structure.json', '-o', s2,
+         '--lang', lang, '--ocr-scale', ocr_scale])
+    step(3, 'classification and illustration association')
+    run([HERE / 'stage3.py', s2 / 'page_structure_stage2.json', '--stage1-json', s1 / 'page_structure.json', '-o', s3])
+    spreads.stamp_reading(st, scan_settings.reading(own, layout))
+
+
+NEIGHBOURS = 'neighbours.json'      # in a scan's folder of stages: its pages looked at again because of the page beside them
+
+
+def look_at_neighbours(book, scans, out, lang, again, fresh):
+    """Pages with a layout of their own come in blocks (``nonstandard.py``).  A page beside one, too short to be known by
+    itself (the end of a table of contents), is looked at again and, when it is one too, its scan is read again as such
+    (``again(tiff, types)``).  Each page is asked once; what a human set is left alone, and so are scans not in ``fresh`` (stems): finished
+    before this run, they are kept."""
+    pages = []                                       # [(scan, side, stage 1's record)] as they follow each other
+    def load():
+        files = [(t, out / 'stages' / t.stem / 's1' / 'page_structure.json') for t in book]
+        pages[:] = [(t, 'P' if p['side'] == 'C' else p['side'], p) for t, f in files if f.exists()
+                    for p in json.loads(f.read_text(encoding='utf-8'))['pages']]
+    load()
+    todo = True
+    while todo:
+        todo = False
+        for k, (tiff, side, p) in enumerate(pages):
+            near = [q for _, _, q in pages[max(0, k - 1):k] + pages[k + 1:k + 2]]
+            own = scans.get(tiff.stem) or {}
+            here = lambda a: side not in 'LR' or ('L' if a['box'][0] + a['box'][2] < 1 else 'R') == side
+            drawn = any(a['kind'] == 'text' and here(a) for a in own.get('areas') or [])       # by hand: each would be one entry
+            if tiff.stem not in fresh or p.get('page_type') or side in (own.get('page_type') or {}) or drawn \
+                    or not any(q.get('page_type') == 'contents' for q in near):
+                continue
+            s1 = out / 'stages' / tiff.stem / 's1'
+            note = s1.parent / NEIGHBOURS
+            asked = json.loads(note.read_text(encoding='utf-8')) if note.exists() else {}
+            if side in asked:
+                continue
+            picture = lambda name: np.asarray(Image.open(s1 / name).convert('RGB'))
+            asked[side] = nonstandard.like_neighbour(picture(p['page_image']), p['side'], p.get('ignore_margins') or edge_margins(p['side']), lang,
+                                                     (lambda: picture(p['page_image_full'])) if p.get('page_image_full') else None, p.get('scale') or 1.0,
+                                                     [r['bbox'] for r in p.get('regions') or [] if r.get('type') == 'image_or_drawing'])
+            if asked[side]:
+                log.info('wrap', '%s %s: goes on with the contents of the page beside it, read again' % (tiff.name, side))
+                again(tiff, {s: 'contents' for s, yes in asked.items() if yes})
+            note.write_text(json.dumps(asked), encoding='utf-8')
+            if asked[side]:
+                load()
+                todo = True
+                break
+
+
 def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spread', resume=False, edge_margin='auto',
             redo=False, scans=None, joins=None):
     """One TIFF -> ``<out_root>/<tiff stem>/``.  With ``resume`` and stages 1-3 present they are kept and only stage 4
@@ -126,15 +190,7 @@ def process(tiff, out_root, lang='deu', ocr_scale=2.0, scale='auto', layout='spr
             log.info('wrap', '%s: --resume, but stages 1-3 are not complete: running everything' % tiff.name)
         if out.exists():
             shutil.rmtree(out)
-        step(1, 'page split, deskew, illustrations, text regions')
-        run([HERE / 'stage1.py', tiff, '-o', s1, '--lang', lang, '--scale', scale, '--edge-margin', str(edge_margin)]
-            + scan_settings.stage1_args(own, layout))
-        step(2, 'OCR lines, captions, paragraphs')
-        run([HERE / 'stage2.py', tiff, '--stage1-json', s1 / 'page_structure.json', '-o', s2,
-             '--lang', lang, '--ocr-scale', ocr_scale])
-        step(3, 'classification and illustration association')
-        run([HERE / 'stage3.py', s2 / 'page_structure_stage2.json', '--stage1-json', s1 / 'page_structure.json', '-o', s3])
-        spreads.stamp_reading(st, scan_settings.reading(own, layout))
+        read_scan(tiff, st, own, layout, lang, ocr_scale, scale, edge_margin)
     step(4, 'cross-page links and translation units')
     run([HERE / 'stage4.py', s3 / 'page_structure_stage3.json', '-o', s4])
     log.info('wrap', '=== building document.json and cropping figures ===')
@@ -192,7 +248,7 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
     typeface.store(face, out)                        # at once: an interrupted run is continued with the same OCR data
     s4 = out / 'stages' / 's4'
     log.info('wrap', 'book %s: %d scans -> %s' % (name, len(book), out))
-    s3_files = []
+    s3_files, fresh = [], set()
     for k, (_, tiff) in enumerate(book, 1):
         own = scans.get(tiff.stem)
         st = out / 'stages' / tiff.stem
@@ -202,16 +258,11 @@ def process_book(tiffs, out_root, name, lang='deu', ocr_scale=2.0, scale='auto',
             log.info('wrap', '[%d/%d] %s: stages 1-3 present, skipped (--resume)' % (k, len(book), tiff.name))
         else:
             log.info('wrap', '[%d/%d] %s%s' % (k, len(book), tiff.name, ' (%s)' % scan_settings.describe(own) if own else ''))
-            step(1, 'page split, deskew, illustrations, text regions')
-            run([HERE / 'stage1.py', tiff, '-o', s1, '--lang', lang, '--scale', scale, '--edge-margin', str(edge_margin)]
-                + scan_settings.stage1_args(own, layout))
-            step(2, 'OCR lines, captions, paragraphs')
-            run([HERE / 'stage2.py', tiff, '--stage1-json', s1 / 'page_structure.json', '-o', s2,
-                 '--lang', lang, '--ocr-scale', ocr_scale])
-            step(3, 'classification and illustration association')
-            run([HERE / 'stage3.py', s2 / 'page_structure_stage2.json', '--stage1-json', s1 / 'page_structure.json', '-o', s3])
-            spreads.stamp_reading(st, scan_settings.reading(own, layout))
+            read_scan(tiff, st, own, layout, lang, ocr_scale, scale, edge_margin)
+            fresh.add(tiff.stem)
         s3_files.append(s3 / 'page_structure_stage3.json')
+    look_at_neighbours([t for _, t in book], scans, out, lang,
+                       lambda t, types: read_scan(t, out / 'stages' / t.stem, scans.get(t.stem), layout, lang, ocr_scale, scale, edge_margin, types), fresh)
     log.info('wrap', '=== stage 4: links between pages, translation units ===')
     run([HERE / 'stage4.py'] + s3_files + ['-o', s4]
         + (['--index', ','.join(str(k) for k, _ in book)] if len(book) < len(tiffs) else []))

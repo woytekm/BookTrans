@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.178 — Tables of contents in two columns, and lists that keep their form
+
+- **Lists in two columns are recognised and read column by column**, also when they follow the alphabet and their page numbers do not rise. Until now such a page was read as running text, with the rows of dots as rubbish between the names.
+- **Rows of dots are never read as letters**: they are measured and drawn again. Several page numbers of one entry (*49, 50*) stay together; words among them (*146 bis einschließlich 152*) are translated.
+- **Nothing on such a page is dropped in silence**: a library's stamp is kept as a picture, and print that belongs to no entry is read as well or listed in the log.
+- **Pictures on such pages are left out of the search** for entries and numbers.
+- **The form comes before the space.** A longer translation no longer squeezes an entry (6 % smaller at most) or runs over the next one: it gets another line, and everything below moves down, each number and its dots with its entry. First the free space of the page is used (and, if that is enough, rows a little closer together), then the next column; what still has no place goes on an added page with the same columns.
+- **Neighbouring pages of contents are one block**: they share one type size, a longer page runs on into the next, and only the last one gets an added page. The short end of a table of contents is recognised by the page beside it, when both are read in one run (not where you drew text areas by hand).
+- Entries you moved by hand stay where you put them.
+- **To be done again**: scans with such a page that was read as running text. Versio names them when you open *Run pipeline*; *Redo changed pages* reads them again. Other tables of contents only have to be rendered again.
+
 ## 0.177 — Three equal corrections in a row count for the rest of the book
 
 - **The same correction three times in a row is made in every later marked word that reads the same**: red, amber and blue ones. Until now only red and amber words followed a correction; a word Versio had corrected itself (blue) had to be written again every time. The red and amber ones still follow the first correction already.

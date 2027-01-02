@@ -18,6 +18,7 @@ from illustrations import edge_margins, mask_box
 import areas
 import captions
 import contents
+import nonstandard
 import footnotes
 import initials
 import log
@@ -708,9 +709,22 @@ def main():
             regs,body=contents.read_entries(p['contents'],
                 lambda b,psm: ocr_lines(ocr_page,b,a.lang,context=3,scale=a.ocr_scale,hires=ocr_full,f=f,psm=psm),
                 lambda b: contents.read_spaced(ocr_page,ocr_full,f,b,a.lang))
+            # nothing on such a page is dropped in silence: print that belongs to no entry is read as well, or reported
+            late,unread=nonstandard.read_left(p['contents'].get('left') or [],
+                lambda b,psm: ocr_lines(ocr_page,b,a.lang,context=3,scale=a.ocr_scale,hires=ocr_full,f=f,psm=psm),p['contents']['glyph_height'])
+            for box,own in late:
+                more,_=contents.read_entries({'entries':[{'kind':'entry','lines':[box],'number':None,'leader':None,'centred':False,'right':False}]},lambda b,psm,own=own: own)
+                half=[c[0] for c in p['contents'].get('columns') or []]
+                for r in more:
+                    if half: r['column']=sum(box[0]>=x-20 for x in half[1:])
+                    log.info('stage2','  text beside the entries: %r' % r['text'])
+                regs+=more
             lines=[l for r in regs for l in r['lines']]
             log.info('stage2','  table of contents: %d entries read, %d with a page number' % (len(regs),sum('page_ref' in r for r in regs)))
-            page_extra={'page_type':'contents','page_numbers':p['contents']['numbers']}
+            page_extra={'page_type':'contents','page_numbers':p['contents']['numbers'],
+                        **{k:p['contents'][k] for k in ('class','columns') if p['contents'].get(k)}}
+            if unread:
+                log.info('stage2','  WARNING: looks like text, but could not be read: %s' % ', '.join(str(b) for b in unread)); page_extra['unread']=unread
         else:
             n_raw=len(all_lines)
             all_lines=dedupe_lines(all_lines)
@@ -780,7 +794,7 @@ def main():
                              **({'role_by_hand':True} if r.get('role') else {}))); lines=lines+own
             log.info('stage2','  marked text area %s: %s, %d line(s)' % (r['bbox'],regs[-1]['type'],len(own)))
         for im in image_boxes: regs.append(im)
-        regs.sort(key=lambda r:(r['bbox'][1],r['bbox'][0]))
+        regs.sort(key=lambda r:(r.get('column',-1),r['bbox'][1],r['bbox'][0]))      # two columns are read one after the other
         for i,r in enumerate(regs,1): r['id']=i
         result['pages'].append({'page':p['page'],'side':side,'x_offset':xoff,'width':p['width'],'height':p['height'],
                                 'skew_deg':p.get('skew_deg'),'deskew':p.get('deskew'),'page_image':p.get('page_image'),

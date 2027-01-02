@@ -374,6 +374,13 @@ smaller. Left alone: notes moved by hand or under a heading (*Literature*), text
 
 - An entry may grow to the right up to the page numbers (never into the author or title beside it). With fewer lines than
   printed, the last line stays on the row of its number.
+- **The form comes first** (since 0.178): an entry is made at most 6 % smaller (`ENTRY_SHRINK`) to save a line; then it gets more lines, in
+  the printed size and a row apart (between lines printed far apart, closer: `ENTRY_LEADING`). How much lower it ends is `grown`.
+- **What stands below moves** (`listflow.py`): whole rows with title, author, dots and number. Neighbouring contents pages are one block (`nonstandard.runs`): they share
+  type sizes, and rows go into the free space of the column (to 93 % of the sheet, above a page number; then wider gaps give way, to 60 %, then the distance of all rows, to 94 %; nothing goes up past a picture), to the top of the
+  next column, of the next page of the block, and at its end to added pages with the same columns. A title between entries is not left alone at the foot.
+  Columns where all fits are untouched. A row moved by hand counts where it was put.
+  In the plan: `pages[].refs` (numbers moved down), `pages[].away` (numbers that left the page), `marks` (`[{page, block, at}]`, where they are drawn; also in `added[]`, which has `dots`, too).
 - `entry_bases`: the entries of a page are grouped by fitted size (a new group where it jumps by 15 %); each group shares its
   median size and tracking. An entry that does not fit is still made smaller on its own.
 - `_leader`: dots from the end of the text to the number, on a grid shared by the page, at the original distance. An entry printed

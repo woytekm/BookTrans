@@ -74,6 +74,8 @@ def place(doc, plan, blocks, pages):
                 new.pop(n, None)
                 if dx or dy:
                     new[n] = [dx, dy]
+            for n in refs.keys() - number_owners(page).keys():       # a number without an entry of its own
+                new[n] = [0.0, refs[n]]
         old = pp.get('moved', {})
         if new == old:
             continue
@@ -121,7 +123,7 @@ def items(doc, plan, pi, line_box):
         drawn.setdefault(row['block'], []).append([min(xs), min(ys) - 6, max(xs), max(ys) + 2])
     for b in page['blocks']:
         bid = b['block_id']
-        if b['kind'] in ('figure', 'graphic') or bid in keep:
+        if (b['kind'] in ('figure', 'graphic') or bid in keep) and bid not in pp.get('away', ()):
             drawn.setdefault(owners.get(bid, bid), []).append(shifted(b.get('crop_bbox') or b['bbox'], offset(pp, bid)))
     out = []
     if BODY in drawn:

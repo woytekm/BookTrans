@@ -145,6 +145,19 @@ def frame(doc, sheet, position='original'):
     return R.page_frame(doc, sheet['like'], position, extent=line_extent(sheet['lines']))
 
 
+def draw_marks(canvas, doc, pp, S, dx=0.0, dy=0.0):
+    """Numbers of a table of contents that came here from another page with their entry (``marks``, see ``listflow``)."""
+    from PIL import Image
+    import render as R
+    for m in pp.get('marks', ()):
+        b = next((b for b in doc['pages'][m['page']]['blocks'] if b['block_id'] == m['block']), None)
+        if b and b.get('file'):
+            x1, y1, x2, y2 = b.get('crop_bbox') or b['bbox']
+            img = Image.open(Path(doc.get('_dir', '.')) / b['file']).convert('RGB')
+            img = img.resize((max(1, int(round((x2 - x1) * S))), max(1, int(round((y2 - y1) * S)))), Image.LANCZOS)
+            R._ink_only(canvas, img, (int(round((m['at'][0] + dx) * S)), int(round((m['at'][1] + dy) * S))))
+
+
 def draw(doc, plan, sheet, fonts, ink, S, position='original'):
     """The sheet as a picture, ``S`` output pixels a working pixel."""
     import numpy as np
@@ -172,7 +185,9 @@ def draw(doc, plan, sheet, fonts, ink, S, position='original'):
             at = tuple(int(round(v * S)) for v in at)
             R._ink_only(canvas, img, at)
             _plus(canvas, img, at, fonts)
+    draw_marks(canvas, doc, sheet, S, dx, dy)
     pen = ImageDraw.Draw(canvas)
+    R.draw_dots(pen, sheet, S, tuple(ink), dx, dy)
     for line in sheet['lines']:
         line = dict(line, x=line['x'] + dx, baseline=line['baseline'] + dy)
         R.draw_line(pen, line, fonts.get(line['style'], line['size'] * S), S, tuple(ink), fonts=fonts)

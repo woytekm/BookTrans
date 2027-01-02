@@ -302,6 +302,15 @@ def shown_as_scanned(page):
     return page.get('type') == 'picture' and any(b['kind'] == 'figure' for b in page['blocks'])
 
 
+def draw_dots(draw, pp, S, ink, dx=0.0, dy=0.0):
+    """The rows of dots of a table of contents."""
+    for row in pp.get('dots', []):
+        r = max(0.6, row['r'] * S)
+        for x, y in row['at']:
+            x, y = x + dx, y + dy
+            draw.ellipse((x * S - r, y * S - 2 * r, x * S + r, y * S), fill=ink)
+
+
 def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolution='auto', scale=None, output_dpi=None,
               position='original'):
     """Page ``pi`` (index into ``doc['pages']``) drawn from the layout plan: (rebuilt image, original image).
@@ -323,7 +332,7 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
         return orig.copy(), orig
     blocks = {b['block_id']: b for b in page['blocks']}
     wipe_ids = set(pp.get('wipe', []))
-    moved = pp.get('moved', {})
+    moved, away = pp.get('moved', {}), set(pp.get('away', ()))          # away: numbers that went to another page with their entry
     if background == 'scan':                         # what a human moved leaves its printed place
         for bid in moved:
             b = blocks.get(bid)
@@ -345,7 +354,10 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
         if wiping and b['kind'] == 'removed' and background == 'scan':    # an illustration removed by hand: wiped from the scan
             x1, y1, x2, y2 = [int(round(v * S)) for v in (b['bbox'][0] - 3, b['bbox'][1] - 3, b['bbox'][2] + 3, b['bbox'][3] + 3)]
             canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
-        if placing and b['kind'] in ('figure', 'graphic'):
+        if wiping and background == 'scan' and b['block_id'] in away:
+            x1, y1, x2, y2 = [int(round(v * S)) for v in b['crop_bbox']]
+            canvas.paste(wipe(np.asarray(canvas), (x1, y1, x2, y2), S), (max(0, x1), max(0, y1)))
+        if placing and b['kind'] in ('figure', 'graphic') and b['block_id'] not in away:
             img = Image.open(base / b['file']).convert('RGB')
             x1, y1, x2, y2 = shifted(b['crop_bbox'], offset(pp, b['block_id']))
             size = (max(1, int(round((x2 - x1) * S))), max(1, int(round((y2 - y1) * S))))      # a thin rule on a small page: not nothing
@@ -369,10 +381,8 @@ def draw_page(doc, plan, pi, fonts=None, background='paper', ink=None, resolutio
         else:
             canvas.paste(orig.crop(box), (box[0] + dx, box[1] + dy))
     draw = ImageDraw.Draw(canvas)
-    for row in pp.get('dots', []):                  # leaders of a table of contents
-        r = max(0.6, row['r'] * S)
-        for x, y in row['at']:
-            draw.ellipse((x * S - r, y * S - 2 * r, x * S + r, y * S), fill=ink)
+    added.draw_marks(canvas, doc, pp, S)
+    draw_dots(draw, pp, S, ink)
     for line in pp['lines']:
         draw_line(draw, line, fonts.get(line['style'], line['size'] * S), S, ink, fonts=fonts)
     if position == 'centered':                      # the drawn page moved onto a page of the book's size

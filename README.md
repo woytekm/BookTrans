@@ -24,6 +24,7 @@ A Python-based document reconstruction and translation project for historical bo
 - `src/versio/docmodel.py` — builds the nested page model (`document.json`) and crops the figures.
 - `src/versio/render.py` — **page assembly**: rebuilds each page from `document.json` plus a translations JSON (clean paper canvas, figures and page furniture pasted back, translated text typeset into the original blocks).
 - `src/versio/contents.py` — tables of contents: recognised by their column of page numbers, read entry by entry.
+- `src/versio/nonstandard.py`, `src/versio/listflow.py` — pages with a layout of their own: which kind they are, one or two columns, blocks of neighbouring pages; where entries go when the translation is longer.
 - `src/versio/marks.py` — page numbers, printer's marks and rules (kept as image crops).
 - `src/versio/stage4.py` — cross-page paragraph links, dehyphenation and translation units (`units.json`).
 - `examples/` — representative JSON and diagnostic outputs from the Stage 2.1 experiments. These are examples, not golden test fixtures.
