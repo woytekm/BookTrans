@@ -544,6 +544,39 @@ def test_run_window_runs_the_project_command_and_reports_the_result(app, monkeyp
     assert str(w.start_btn.cget('state')) == 'normal' and str(w.stop_btn.cget('state')) == 'disabled'
 
 
+def _shows(w):
+    """-> what stands where a run is started: 'buttons' or 'Finished'."""
+    there = [n for n, x in (('buttons', w.buttons), (w.finished_lbl.cget('text'), w.finished_lbl)) if x.winfo_manager()]
+    assert len(there) == 1 and w.finished == (there == ['Finished'])
+    return there[0]
+
+
+def test_a_finished_run_starts_again_only_after_another_screen(app, monkeypatch):
+    w, calls, done = _all_stages(app, monkeypatch)
+    assert _shows(w) == 'buttons'
+    w.start_all()
+    assert _shows(w) == 'buttons'                                   # Stop is needed while it runs
+    pump(app, lambda: done, timeout=20)
+    assert _shows(w) == 'Finished' and 'finished' in w.said
+    app.run_pipeline()                                              # the icon of the same screen
+    assert _shows(w) == 'Finished'
+    app.show_screen('pages')
+    app.run_pipeline()
+    assert _shows(w) == 'buttons' and str(w.start_btn.cget('state')) == str(w.all_btn.cget('state')) == 'normal'
+
+
+def test_a_run_that_ended_on_another_screen_is_shown_as_finished(app, monkeypatch):
+    w, calls, done = _all_stages(app, monkeypatch)
+    w.start_all()
+    app.show_screen('pages')
+    pump(app, lambda: done, timeout=20)
+    app.run_pipeline()
+    assert _shows(w) == 'Finished'
+    _settings(app)
+    app.run_pipeline()
+    assert _shows(w) == 'buttons'
+
+
 def _all_stages(app, monkeypatch, pipeline='print("p-out")', warnings=()):
     import sys
     import translate
@@ -596,6 +629,7 @@ def test_nothing_is_translated_after_a_failed_or_stopped_pipeline(app, monkeypat
     pump(app, lambda: done, timeout=20)
     assert 'translate' not in calls and w.state.startswith('1/2 Pipeline')
     assert ('FAILED (exit 3)' if how == 'fails' else 'stopped') in w.state
+    assert _shows(w) == 'buttons' and str(w.start_btn.cget('state')) == 'normal'         # it can be started again at once
 
 
 def test_start_all_stages_does_not_translate_an_old_corrected_text(app, monkeypatch):

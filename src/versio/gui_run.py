@@ -38,7 +38,10 @@ LEFT = 400                       # px: the column with what to do
 class ProcessScreen(Screen):
     """Base: a settings area (``_build_settings``), Start / Stop, a log.  ``_prepare()`` validates, saves the
     settings and returns ``(argument list, command line)`` or None to cancel.  ``unsaved()`` returns the pages whose
-    *Correct words* screen has unsaved changes: they are not in ``review/`` yet, so a run would not see them."""
+    *Correct words* screen has unsaved changes: they are not in ``review/`` yet, so a run would not see them.
+
+    A run that ended well is not started again by accident: *Finished* stands in the place of the buttons until another screen
+    was shown (``hidden``).  One that was stopped or failed can be started again at once."""
 
     WHAT = 'run'                # "Wait until the running <WHAT> has finished"
     AREA = ''                   # its settings on the settings screen (gui_settings.AREAS)
@@ -70,11 +73,15 @@ class ProcessScreen(Screen):
         self._build_settings(scroll.inner)
         self.warn = CopyText(scroll.inner, foreground=STATUS_COLORS['warn'])
         self.warn.pack(fill='x', pady=(12, 6), padx=(0, 8))
-        self.start_btn = ttk.Button(bar, style='Accent.TButton', text='Start', command=self.start)
+        self.buttons = ttk.Frame(bar)
+        self.buttons.grid(row=0, column=0, sticky='w')
+        self.start_btn = ttk.Button(self.buttons, style='Accent.TButton', text='Start', command=self.start)
         self.start_btn.pack(side='left')
-        self._build_start(bar)
-        self.stop_btn = ttk.Button(bar, text='Stop', command=self.stop, state='disabled')
+        self._build_start(self.buttons)
+        self.stop_btn = ttk.Button(self.buttons, text='Stop', command=self.stop, state='disabled')
         self.stop_btn.pack(side='left', padx=6)
+        self.finished_lbl = ttk.Label(bar, text='Finished', foreground=STATUS_COLORS['ok'], font=('TkDefaultFont', 13, 'bold'))
+        self.finished = False                      # the last run ended well, and the screen was not left since
 
         box = ttk.Frame(f)
         box.grid(row=0, column=1, sticky='nsew')
@@ -174,6 +181,20 @@ class ProcessScreen(Screen):
         if not self.running():
             self._warn()
 
+    def _set_finished(self, on):
+        self.finished = on
+        if on:
+            self.buttons.master.rowconfigure(0, minsize=self.buttons.winfo_reqheight())       # nothing moves
+            self.buttons.grid_remove()
+            self.finished_lbl.grid(row=0, column=0, sticky='w')
+        else:
+            self.finished_lbl.grid_remove()
+            self.buttons.grid()
+
+    def hidden(self):
+        if self.finished:
+            self._set_finished(False)
+
     def shown(self):
         if not self.running():
             self.progress = None                   # the figures are those of the book again, not of the last run
@@ -191,6 +212,8 @@ class ProcessScreen(Screen):
 
     # ---- common
     def _set_running(self, on):
+        if on and self.finished:
+            self._set_finished(False)
         for w in self.controls:
             w.configure(state='disabled' if on else self._control_state(w))
         self.start_btn.configure(state='disabled' if on else 'normal')
@@ -300,6 +323,7 @@ class ProcessScreen(Screen):
             text = 'all stages ' + text if level == 'ok' else '%s: %s' % (self.stages[self.stage][0], text)
         self.state = text
         self._set_running(False)
+        self._set_finished(level == 'ok')
         self._ended(level == 'ok')
         self._warn()
         self.say('%s: %s' % (self.TITLE, text) if not self.stages[self.stage][0] else text[0].upper() + text[1:], level)
@@ -345,6 +369,9 @@ class RunScreen(ProcessScreen):
     def shown(self):
         super().shown()
         if self.mode != 'pipeline' or self.running():
+            return
+        if self.finished:                          # it ended while another screen was shown: nothing can be started yet
+            self.refresh_input()
             return
         if self.focus_get() is not self.redo_entry and self.what.get() != 'redo':
             self.redo.set(self.app.selected_scan() or self._redo0)

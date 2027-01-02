@@ -197,6 +197,7 @@ def test_render_book_runs_render_py(win, monkeypatch):
     pump(app, lambda: rw.run is not None and not rw.run.running)
     pump(app, lambda: 'finished' in rw.state)
     c = seen['cmd']
+    assert rw.finished and rw.finished_lbl.winfo_manager() and not rw.buttons.winfo_manager()
     assert rw.foot.level == 'ok' and rw.foot.text.startswith('Render book: finished')
     assert c[1].endswith('render.py') and c[c.index('--pages') + 1] == '2' and '--pdf' in c
 
