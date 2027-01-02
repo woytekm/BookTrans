@@ -133,3 +133,109 @@ def test_editing_another_word_keeps_the_flag_and_editing_the_word_drops_it():
         ue.apply_edits(ix.doc, edits)
         ix.refresh()
         assert _flags(ix, 2)[0]['cls'] == cls
+
+
+# ---------------------------------------------------------------- the same correction three times in a row (learned)
+def _book(words, kinds=None, decisions=None, left=None, first=1):
+    """One page per word; ``kinds``: 'flag', 'auto' (the program corrected it from ``x<word>``) or '' (no mark)."""
+    pages, units, flags = [], [], []
+    for i, w in enumerate(words):
+        uid, kind = 'u%d' % (i + first), (kinds or ['flag'] * len(words))[i]
+        raw = 'Seite %d x%s da' % (i, w) if kind == 'auto' else 'Seite %d %s da' % (i, w)
+        at, text = raw.index(('x' if kind == 'auto' else '') + w), 'Seite %d %s da' % (i, w)
+        pages.append({'page': i + 1, 'blocks': [{'block_id': 'b%d' % i, 'kind': 'text', 'unit_id': uid, 'reading_order': 1,
+                                                 'lines': [{'text': raw, 'bbox': [0, 0, 300, 10]}]}]})
+        units.append({'unit_id': uid, 'text': text, 'text_raw': raw, 'source_block_ids': ['b%d' % i]})
+        if kind == 'auto':
+            units[-1]['ocr_corrections'] = [{'offset': at, 'before': 'x' + w, 'after': w, 'rule': 'lexicon'}]
+        if kind == 'flag':
+            flags.append({'unit': uid, 'offset': at, 'token': w, 'key': '%s|%s|1' % (uid, w), 'severity': 'high'})
+    return pageindex.DocIndex({'pages': pages, 'units': units}, {'flags': flags}, decisions=decisions, left=left)
+
+
+def _hand(ix, edits, page, new):
+    """A human writes the word of a page, and nothing else happens."""
+    m = ix.page_marks(page)[0]
+    _store(ix, edits, forward.carry(ix, m, new, {}, later=False), {m['unit']: ix.units[m['unit']]['text'].replace(
+        m['now'] or forward.form(m), new)})
+
+
+def _store(ix, edits, r, texts=None):
+    ue.store(ix.doc, edits, {**(texts or {}), **r['texts']}, r['forward'], r['left'])
+    ix.left = edits.get('left', {})
+    ix.refresh()
+
+
+def _learn(ix, edits, **kw):
+    r = forward.learned(ix, **kw)
+    _store(ix, edits, r)
+    return r
+
+
+def _word(ix, page):
+    return ix.doc['units'][page - 1]['text'].split()[2]
+
+
+def test_three_equal_corrections_in_a_row_change_every_later_marked_word():
+    ix, edits = _book(['Rotz'] * 7, ['flag', 'auto', 'auto', 'auto', 'flag', '', 'auto']), ue.empty()
+    for page in (2, 3):
+        _hand(ix, edits, page, 'Roß')
+        assert _learn(ix, edits)['words'] == 0
+    _hand(ix, edits, 4, 'Roß')
+    r = _learn(ix, edits)
+    assert [_word(ix, n) for n in range(1, 8)] == ['Rotz', 'Roß', 'Roß', 'Roß', 'Roß', 'Rotz', 'Roß']     # not the earlier, not the unmarked
+    assert [ix.page_marks(n)[0]['cls'] for n in (1, 4, 5, 7)] == ['uncertain', 'human', 'forward', 'forward']
+    m = ix.page_marks(7)[0]
+    assert (m['now'], m['after'], m['token']) == ('Roß', 'Rotz', 'xRotz')
+    assert 'pages 5–7' in forward.learned_summary(r) and '2 later' in forward.learned_summary(r)
+    assert _learn(ix, edits)['words'] == 0
+
+
+def test_another_correction_or_an_accepted_word_ends_the_row():
+    d = ocr_decisions.empty()
+    ocr_decisions.resolve(d, 'u3|Nat|1')
+    ix, edits = _book(['Nat'] * 6, decisions=d), ue.empty()
+    for page in (1, 2, 4):
+        _hand(ix, edits, page, 'Rat')
+    assert _learn(ix, edits)['words'] == 0
+    ix, edits = _book(['Nat'] * 6), ue.empty()
+    for page, new in ((1, 'Rat'), (2, 'Rat'), (3, 'Not'), (4, 'Rat')):
+        _hand(ix, edits, page, new)
+    assert _learn(ix, edits)['words'] == 0
+
+
+def test_a_replacement_chosen_in_the_menu_counts():
+    d = ocr_decisions.empty()
+    ocr_decisions.resolve(d, 'u2|Nat|1', 'Rat')
+    ix, edits = _book(['Nat'] * 4, decisions=d), ue.empty()
+    for page in (1, 3):
+        _hand(ix, edits, page, 'Rat')
+    assert _learn(ix, edits)['words'] == 1 and _word(ix, 4) == 'Rat'
+
+
+def test_pages_read_later_get_the_correction_and_a_word_put_back_stays():
+    ix, edits = _book(['Nat'] * 3), ue.empty()
+    for page in (1, 2, 3):
+        _hand(ix, edits, page, 'Rat')
+    more = _book(['Nat'] * 6, ['flag'] * 4 + ['auto', 'flag'])
+    ue.apply_edits(more.doc, edits)
+    more.refresh()
+    assert _learn(more, edits)['words'] == 3
+    for page in (4, 5):                                              # the flag and the program's own correction
+        m = more.page_marks(page)[0]
+        r = forward.carry(more, m, 'Nat', {}, later=False)
+        _store(more, edits, r, {m['unit']: more.units[m['unit']]['text'].replace('Rat', 'Nat')})
+        assert _word(more, page) == 'Nat' and more.page_marks(page)[0]['cls'] in ('uncertain', 'auto')
+    assert _learn(more, edits)['words'] == 0
+    again = _book(['Nat'] * 6, ['flag'] * 4 + ['auto', 'flag'], left=edits['left'])           # opened again
+    ue.apply_edits(again.doc, edits)
+    again.refresh()
+    assert _learn(again, edits)['words'] == 0 and [_word(again, n) for n in (4, 5, 6)] == ['Nat', 'Nat', 'Rat']
+
+
+def test_units_with_unsaved_text_are_left_alone():
+    ix, edits = _book(['Nat'] * 5), ue.empty()
+    for page in (1, 2, 3):
+        _hand(ix, edits, page, 'Rat')
+    assert _learn(ix, edits, skip_units={'u4': 'x'})['words'] == 1 and _word(ix, 4) == 'Nat'
+    assert _learn(ix, edits, words={'Tor'})['words'] == 0

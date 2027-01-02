@@ -39,7 +39,7 @@ REVIEW_SCHEMA = '1.0'
 CLASSES = {
     'auto': 'corrected automatically by ocrfix.py',
     'human': 'decided by a human (review resolution)',
-    'forward': 'corrected like the same OCR word a human corrected before it (forward.py), not checked yet',
+    'forward': 'corrected like the same word a human corrected before it (forward.py), not checked yet',
     'uncertain': 'flagged: no or weak candidate, a strong candidate for checking (severity high or medium)',
     'watch': 'flagged, low severity: probably a name or a rare word, or a known word that looks like a slip; or a Fraktur '
              'ligature corrected by ocrfix.py (kind auto, rule ligature), not checked yet',
@@ -174,7 +174,7 @@ def _mark(kind, uid, um, pages, lo, hi, **kw):
     """One mark.  All marks have the same keys (a consumer never special-cases the kind); keys starting with
     ``_`` are internal and removed by ``DocIndex.page_marks``."""
     m = {'kind': kind, 'cls': mark_class(kind, kw.get('severity')), 'unit': uid, 'token': None, 'after': None,
-         'rule': None, 'cost': None, 'key': None, 'reason': None, 'severity': None, 'candidates': [], 'llm': None, 'decision': None,
+         'rule': None, 'cost': None, 'key': None, 'reason': None, 'severity': None, 'candidates': [], 'llm': None, 'decision': None, 'now': None, 'left': False,
          'offset': lo, 'length': hi - lo, 'aligned': um.aligned, '_frags': um.locate(lo, hi), '_pages': pages}
     m.update(kw)
     return m
@@ -184,8 +184,9 @@ def _mark(kind, uid, um, pages, lo, hi, **kw):
 class DocIndex:
     """Index of a ``document(.corrected).json`` and the matching ``ocr_review.json``."""
 
-    def __init__(self, doc, review=None, base_dir=None, decisions=None):
+    def __init__(self, doc, review=None, base_dir=None, decisions=None, left=None):
         self.doc = doc
+        self.left = left or {}                 # words a human put back (``unit_edits.leave``)
         self.decisions = decisions or ocr_decisions.empty()
         self.review = review or {}
         self.base_dir = Path(base_dir) if base_dir else None
@@ -247,18 +248,23 @@ class DocIndex:
             um = self.unit_map(uid)
             pages = self.unit_pages(uid)
             edited = unit_edits.edited_ranges(u)
+            left = self.left.get(unit_edits.text_hash(u), ()) if self.left else ()
+            forward = {(e['offset'], e['token']): e['word'] for e in u.get('ocr_forward', [])}
             for c in u.get('ocr_corrections', []):
                 before, off = c.get('before', ''), c['offset']
                 # abbrev_space inserts a blank after "B.": its offset is the end of the token it follows
                 lo, hi = (off - len(before), off) if c.get('rule') == 'abbrev_space' else (off, off + len(before))
                 kind = 'human' if c.get('rule') == 'human' else 'auto'
                 changed = {'cls': 'human'} if edited and unit_edits.correction_touched(u, c, edited) else {}
+                fwd = forward.get((lo, (c.get('after') or '').strip()))
+                if fwd and changed:
+                    changed = {'cls': 'forward', 'now': fwd}
                 decision = None
                 if c.get('rule') == 'ligature':                       # changed, and to be looked at until a human decides
                     decision = ocr_decisions.status({**self.decisions, 'accepted_words': []}, c.get('key'), before)
                     changed = changed or {'cls': 'human' if decision else 'watch'}
                 marks.append(_mark(kind, uid, um, pages, lo, hi, token=before, after=c.get('after'), key=c.get('key'), decision=decision,
-                                   **changed, rule=c.get('rule'), cost=c.get('cost')))
+                                   **changed, rule=c.get('rule'), cost=c.get('cost'), left=lo in left))
             for f in flags_by_unit.get(uid, []):
                 lo, hi = f['offset'], f['offset'] + len(f.get('token', ''))
                 # a flag counts as decided when a human decided it, or edited the paragraph and changed that very word;
@@ -266,11 +272,11 @@ class DocIndex:
                 decision = ocr_decisions.status(self.decisions, f.get('key'), f.get('token'))
                 touched = bool(edited) and unit_edits.edit_touches(u, lo, hi, f.get('token'), edited)
                 cls = {'cls': 'human'} if (touched or decision) else {}      # decided: shown green until the next run
-                fwd = next((e for e in u.get('ocr_forward', []) if e['offset'] == lo and e['token'] == f.get('token')), None)
+                fwd = forward.get((lo, f.get('token')))
                 if fwd and touched:
-                    cls = {'cls': 'forward', 'after': fwd['word']}
+                    cls = {'cls': 'forward', 'after': fwd, 'now': fwd}
                 marks.append(_mark('flag', uid, um, pages, lo, hi, token=f.get('token'), key=f.get('key'), decision=decision, **cls,
-                                   reason=f.get('reason'), severity=f.get('severity'), llm=f.get('llm'),
+                                   reason=f.get('reason'), severity=f.get('severity'), llm=f.get('llm'), left=lo in left,
                                    candidates=[c.get('text') for c in f.get('candidates', [])]))
         self._marks = marks
         return marks

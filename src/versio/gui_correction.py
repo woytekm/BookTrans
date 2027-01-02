@@ -76,6 +76,8 @@ def describe_mark(m):
         s = '%s:  %s  \u2192  %s' % (what, m['token'], m['after'])
         if m.get('rule'):
             s += '   [%s]' % m['rule']
+        if m['cls'] == 'forward':
+            s += '  \u2192  %s   (like the word you corrected before)' % m['now']
         if m['kind'] == 'auto' and m['cls'] == 'human':
             s += '   confirmed' if m.get('decision') else '   then changed by hand'
     else:
@@ -425,9 +427,9 @@ class CorrectionScreen(Screen):
             return {}, ['no page loaded']
         return unit_edits.validate_review(self._orig, self.editor.get('1.0', 'end-1c'))
 
-    def save(self, corrected=None):
+    def save(self, corrected=None, later=True):
         """Store the changed texts; -> True when the editor is in a saved state afterwards.  ``corrected``: ``(mark, new
-        word)`` of a word just written by hand; the later same words are corrected with it (``forward.py``)."""
+        word)`` of a word just written by hand; with ``later`` the later same words are corrected with it (``forward.py``)."""
         changes, errors = self.check()
         if errors:
             self.say('Not saved: ' + '   '.join(errors[:3]), 'fail')
@@ -441,12 +443,13 @@ class CorrectionScreen(Screen):
             return True
         try:
             self.editor.edit_modified(False)                     # so that load(keep_editor=True) refreshes this editor
-            carried, note = {'texts': {}, 'forward': {}}, ''
+            carried, note = {'texts': {}, 'forward': {}, 'left': ()}, ''
             if corrected:
                 m, new = corrected
-                carried = forward.carry(self.app.index, m, new, changes, [])
-                note = forward.summary(carried, new, back=new == m['token'])
-            n = self.app.commit_edits({**changes, **carried['texts']}, carried['forward'])
+                carried = forward.carry(self.app.index, m, new, changes, [], later)
+                note = forward.summary(carried, new, back=new == forward.form(m))
+            n = self.app.commit_edits({**changes, **carried['texts']}, carried['forward'], carried['left'])
+            note = '  '.join(s for s in (note, self._learned(changes)) if s)
         except (OSError, ValueError, KeyError) as e:
             self.editor.edit_modified(True)
             self.say('Not saved: %s' % e, 'fail')
@@ -455,6 +458,16 @@ class CorrectionScreen(Screen):
         self._carried = note
         self.say(saved, 'ok')
         return self._accept_confirmed(confirmed, saved + '  ') if confirmed else True
+
+    def _learned(self, units):
+        """The words of these units were decided by a human: those corrected the same way often enough become a rule for the
+        later marked words (``forward.learned``).  -> what was done, or ``''``."""
+        words = {forward.form(m) for m in self.app.index.all_marks() if m['unit'] in units and m['cls'] == 'human'}
+        typed = self.check()[0] if self.editor.edit_modified() else {}      # not saved yet: its save would undo ours
+        r = forward.learned(self.app.index, words, typed)
+        if r['words']:
+            self.app.commit_edits(r['texts'], r['forward'])
+        return forward.learned_summary(r)
 
     def _accept_confirmed(self, confirmed, saved):
         """Accept the flags Claude confirmed (flag key -> word), as far as they are still open and the text still has that
@@ -607,6 +620,9 @@ class CorrectionScreen(Screen):
     def menu_for(self, m):
         """The actions for a mark: ``[(label, callable)]`` (``None`` is a separator)."""
         items = [('Find in the text', lambda: self.show_in_text(m))]
+        if m['cls'] == 'forward':
+            return items + [None, ('Confirm \u201e%s\u201d' % m['now'], lambda: self.mark_correct(m)),
+                            ('Put \u201e%s\u201d back here' % forward.form(m), lambda: self.put_back(m))]
         if self.is_ligature(m):
             if m.get('decision'):
                 return items + [None, ('Undo my decision', lambda: self.decide(m, None))]
@@ -614,9 +630,6 @@ class CorrectionScreen(Screen):
         if m['kind'] != 'flag':
             return items
         items.append(None)
-        if m['cls'] == 'forward':
-            return items + [('Confirm \u201e%s\u201d' % m['after'], lambda: self.mark_correct(m)),
-                            ('Put \u201e%s\u201d back here' % m['token'], lambda: self.put_back(m))]
         if m.get('decision'):
             items.append(('Undo my decision', lambda: self.decide(m, None)))
             if m['decision'] == 'word accepted':
@@ -666,7 +679,12 @@ class CorrectionScreen(Screen):
         if self.is_ligature(m):
             return self._update(lambda d: ocr_decisions.resolve(d, key, resolution), '\u201e%s\u201d is confirmed.' % resolution)
         what = 'accepted as it is' if resolution == ocr_decisions.ACCEPT else 'to be replaced with \u201e%s\u201d' % resolution
-        return self._update(lambda d: ocr_decisions.resolve(d, key, resolution), '\u201e%s\u201d %s.' % (m['token'], what))
+        ok = self._update(lambda d: ocr_decisions.resolve(d, key, resolution), '\u201e%s\u201d %s.' % (m['token'], what))
+        if ok and resolution != ocr_decisions.ACCEPT:
+            note = self._learned({m['unit']})
+            if note:
+                self.say('%s  %s' % (self.said, note), 'ok')
+        return ok
 
     def accept_everywhere(self, m, on=True):
         w = m['token']
@@ -776,10 +794,11 @@ class CorrectionScreen(Screen):
             try:
                 self.app.commit_edits({m['unit']: unit['text']},
                                       {m['unit']: [e for e in unit.get('ocr_forward', []) if e['offset'] != m['offset']]})
+                note = self._learned({m['unit']})
             except (OSError, ValueError, KeyError) as e:
                 self.say('Not saved: %s' % e, 'fail')
                 return False, 'Not saved: %s' % e
-            text = '\u201e%s\u201d is confirmed.' % m['after']
+            text = '\u201e%s\u201d is confirmed.' % m['now'] + ('\n' + note if note else '')
             self.say(text, 'ok')
             return True, text
         if self.is_ligature(m):
@@ -810,13 +829,13 @@ class CorrectionScreen(Screen):
         return m['unit'], text, s, e
 
     def put_back(self, m):
-        """Undo one forward correction: the OCR word again, and its flag is open.  The later ones stay."""
-        ok, text = self.write_word(m, m['after'], m['token'], carry=False)
+        """Undo one forward correction: the word as it was, open again and not corrected forward any more.  The later ones stay."""
+        ok, text = self.write_word(m, m['now'], forward.form(m), carry=False)
         self.say(text, 'ok' if ok else 'fail')
         return ok
 
     def write_word(self, m, shown, new, carry=True):
-        """Replace the word of a mark, which read ``shown`` when it was offered, and save; for a flagged word also the later
+        """Replace the word of a mark, which read ``shown`` when it was offered, and save; for a marked word also the later
         same words of the book (``carry``, see ``forward.py``).  -> ``(ok, message)``."""
         if not new:
             return False, 'Not written: the box is empty.  To take a word out, delete it in the text of the page.'
@@ -829,7 +848,7 @@ class CorrectionScreen(Screen):
             return False, 'Not written: the text has changed, \u201e%s\u201d is not in it any more.' % shown
         self._replace_editor(caption_tools.apply_to_review(self.editor.get('1.0', 'end-1c'),
                                                            {uid: text[:k] + new + text[k + len(shown):]}))
-        if not self.save((m, new) if carry and m['kind'] == 'flag' else None):
+        if not self.save((m, new) if m['kind'] != 'human' else None, carry):
             return False, self.said
         return True, 'Written: \u201e%s\u201d \u2192 \u201e%s\u201d' % (shown, new) + ('\n' + self._carried if self._carried else '')
 

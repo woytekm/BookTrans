@@ -14,6 +14,9 @@ on every pipeline run, so an edit is attached to the unit with the same hash, an
 An edit may have ``"forward": [{"offset": 12, "token": "vesten", "word": "besten"}]``: words the program corrected like an
 earlier correction by a human (``forward.py``); ``offset`` and ``token`` are those of the OCR flag, in ``text_raw``.
 
+An entry for a word the program had corrected itself has its corrected word as ``token`` and the OCR word as ``raw``.
+``"left": {base: [offset, ...]}`` beside ``units``: marked words a human put back; not corrected forward again.
+
 ``validate_review`` checks a page's review JSON as edited in the GUI: only a unit's ``text`` may change.
 ``edit_touches`` tells whether an edit changed the word of an OCR flag (that flag then counts as decided by the human;
 the other flags of the paragraph stay open).
@@ -95,6 +98,38 @@ def set_edit(edits, unit, text, forward=None):
     if kept:
         edits['units'][unit['unit_id']]['forward'] = sorted(kept, key=lambda e: e['offset'])
     return True
+
+
+def leave(edits, unit, offset):
+    """Note that the word at ``offset`` of ``text_raw`` was put back by a human: nothing corrects it forward again."""
+    at = edits.setdefault('left', {}).setdefault(text_hash(unit), [])
+    if offset not in at:
+        at.append(offset)
+
+
+def store(doc, edits, changes, forward=None, left=()):
+    """Record the texts ``changes`` (``{unit id: text}``) in ``edits`` and apply them to ``doc``; ``forward``: unit id -> its
+    forward entries where they change, ``left``: ``(unit id, offset)`` of words put back.  A caller
+    that writes the file before anything is shown takes the two halves, ``record`` and ``show``."""
+    record(doc, edits, changes, forward, left)
+    show(doc, edits, changes)
+
+
+def record(doc, edits, changes, forward=None, left=()):
+    """The first half of ``store``: only ``edits`` changes."""
+    units = {u['unit_id']: u for u in doc.get('units', [])}
+    for uid, text in changes.items():
+        set_edit(edits, units[uid], text, (forward or {}).get(uid))
+    for uid, offset in left:
+        leave(edits, units[uid], offset)
+
+
+def show(doc, edits, changes):
+    """The second half of ``store``: the units of ``changes`` get the texts of ``edits``."""
+    for u in doc.get('units', []):
+        if u['unit_id'] in changes:
+            revert(u)
+    apply_edits(doc, {'units': {k: v for k, v in edits['units'].items() if k in changes}})
 
 
 def apply_edits(doc, edits):
