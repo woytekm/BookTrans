@@ -28,7 +28,9 @@ import areas
 import first_letter
 import flow
 import footnotes
+import listflow
 import moves
+import nonstandard
 import note_match
 import picture_numbers
 import vertical
@@ -561,8 +563,16 @@ def _leader(page, block, page_plan, uid, size, lower=0.0):
     if not mine:
         return
     last = max(mine, key=lambda ln: ln['baseline'])
-    num, pitch = block['page_ref']['bbox'], leader.get('pitch') or 0.6 * size
+    num, pitch = list(block['page_ref']['bbox']), leader.get('pitch') or 0.6 * size
+    text = next((b['block_id'] for b in page['blocks'] if b['kind'] == 'text' and b is not block and b['bbox'] == num), None)
+    set_ = [ln for ln in page_plan['lines'] if ln['block'] == text] if text else []
+    if set_:
+        num[0] = min(ln['x'] for ln in set_)
+        for ln in set_:                               # it stands on the row of the last line, like a number
+            ln['baseline'] = round(ln['baseline'] + lower, 2)
     a, b = last['x'] + last['width'] + 0.35 * size, num[0] - 0.35 * size
+    if set_ or re.search(r'[,;]|[^\W\d_]', block['page_ref'].get('text') or ''):      # a comma hangs below the row
+        num[3] = last['baseline'] - lower
     foot = float(np.clip(num[3] + lower, last['baseline'] - 0.6 * size, last['baseline'] + 0.6 * size))
     xs = [k * pitch for k in range(int(np.ceil(a / pitch)), int(b // pitch) + 1)]
     if len(xs) >= (2 if block.get('leader') else 4):
@@ -749,6 +759,7 @@ def entry_bases(doc, chains, tr, fonts, ratios):
     entries of a page are sorted by fitted size, cut where the size jumps, and each group takes its median."""
     out = {}
     per_page = {}
+    block = {pi: run[0] for run in nonstandard.runs(doc['pages']) for pi in run}        # neighbouring pages of entries: one block
     for uid, fr in chains.items():
         pi, b = fr[0]
         if b['role'] != 'contents_entry' or uid not in tr:
@@ -757,7 +768,11 @@ def entry_bases(doc, chains, tr, fonts, ratios):
         size, s_h, s_w = calibrated_size(b, fonts, style, upper, ratios.get(style, ratios['regular']), FIT_UP)
         if upper:
             size = float(min(max(s_w, 0.7 * s_h), 1.15 * s_h))
-        per_page.setdefault(pi, []).append((size, uid, b, style))
+        # *page* above the numbers is often smaller than the entries and has a size of its own
+        cols = doc['pages'][pi]['layout'].get('columns') or []
+        edge = cols[min(b.get('column') or 0, len(cols) - 1)]['right'] if cols else 1e9
+        over = not b.get('page_ref') and b.get('line_count', 1) == 1 and b['bbox'][0] > edge - 3 * size
+        per_page.setdefault((block.get(pi, pi), over), []).append((size, uid, b, style))
     for items in per_page.values():
         items.sort(key=lambda t: t[:2])
         groups = [[items[0]]]
@@ -982,6 +997,7 @@ def _row_step(page):
 
 
 ENTRY_LEADING = 1.25             # the closest lines of a contents entry that needs more of them, × the size
+ENTRY_SHRINK = 0.94              # no smaller than this to save a line in a table of contents
 
 
 def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pages, base=None, size_cap=None,
@@ -1038,7 +1054,7 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
     if in_contents and first['role'] == 'contents_entry' and not t0.get('line_pitch_px'):
         pitch = _row_step(page) or pitch              # a second line stands a row below the first
     col = page['layout']['columns']
-    col = col[0] if col else None
+    col = (col[first['column']] if 'column' in first and first['column'] < len(col) else col[0]) if col else None
     capacity = sum(b['line_count'] for _, b in frames)
     W0 = min(b['bbox'][2] - b['bbox'][0] for _, b in frames)
     extra, grow, Ws_wide, free = 0, 'down', None, 0.0
@@ -1063,6 +1079,8 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
             Ws = sorted({W0} | {min(centred, W0 * k) for k in (1.06, 1.12, 1.2, 1.3) if centred > W0} | {max(W0, centred)})
         elif col:
             avail = (col['right'] - first['bbox'][0]) if anchor == 'left' else (first['bbox'][2] - col['left'])
+            if in_contents and anchor == 'left' and first['bbox'][0] > col['right'] - 3 * size0:      # *page* above the numbers
+                avail = max(avail, .98 * (page.get('width') or 0) - first['bbox'][0])
             # do not grow into a neighbouring block on the same rows (side-by-side captions)
             fx1, fy1, fx2, fy2 = first['bbox']
             for ob in solid_blocks(page):
@@ -1179,24 +1197,33 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
             return res
         hyph = True                                   # not even there
         chosen = search()
+    if in_contents and not chosen and first['role'] == 'heading' and col and capacity == 1:      # a title of one line: the room to both sides of it
+        x1, _, x2, _ = first['bbox']
+        both = 2 * min((x1 + x2) / 2 - col['left'], col['right'] - (x1 + x2) / 2)
+        if both > Ws[-1]:
+            Ws, anchor = [both], 'center'
+            tries = [(k, caps, Ws) for k in ladder]
+            chosen = search()
+    as_printed = in_contents and len(frames) == 1 and (first['role'] == 'contents_entry' or not chosen)
     entry_pitch = None
-    if in_contents and first['role'] == 'contents_entry' and capacity >= 2 and len(frames) == 1 \
-            and (not chosen or chosen[0] < 0.9):
-        # more lines than printed: closer together, between the first row and the row of the page number, rather than
-        # smaller type or a line over the next entry
+    if as_printed and (not chosen or chosen[0] < ENTRY_SHRINK) and capacity >= 2:
+        # lines printed far apart: more of them between the first row and that of the number, at a good distance and in the printed size
         span = tops0[-1] - tops0[0]
+        for shrink in [k for k in ladder if k >= ENTRY_SHRINK]:
+            size = size0 * shrink
+            track0 = tracking * size if tracking is not None else (base_track_em or 0.0) * size
+            res = next((g for g in (fit(size, track0, [n], Ws) for n in range(capacity + 1, capacity + 4) if span / (n - 1) >= ENTRY_LEADING * size) if g), None)
+            if res:
+                chosen, entry_pitch = (shrink, res[0], res[1], res[2], size, track0), span / (len(res[1]) - 1)
+                break
+    if as_printed and (not chosen or chosen[0] < ENTRY_SHRINK):
+        # the form comes first: the printed size and distance of the lines, and more of them; what stands below moves (listflow.py)
         for shrink in ladder:
             size = size0 * shrink
             track0 = tracking * size if tracking is not None else (base_track_em or 0.0) * size
-            for n in range(capacity + 1, capacity + 4):
-                if span / (n - 1) < ENTRY_LEADING * size:
-                    break
-                res = fit(size, track0, [n], Ws)
-                if res:
-                    chosen = (shrink, res[0], res[1], res[2], size, track0)
-                    entry_pitch = span / (len(res[1]) - 1)
-                    break
-            if entry_pitch:
+            res = next((g for g in (fit(size, track0, [n], Ws[-1:]) for n in range(capacity + 1, capacity + 9)) if g), None)
+            if res:
+                chosen = (shrink, res[0], res[1], res[2], size, track0)
                 break
     below = space['below']
     if not chosen and roomy and not high and grow == 'down' and below is not None and below['role'] == 'paragraph':
@@ -1276,19 +1303,22 @@ def _fixed_unit(doc, uid, frames, text, fonts, ratios, settings, report, plan_pa
                 plan_pages[pi]['lines'].append(_plan_line(line, uid, b['block_id'], first['role'], style, size, track, x,
                                                           top + asc, upper=upper,
                                                           # (an entry of a table of contents may run on: only a collision counts)
-                                                          overflow=len(lines) > room and k >= room and first['role'] != 'contents_entry'))
+                                                          overflow=len(lines) > room and k >= room and not in_contents))
                 li += 1
-        if first.get('page_ref'):
+        if in_contents:
             pp = plan_pages[frames[0][0]]
             mine = [ln['baseline'] for ln in pp['lines'] if ln['unit'] == uid]
             lower = round(max(mine) - (line_tops(first)[-1] + asc), 1) if mine else 0.0
+            if lower > 0.5 * size and len(lines) > capacity:
+                pp.setdefault('grown', {})[first['block_id']] = lower
+        if first.get('page_ref'):
             if lower > 0.5 * size and len(lines) > capacity:      # more lines than printed: the number goes with the last
                 number = next((n for n, b in moves.number_owners(page).items() if b == first['block_id']), None)
                 if number:
                     pp.setdefault('refs', {})[number] = lower
             else:
                 lower = 0.0
-            _leader(page, first, pp, uid, size, lower)
+            pp.setdefault('leaders', []).append((first, uid, size, lower))
         if high and high > 1.0 and pushes is not None:
             foot = tops0[0] + (lines_of_height(first, high) - 1) * pitch + asc + r['desc'] * size
             if foot > first['bbox'][3]:
@@ -1548,6 +1578,7 @@ def check_plan(doc, plan):
         H = page.get('height') or 1e9
         obstacles = [(b['block_id'], b['bbox']) for b in solid_blocks(page) if b['kind'] in ('figure', 'graphic')]
         obstacles += [(bid, blocks[bid]['bbox']) for bid in pp.get('keep', []) if bid in blocks]
+        obstacles = [o for o in obstacles if o[0] not in pp.get('away', ())]
         if pp.get('moved') or pp.get('auto'):
             obstacles = [(bid, moves.shifted(box, moves.offset(pp, bid))) for bid, box in obstacles]
             for bid, box in obstacles:
@@ -1773,6 +1804,9 @@ def make_plan(doc, trans, fonts, settings=None):
                                            plan['pages'], base=bases.get(uid) or entry_type.get(uid), size_cap=cap, noise=noise,
                                            floors=floors, centred=centred.get(chains[uid][0][1]['block_id']), title=own_place(chains[uid]),
                                            by_hand=bool(tr[uid].get('edited')), pushes=pushes, sized=size_by_hand(uid)))
+    for page, pp in zip(doc['pages'], plan['pages']):         # the dots last: the number may be a text of its own (``76 bis 80``)
+        for first, uid, size, lower in pp.pop('leaders', ()):
+            _leader(page, first, pp, uid, size, lower)
     unit_info = {}
     # a paragraph with a size, width ... set by hand: the flow keeps its room with stand-in lines
     framed = [u for u in body_units if any(k in st['blocks'].get(b['block_id'], {}) for _, b in chains[u] for k in FRAME_KEYS)]
@@ -1799,6 +1833,9 @@ def make_plan(doc, trans, fonts, settings=None):
             keep(fr, '%s: no translation; original pixels kept' % u)
     plan['flow_units'] = list(body_units)
     plan['added'] = running_text.added if body_units else []
+    listflow.arrange(doc, plan, st, noise)
+    for pp in plan['pages']:
+        pp.pop('grown', None)
     moves.place(doc, plan, st['blocks'], {int(k): v for k, v in st['pages'].items()})     # blocks moved by hand
     checks, summary = check_plan(doc, plan)
     report['checks'], report['check_summary'] = checks, summary

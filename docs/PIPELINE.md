@@ -75,11 +75,22 @@ This document distinguishes the intended pipeline from the currently implemented
 6a. **Tables of contents** (`contents.py`, since 0.69). Stage 1 looks for a column of page numbers on every page (`find`:
     geometry only, about 0.2 s): at least 4 short items of one height whose right ends lie on a line, in at least 30 % of the
     rows, clear of the text before them or led to by dots, on blank paper, and not the edge of justified text. Only when
-    there is one are the items read (`read_numbers`): 60 % must be numbers and 60 % of those rise down the page. Then the
+    there is one are the items read (`read_numbers`): 60 % must be numbers and 60 % of those rise down the page (since 0.178 not needed when rows of dots lead up to 60 % of them: a list in the order of the alphabet). Then the
     page has `page_type: contents` and `contents` (`entries`, `numbers`, `dot_pitch`) and no text regions. `entries` joins
     the lines of a title (same left edge or hanging indent, same size, normal line distance), separates a second column
     (authors | titles; `_tab_stop`) and follows the dots from each number to its line. Stage 2 reads each line on its own
     (psm 7) and makes regions `contents_entry` / `heading`; its line classification and paragraph rules are not used.
+    **Pages with a layout of their own** (`nonstandard.py`, since 0.178) is the way in: `detect` gives the page a class.
+    Pictures found before are covered with paper first (`without_pictures`), so that no stroke of a drawing is read; what may be print taken for a drawing
+    (bare paper, ink in pieces as small as letters: `may_be_print`) stays.
+    `contents-2`, two columns: the widest empty strips in the middle of the print are tried (`gutters`), and each side must prove itself with
+    `contents.find` and `read_numbers`. What crosses the strip is the title; `columns` holds the edges, every entry has its `column`, and one column is read
+    after the other. Otherwise `contents-1`. Several numbers of one entry (`49, 50`) are one item (`number_groups`); with words in it (`146 bis
+    einschließlich 152`) the item is an entry of its own, set flush right, so that it is translated. A stamp over the list (one piece of ink many letters high,
+    `stamps`) becomes a picture. `leftovers`: print that no entry, number, row of dots or picture accounts for is read in stage 2 (`read_left`) or
+    listed as `unread`.
+    **Neighbours** (`versio.look_at_neighbours`, books only, scans read in this run without text areas or a page type set by hand): an ordinary page beside a contents page is looked at again (`like_neighbour`: two good
+    numbers with words beside them are enough there, if the page is straight and has no running text); if it goes on with the list, its scan is read again as `contents`. The answer is kept in `stages/<scan>/neighbours.json`.
 6b. **Lost words** (since 0.71). Tesseract gives a word with a raised note number (`Urkunden.⁶`) almost no confidence, and drops
     some dates altogether. A word below confidence 5 is kept when the rest of its line is well read, it has 4 letters or more and
     is as tall as the others (`with_doubtful_words`). Two pieces of one text line are joined when the gap between them holds

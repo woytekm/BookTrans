@@ -80,7 +80,7 @@ def test_running_text_is_no_contents(read):
 
 
 def test_a_column_that_is_not_numbers_or_does_not_rise(read):
-    page, where = _page([(100, t, n) for t, n in ENTRIES])
+    page, where = _page([(100, t, n) for t, n in ENTRIES], dots=False)
     read({})
     assert C.detect(page, 'P', (65, 65, 65, 65)) is None
     read(dict(zip(where, ['90', '80', '70', '60', '50', '40'])))
@@ -296,3 +296,10 @@ def test_a_marked_entry_in_the_ignored_edge_is_read_whole(read):
     assert e['marked'] and e['number']['text'] == ENTRIES[-1][1] and e['leader']
     assert e['lines'][0][0] <= 102 and e['lines'][0][3] >= y - 1 and e['number']['bbox'][3] >= y - 1
     assert len(c['entries']) == len(rows) + 1 and c['entries'][:-1] == C.detect(page, 'P', (65, 65, 65, 65), sure=True)['entries'][:len(rows)]
+
+
+def test_a_hairline_before_a_number_does_not_stop_the_program():
+    piece = lambda x1, x2: {'bbox': [x1, 100, x2, 118], 'glyphs': [[x1, 100, x2, 118]], 'h': 18, 'y': 109}
+    line, number = piece(480, 481), piece(490, 500)                # as wide as what two boxes may overlap by
+    found = {'glyph_height': 18.0, 'dots': np.zeros((0, 4)), 'pieces': [line], 'numbers': [number]}
+    assert C.number_groups(found, [number]) == [] and found['pieces'] == [line]

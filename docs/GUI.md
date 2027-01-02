@@ -358,7 +358,7 @@ a picture* (whole scan, or one page of a spread) skips OCR and translation, and 
 degrees per page (positive: the lines run down to the right; empty: measured by the pipeline; 0: leave it; since 0.84 the
 pipeline measures what is left after your value and corrects it by up to 1.5°, if the page has six or more long lines) or a line dragged along the
 text in the preview; *Page type* (since 0.93, per page: automatic,
-text, contents; also for several scans at once) says what a page is instead of leaving it to `contents.detect`. *Leave this scan out of the book* keeps its finished stages. *Save* stores `scans` in `project.json`, *Revert* goes back to them. Changes that are
+text, contents; also for several scans at once) says what a page is instead of leaving it to `nonstandard.detect`. *Leave this scan out of the book* keeps its finished stages. *Save* stores `scans` in `project.json`, *Revert* goes back to them. Changes that are
 not saved stay on the screen while another one is shown; closing the project and starting the pipeline ask about them (`ScanSettingsScreen.unsaved`). Each scan
 notes the settings it was read with in `stages/<scan>/reading.json`; a run with *Process new pages* redoes those where they differ
 (`Project.scans_to_redo`), and the run window names them. A scan read before 0.75 has no note and counts as read without settings,
@@ -417,7 +417,7 @@ checklist of the input folder's scans with their state, done / incomplete / new 
 *Process new pages*). These names say *pages*, *spreads* or *scans* by the layout of the project (`Project.scan_word`). The warning line names the scans and what a redo can invalidate: where a paragraph's
 German text comes out different it is translated again, its corrections are carried over (section 6), and Block-tab text edits
 (keyed by that text) no longer apply. When finished scans were read by an older version (`spreads.outdated`: no
-`stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there; or, since 0.127, a scan with a picture without a caption that was read before `version.LOOKS_AGAIN`, or, since 0.155, one where the last line of a paragraph was taken for a footnote (`footnotes.cut_off`), or, since 0.136, one with a "photograph" that is paper in shade, read before `version.SEES_SHADE`, or, since 0.157, one with ink like text that belongs to nothing, or with a title in a paragraph (`stray.missed`, before `version.FINDS_STRAY`): `outdated_why`) the window opens with a question
+`stages/<scan>/reading.json`, or one below `version.READING`; or a Fraktur book read before the better data were there; or, since 0.127, a scan with a picture without a caption that was read before `version.LOOKS_AGAIN`, or, since 0.155, one where the last line of a paragraph was taken for a footnote (`footnotes.cut_off`), or, since 0.136, one with a "photograph" that is paper in shade, read before `version.SEES_SHADE`, or, since 0.157, one with ink like text that belongs to nothing, or with a title in a paragraph (`stray.missed`, before `version.FINDS_STRAY`), or, since 0.178, one with a list read as running text (`nonstandard.suspects`, before `version.READS_LISTS`): `outdated_why`) the window opens with a question
 (`gui_run.OutdatedDialog`): *Redo them* selects *Redo changed pages*, *Cancel* changes
 nothing, *Don't ask again* also switches the question off for all projects (`ask_outdated` in `~/.versio_gui.json`). The list and the orange text can be copied (`gui_widgets.CopyText`). A name that matches no scan is reported before the run starts.
 
@@ -462,7 +462,7 @@ bars): click selects, Shift + click adds or removes, a drag that starts beside e
 below* extend the selection, *Whole page* takes everything. A drag on the rebuilt page moves the selection, the arrow keys move it by 1 px (Shift: 10; saved
 a moment after the last key), the buttons *Left*, *Right*, *Up*, *Down* by the typed pixels (since 0.105; a cross with *Reset* in the middle and *Undo* below since 0.106). *Undo* (or Cmd/Ctrl + Z on the page) takes back move after move, *Reset*
 puts the selection back to its original place. Nothing else gives way, so the book is not laid out again; the checks are counted anew. The dots and page number of a contents
-entry go with it; running text moves paragraph by paragraph (0.107; the end of one that began on the page before is an item of its own). Making room at the foot of a contents page: click the entry that ran on, *+ All above*, drag up.
+entry go with it; running text moves paragraph by paragraph (0.107; the end of one that began on the page before is an item of its own). On a contents page the rows below a longer entry make room by themselves (0.178).
 
 **One paragraph in pieces** (0.136; `block_joins.py`, `review/block_joins.json`). In the Block tab *Join to previous* / *Join to next* join
 the selected text block with the text block before or after it: the nearest one of its column, else the last or first one of the

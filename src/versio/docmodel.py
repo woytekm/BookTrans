@@ -131,6 +131,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         ents = [r for r in regions if r['type'] == 'contents_entry'] or [r for r in regions if r.get('lines')]
         if ents and page.get('page_numbers'):
             edges = (float(min(r['bbox'][0] for r in ents)), float(min(n[0] for n in page['page_numbers']) - 6))
+    # two columns side by side, each with its own numbers (nonstandard.py)
+    own_cols = [(float(a), float(b - 6)) for a, b, _ in page.get('columns') or []] if contents else []
     L, R = edges if edges else (None, None)
     def union(items):
         if not items:
@@ -158,7 +160,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         # back over the translation)
         over = [r for r in regions if r.get('marked') and r.get('area') and areas.crosses(r['area'], ill['bbox'])]
         holes = [r['area'] for r in over]              # text marked by hand on the picture: a hole in it, not its end
-        x1, y1, x2, y2 = clip_mask([x1, y1, x2, y2], [r['bbox'] for r in regions if r['type'] != 'illustration' and r not in over and not r.get('turn')])
+        x1, y1, x2, y2 = clip_mask([x1, y1, x2, y2], [r['bbox'] for r in regions if r['type'] != 'illustration' and r not in over and not r.get('turn')]
+                                   + [list(n) for n in page.get('page_numbers') or []])
         x1, y1, x2, y2 = vertical.clear_of([x1, y1, x2, y2], [r['bbox'] for r in regions if r.get('turn') and r not in over])
         fn = '%s_fig_%02d.png' % (stem, k)
         # Cut from the full-resolution page when there is one (boxes are working-scale).
@@ -174,6 +177,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
     for r in sorted(regions, key=lambda r: (r['bbox'][1], r['bbox'][0])):
         if r['type'] == 'illustration':
             continue
+        if own_cols and edges:
+            L, R = own_cols[r['column']] if 'column' in r else (own_cols[0][0], own_cols[-1][1])
         b = {'block_id': rid(r['object_id']), 'kind': 'text', 'role': r['type'], 'bbox': r['bbox'],
              'text': r['text'], 'line_count': r['line_count'],
              'translation_status': r.get('translation_status'),
@@ -182,8 +187,8 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
              'typography': _typography(vertical.turned_region(r, (w, h)), None, None, 'left') if r.get('turn') else _typography(r, L, R, page_align)}
         if r.get('turn'):                          # runs up or down the page (vertical.py)
             b['turn'] = r['turn']
-        for key in ('anchor', 'page_ref', 'leader'):            # an entry of a table of contents
-            if r.get(key):
+        for key in ('anchor', 'page_ref', 'leader', 'column'):  # an entry of a table of contents
+            if r.get(key) is not None:
                 b[key] = r[key]
         if r.get('anchor') == 'center':
             b['typography'].update(alignment='center', alignment_measured=True)
@@ -215,7 +220,7 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
             b['initial'] = r['lines'][0]['initial']
         blocks.append(b)
     blocks += list(fig_of.values())
-    layout_cols = [{'left': round(L, 1), 'right': round(R, 1)}] if edges else []
+    layout_cols = [{'left': round(a, 1), 'right': round(b, 1)} for a, b in own_cols or ([edges] if edges else [])]
     for k, n in enumerate(page.get('page_numbers') or [], 1):      # the numbers of a table of contents: kept as printed
         box = [max(0, n[0] - 2), max(0, n[1] - 2), min(w, n[2] + 2), min(h, n[3] + 2)]
         fn = '%s_number_%02d.png' % (stem, k)
@@ -241,6 +246,9 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         log.debug('docmodel', 'found %s at %s' % (m['role'], m['bbox']))
     blocks.sort(key=lambda b: (b['bbox'][1], b['bbox'][0]))
     blocks = same_line_order(blocks)
+    if own_cols:                                   # one column after the other; numbers and pictures where they stand
+        half = (own_cols[0][1] + own_cols[1][0]) / 2
+        blocks.sort(key=lambda b: b.get('column', -1) if b['kind'] == 'text' else int(b['bbox'][0] > half))
     for i, b in enumerate(blocks, 1):
         b['reading_order'] = i
     # vertical gap to the nearest block above that shares the column (>= 50 % horizontal overlap)
@@ -266,12 +274,12 @@ def build_page(page, image_rel, page_img, fig_dir, unit_of, full_img=None, full_
         'layout': {
             'paper_color_rgb': list(paper_color(page_img)),
             'text_area': area, 'content_area': content_area,
-            'columns': [{'left': round(L, 1), 'right': round(R, 1)}] if edges else [],
+            'columns': layout_cols,
             'body_glyph_height_px': page.get('estimated_body_glyph_height'),
             'default_alignment': page_align,
         },
         'blocks': blocks,
-        **({'type': page['page_type']} if contents or picture else {}),
+        **({'type': page['page_type']} if contents or picture else {}), **({'class': page['class']} if contents and page.get('class') else {}),
         **({'no_readable_text': True} if page.get('no_readable_text') else {}),
     }
 

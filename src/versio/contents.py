@@ -10,6 +10,7 @@ of running text, plates or captions has no such column, so nothing is read and n
 of one printed line; the rows of dots belong to no piece.  All coordinates are working pixels of the deskewed page.
 """
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -27,6 +28,7 @@ EDGE_TOL = 7                    # px: the numbers' right ends lie on one (perhap
 GAP = 1.15                      # x the glyph height: a wider gap divides a line into pieces
 READ_OK = 0.6                   # share of the numbers that must read as numbers ...
 RISE_OK = 0.6                   # ... and of those that must be in rising order
+LED_OK = 0.6                    # ... unless rows of dots lead up to this share of them
 
 
 def _components(gray, margins, groups=()):
@@ -201,12 +203,20 @@ NUMERIC = re.compile(r'^\d{1,4}(?:\s*[-\u2013\u2014 ]\s*\d{1,4})?$')
 LOOKALIKE = str.maketrans({'O': '0', 'o': '0', 'l': '1', 'I': '1', '|': '1', 'i': '1', 'S': '5', 'B': '8', 'Z': '2', 'z': '2'})
 
 
+WORDS = re.compile(r'[^\W\d_]{3}')
+REFS = re.compile(r'^\d{1,4}(?:(?:[\s,.;\-\u2013\u2014]|\bff?\b|\bu(?:nd|\.)|\bbis\b|\beinsch\w*)+\d{1,4})*(?:\s*ff?)?$', re.I)
+
+
 def as_number(text):
-    """'23' / '11 15' as printed at the end of an entry -> its first number, or ``None``."""
+    """'23' / '11 15' / '49, 50' / '5 bis einschlie\u00dflich 19' as printed at the end of an entry -> its first number, or ``None``."""
     t = text.strip(' .,;:\'"\u201e\u201c\u2018\u2019_~*-\u2013\u2014')
     if any(c.isdigit() for c in t):
         t = t.translate(LOOKALIKE)
-    return int(re.match(r'\d+', t).group()) if NUMERIC.match(t) else None
+    if not NUMERIC.match(t):
+        t = text.strip(' .,;:\'"')
+        if not REFS.match(t):
+            return None
+    return int(re.match(r'\d+', t).group())
 
 
 def _rising(values):
@@ -220,11 +230,14 @@ def _rising(values):
 def read_numbers(found, page, hires=None, f=1.0, lang='deu', sure=False):
     """Read the items of the column.  -> True when they are page numbers: most read as numbers, and those rise down the page.
     Every item gets ``text`` and ``value`` (``None``: not a number, such as the word *Seite* above the column)."""
-    nums = found['numbers']
     split_glued(found)
+    number_groups(found, found['numbers'])
+    nums = found['numbers']
     for i, p in enumerate(nums):
-        p['text'] = _ocr(page, hires, f, p['bbox'], lang, '--psm 7')
-        p['value'] = as_number(p['text'])
+        _read_number(p, page, hires, f, lang)
+        if p['value'] is None and p.get('alone') and WORDS.search(p['text']):
+            _ungroup(found, p)
+            _read_number(p, page, hires, f, lang)
         if p['value'] is None and not re.search(r'[^\W\d_]{3}', p['text']):      # a figure alone is often misread as a letter
             t = _ocr(page, hires, f, p['bbox'], lang, '--psm 7 -c tessedit_char_whitelist=0123456789')
             p['text'], p['value'] = (t, as_number(t)) if t else (p['text'], None)
@@ -234,10 +247,74 @@ def read_numbers(found, page, hires=None, f=1.0, lang='deu', sure=False):
     good = [p for p in nums if p['value'] is not None and not p.get('guessed')]
     vals = [p['value'] for p in nums if p['value'] is not None]
     if not vals or not sure and (len(vals) < MIN_NUMBERS or len(good) < .4 * len(nums) or len(vals) < READ_OK * len(nums) \
-            or _rising(vals) < RISE_OK * len(vals)):
+            or _rising(vals) < RISE_OK * len(vals) and not led_to(found)):
         return False
+    early = {id(p) for p in nums}
     _late_numbers(found, page, hires, f, lang)
+    for p in number_groups(found, [p for p in found['numbers'] if id(p) not in early and p['value'] is not None]):
+        old = {k: p.get(k) for k in ('text', 'value')}
+        _read_number(p, page, hires, f, lang)
+        if p['value'] is None and WORDS.search(p['text']):
+            _ungroup(found, p)
+            p.update(old)
+        elif p['value'] is None:
+            p['value'] = old['value']
     return True
+
+
+def led_to(found):
+    """Rows of dots lead up to most of the items: page numbers, also when they do not rise (an alphabetical list of places)."""
+    return sum(_dotted(found['dots'], p, found['glyph_height']) for p in found['numbers']) >= LED_OK * len(found['numbers'])
+
+
+def _falls(text):
+    """Whether several numbers of one entry do not rise: one of them is misread."""
+    nums = [int(n) for n in re.findall(r'\d+', text)]
+    return nums != sorted(nums)
+
+
+def _read_number(p, page, hires, f, lang):
+    """``text`` and ``value`` of one item of the column."""
+    p['text'] = _ocr(page, hires, f, p['bbox'], lang, '--psm 7')
+    p['value'] = as_number(p['text'])
+    if p['value'] is not None and _falls(p['text']):
+        t = _ocr(page, hires, f, p['bbox'], lang, '--psm 7 -c tessedit_char_whitelist=0123456789,-')
+        if as_number(t) is not None and not _falls(t):
+            p['text'], p['value'] = t, as_number(t)
+
+
+def number_groups(found, nums):
+    """Several page numbers of one entry (``49, 50``; ``146 bis einschlie\u00dflich 152``) are one item: what stands between the
+    row of dots and the number of the column.  Without dots before it nothing is added.  -> the items that grew"""
+    gh, dots, pieces, grown = found['glyph_height'], found['dots'], found['pieces'], []
+    for n in nums:
+        group = [n]
+        while True:
+            x, base = group[-1]['bbox'][0], _base(group[-1]['glyphs'])
+            near = [p for p in pieces if p['bbox'][2] <= x + 1 and p['bbox'][0] < x and x - p['bbox'][2] <= 3.2 * gh and abs(_base(p['glyphs'][-5:]) - base) <= .5 * gh]
+            if not near:
+                break
+            p = max(near, key=lambda p: p['bbox'][2])
+            between = (dots[:, 0] >= p['bbox'][2] - 1) & (dots[:, 2] <= x + 1) & (np.abs(dots[:, 3] - base) <= .5 * gh)
+            if int(between.sum()) >= 2:
+                break
+            group.append(p)
+        if len(group) > 1 and _dotted(dots, group[-1], gh):
+            gone = {id(p) for p in group[1:]}
+            pieces = [p for p in pieces if id(p) not in gone]
+            n['alone'] = [dict(n)] + group[1:]
+            n['glyphs'] = sorted((g for p in group for g in p['glyphs']), key=lambda g: g[0])
+            n['bbox'] = _box(n['glyphs'])
+            grown.append(n)
+    found['pieces'] = pieces
+    return grown
+
+
+def _ungroup(found, p):
+    """What stood before the number is the end of a title, no number: apart again."""
+    first, *rest = p.pop('alone')
+    found['pieces'] += rest
+    p.update(glyphs=first['glyphs'], bbox=first['bbox'])
 
 
 def _off_edge(p, found):
@@ -279,10 +356,11 @@ def _late_numbers(found, page, hires, f, lang):
     rest = []
     for p in found['pieces']:
         w = p['bbox'][2] - p['bbox'][0]
-        if len(p['glyphs']) <= 5 and w <= 4 * gh and p['bbox'][0] >= x_num - gh and _off_edge(p, found) <= 2.5 * EDGE_TOL:
-            p['text'] = _ocr(page, hires, f, p['bbox'], lang, '--psm 7')
-            p['value'] = as_number(p['text'])
-            if p['value'] is not None or p['h'] >= .7 * gh and not re.search(r'[^\W\d_]{3}', p['text']):
+        few = len(p['glyphs']) <= 5 and w <= 4 * gh and p['bbox'][0] >= x_num - gh
+        several = w <= 12 * gh and _dotted(found['dots'], p, gh)             # ``102, 103`` in one piece, led to by dots
+        if (few or several) and _off_edge(p, found) <= 2.5 * EDGE_TOL:
+            _read_number(p, page, hires, f, lang)
+            if p['value'] is not None or few and p['h'] >= .7 * gh and not re.search(r'[^\W\d_]{3}', p['text']):
                 near = next((q for q in nums if abs(q['y'] - p['y']) < .6 * gh), None)
                 if near is None:
                     p['value'] = p['value'] if p['value'] is not None else 0       # in the column, unreadable: still a number
@@ -592,13 +670,21 @@ def detect(page, side, margins, lang='deu', full=None, f=1.0, sure=False, groups
     ents = entries(found, groups, gray)
     if sum(e['number'] is not None for e in ents) < (1 if sure else MIN_NUMBERS):
         return None
+    return result(found, ents)
+
+
+def result(found, ents):
+    """What ``find``, ``read_numbers`` and ``entries`` found, as it is stored.  A group of numbers with words in it is text to
+    be translated: an entry of its own at the right edge, not a number that is kept as printed."""
     ints = lambda b: [int(v) for v in b]
+    words = [n for n in found['numbers'] if n['value'] is not None and WORDS.search(n['text'])]
     for e in ents:
         e['lines'] = [ints(b) for b in e['lines']]
         e['leader'] = ints(e['leader']) if e['leader'] else None
         if e['number']:
             e['number'] = dict(e['number'], bbox=ints(e['number']['bbox']))
-    return {'entries': ents, 'numbers': [ints(n['bbox']) for n in found['numbers'] if n['value'] is not None],
+    ents = ents + [{'kind': 'entry', 'lines': [ints(n['bbox'])], 'number': None, 'leader': None, 'centred': False, 'right': True} for n in words]
+    return {'entries': ents, 'numbers': [ints(n['bbox']) for n in found['numbers'] if n['value'] is not None and n not in words],
             'dot_pitch': found['dot_pitch'], 'glyph_height': round(found['glyph_height'], 1)}
 
 
@@ -613,6 +699,7 @@ def share_with_pictures(cont, images):
     return keep
 
 
+READERS = 4                     # lines read at the same time
 LONE_DOTS = re.compile(r'(?:\s+[^\w\s]{1,3}|[.\u00b7\u2022]{2,}|\s+[.,\u00b7 ]+)+$')
 
 
@@ -665,14 +752,18 @@ def read_spaced(page, hires, f, box, lang):
 def read_entries(cont, ocr, spaced=lambda b: None):
     """Stage 2's regions of a contents page.  ``ocr(bbox, psm)`` -> the line objects read in that box (``stage2.ocr_lines``);
     ``spaced(bbox)``: ``read_spaced``."""
+    def read(b):
+        mid = (b[1] + b[3]) / 2
+        room = [b[0] - 6, b[1] - 3, b[2] + 6, b[3] + 3]                # some lines cut closely give nothing at all
+        return next((g for g in ([g for g in ocr(box, psm) if g['bbox'][1] < mid < g['bbox'][3]]
+                                 for box, psm in ((b, 7), (b, 6), (room, 7), (room, 6))) if g), [])
     regs, sizes = [], []
+    with ThreadPoolExecutor(READERS) as pool:                          # every line is a run of Tesseract of its own
+        texts = iter(list(pool.map(read, [b for e in cont['entries'] for b in e['lines']])))
     for e in cont['entries']:
         lines = []
         for i, b in enumerate(e['lines']):
-            mid = (b[1] + b[3]) / 2
-            room = [b[0] - 6, b[1] - 3, b[2] + 6, b[3] + 3]            # some lines cut closely give nothing at all
-            got = next((g for g in ([g for g in ocr(box, psm) if g['bbox'][1] < mid < g['bbox'][3]]
-                                    for box, psm in ((b, 7), (b, 6), (room, 7), (room, 6))) if g), [])
+            got = next(texts)
             tall = b[3] - b[1]
             words = sorted((w for g in got for w in g['words']), key=lambda w: w['bbox'][0])
             text = clean_line(' '.join(w['text'] for w in words), e['leader'] is not None and i == len(e['lines']) - 1)
@@ -703,6 +794,8 @@ def read_entries(cont, ocr, spaced=lambda b: None):
         r = {'type': 'heading' if e['kind'] == 'heading' else 'contents_entry', 'bbox': box,
              'text': '\n'.join(ln['text'] for ln in lines), 'line_count': len(lines), 'lines': lines,
              'anchor': 'center' if e['centred'] else 'right' if e['right'] else 'left'}
+        if 'column' in e:
+            r['column'] = e['column']
         if e['number']:
             r['page_ref'] = e['number']
         if e['leader']:

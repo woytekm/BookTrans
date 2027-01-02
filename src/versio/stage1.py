@@ -14,6 +14,7 @@ from illustrations import detect_illustrations, mask_box, edge_margins, page_ign
 from scale import estimate_scale
 import areas
 import contents
+import nonstandard
 import initials
 import scan_settings
 import log
@@ -275,7 +276,7 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
         log.info('stage1', '  text that runs up or down the page: %s' % ', '.join('%s (%s)' % (a['box'], a['turn']) for a in turned))
         marked = list(marked) + turned
     image_regions = areas.cut_pictures(image_regions, marked, rgb)
-    cont = None if kind == 'text' else contents.detect(rgb, side, margins, lang, full, f, kind == 'contents', groups)
+    cont = None if kind == 'text' else nonstandard.detect(rgb, side, margins, lang, full, f, kind == 'contents', groups, [r['bbox'] for r in image_regions])
     if cont and (far or turned):                            # its lines belong to the entries
         return process_page(*seen[:1], side, x_offset, lang, edge_margin, seen[1], f, every, kind, False)
     if kind == 'contents' and not cont:
@@ -283,8 +284,13 @@ def process_page(rgb, side, x_offset, lang, edge_margin='auto', full=None, f=1.0
         return process_page(*seen[:1], side, x_offset, lang, edge_margin, seen[1], f, every, 'text')
     if cont:
         image_regions = contents.share_with_pictures(cont, image_regions)
+        for s in cont.pop('stamps', []):                    # a library's stamp over the list is a picture, whatever stands in it
+            if not any(areas.part_in(s, r['bbox']) >= areas.SAME for r in image_regions + [{'bbox': a['box']} for a in invalid]):
+                image_regions.append({'bbox': s, 'detector': 'stamp', 'type': 'image_or_drawing'})
+        cont['left'] = nonstandard.leftovers(rgb, cont, margins, [r['bbox'] for r in image_regions] + [a['box'] for a in marked])
         text_regions = []
-        log.info('stage1', '  a table of contents: %d entries, %d page numbers' % (len(cont['entries']), len(cont['numbers'])))
+        log.info('stage1', '  a table of contents in %s: %d entries, %d page numbers%s' % ('two columns' if cont['class'] == 'contents-2' else 'one column',
+                 len(cont['entries']), len(cont['numbers']), ', %d other piece(s) of print' % len(cont['left']) if cont['left'] else ''))
     else:
         text_regions = detect_text_regions(rgb, lang, side, exclude=[mask_box(r) for r in image_regions], margins=margins)
     # Estimate body line height and classify text regions by typography scale.
