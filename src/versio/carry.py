@@ -264,7 +264,7 @@ def carry_edits(doc, edits, texts):
                 if r[1]:
                     plan.setdefault(r[0]['unit_id'], []).append(r[1])
             for f in e.get('forward', []):
-                p = find_piece(units, t['raw'], f['offset'], f['token'])
+                p = find_piece(units, t['raw'], f['offset'], f.get('raw', f['token']))
                 if p:
                     forward.setdefault(p[0]['unit_id'], []).append(dict(f, offset=p[1]))
         if left:

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.177 — Three equal corrections in a row count for the rest of the book
+
+- **The same correction three times in a row is made in every later marked word that reads the same**: red, amber and blue ones. Until now only red and amber words followed a correction; a word Versio had corrected itself (blue) had to be written again every time. The red and amber ones still follow the first correction already.
+- **Pages read later get them, too**: after a run, and when a project is opened, new pages are corrected with what you corrected three times before. Until now they came with all the old mistakes.
+- **It does not matter how you correct**: *Write*, *Mark as correct* on a light green word, *Replace with* in the right-click menu, and typing in the text of the page all count.
+- The words are light green until you confirm them, and the message says how many there are and on which pages. A word you corrected otherwise, accepted as it is or put back ends the row.
+- **A word you put back stays**: *Put … back here* is remembered, and the word is not corrected forward again. It now works for blue words, too.
+- Words without a mark are left alone: they are in the dictionary, and a quotation in old spelling (*dieser* → *diser*) would otherwise change the whole book.
+- Nothing has to be done again. Projects with such corrections may get a few light green words when they are opened.
+
 ## 0.176 — A redo leaves new pages alone
 
 - ***Redo changed pages* and *Redo chosen pages* read only those pages.** New scans in the folder are left for later; before, every run read them as well. The yellow text on the run screen and the table before *Start all stages* say which ones wait, and *Process new pages* reads them.

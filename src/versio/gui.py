@@ -48,6 +48,7 @@ from gui_projects import ProjectsScreen                # noqa: E402
 from gui_rail import Rail                              # noqa: E402
 from gui_recent import RecentProjects                  # noqa: E402
 import carry                                           # noqa: E402
+import forward                                         # noqa: E402
 import ocr_decisions                                   # noqa: E402
 import scan_settings                                   # noqa: E402
 import spending                                        # noqa: E402
@@ -755,12 +756,17 @@ class MainWindow(tk.Tk):
                 if stale_dec:
                     carry.keep_copy(proj.decisions_file)
                 ocr_decisions.save_decisions(proj.decisions_file, decisions)
+            ix = DocIndex(doc, proj.load_review(), proj.book_dir(), decisions=decisions, left=edits.get('left'))
+            new = forward.learned(ix)                                            # pages read since: corrected often enough before
+            if new['words']:
+                unit_edits.store(doc, edits, new['texts'], new['forward'])
+                unit_edits.save_edits(proj.edits_file, edits)
+                ix.refresh()
             kept = carry.keep_texts(texts, doc, edits, decisions)
             if kept != texts:
                 carry.save_texts(proj.ocr_texts_file, kept)
             stale = [k for k in edits['units'] if k.endswith('~stale')]
-            self._carried = (len(c['carried']), len(found))
-            ix = DocIndex(doc, proj.load_review(), proj.book_dir(), decisions=decisions)
+            self._carried = (len(c['carried']), len(found), forward.learned_summary(new))
             return which, ix, ix.page_rows(), edits, stale, decisions
 
         def done(res, err):
@@ -813,9 +819,9 @@ class MainWindow(tk.Tk):
         run_async(self, work, done)
 
     def _carried_text(self):
-        e, d = self._carried
-        return ' Carried over to the new OCR text: the edits of %d paragraph%s, %d word decision%s.' % (
-            e, '' if e == 1 else 's', d, '' if d == 1 else 's') if e or d else ''
+        e, d, learned = self._carried
+        return (' Carried over to the new OCR text: the edits of %d paragraph%s, %d word decision%s.' % (
+            e, '' if e == 1 else 's', d, '' if d == 1 else 's') if e or d else '') + (' ' + learned if learned else '')
 
     def show_set_aside(self):
         """The corrections that are not applied because the OCR text changed; a double click selects the page."""
@@ -855,18 +861,17 @@ class MainWindow(tk.Tk):
         w.tree, w.go = t, go
         return w
 
-    def commit_edits(self, changes, forward=None):
+    def commit_edits(self, changes, forward=None, left=()):
         """Store human texts (``{unit id: text}``) in ``review/unit_edits.json``, apply them to the loaded document and
-        re-mark.  ``forward``: unit id -> its forward entries where they change (``forward.carry``).  The file is written first: when that fails nothing has changed in memory.  -> number of units changed."""
+        re-mark.  ``forward``: unit id -> its forward entries where they change, ``left``: words put back
+        (``forward.carry``).  The file is written first: when that fails nothing has changed in memory.  -> number of units changed."""
         ix = self.index
         edits = json.loads(json.dumps(self.edits))
-        for uid, text in changes.items():
-            unit_edits.set_edit(edits, ix.units[uid], text, (forward or {}).get(uid))
+        unit_edits.record(ix.doc, edits, changes, forward, left)
         unit_edits.save_edits(self.project.edits_file, edits)
         self.edits = edits
-        for uid in changes:
-            unit_edits.revert(ix.units[uid])
-        unit_edits.apply_edits(ix.doc, {'units': {k: v for k, v in edits['units'].items() if k in changes}})
+        unit_edits.show(ix.doc, edits, changes)
+        ix.left = edits.get('left', {})
         ix.refresh()
         self.rows = ix.page_rows()
         self._fill_tree(self.rows, self._selected_page())

@@ -306,6 +306,52 @@ def test_write_corrects_the_later_same_words_in_light_green(forward_app):
     assert _vesten(a.index, 2)['cls'] == 'human' and 'festen' in _text(a, _vesten(a.index, 1))
 
 
+def test_a_word_corrected_often_enough_is_corrected_from_there_on_and_a_word_put_back_stays(forward_app, monkeypatch):
+    a = forward_app
+    monkeypatch.setattr(gui_correction.forward, 'TIMES', 1)
+    w = g._open(a, 1)
+    assert w.decide(_vesten(a.index, 1), 'festen')                    # Replace with: no Write, and still the later ones follow
+    assert [_vesten(a.index, n)['cls'] for n in (1, 2, 3)] == ['human', 'forward', 'forward'] and '2 later marked words' in w.said
+    w = g._open(a, 2)
+    dict(i for i in w.menu_for(_vesten(a.index, 2)) if i)['Put \u201evesten\u201d back here']()
+    assert _vesten(a.index, 2)['cls'] in gui_correction.FLAGGED and _vesten(a.index, 3)['cls'] == 'forward'
+    before = a.index
+    a.reload()
+    g.pump(a, lambda: a.index is not before)
+    assert _vesten(a.index, 2)['cls'] in gui_correction.FLAGGED and _vesten(a.index, 3)['cls'] == 'forward'
+
+
+def test_loading_a_book_corrects_the_words_a_later_run_brought(forward_app, monkeypatch):
+    a = forward_app
+    w = g._open(a, 1)
+    assert w.write_word(_vesten(a.index, 1), 'vesten', 'festen', carry=False)[0]
+    assert _vesten(a.index, 3)['cls'] in gui_correction.FLAGGED
+    monkeypatch.setattr(gui_correction.forward, 'TIMES', 1)
+    before = a.index
+    a.reload()
+    g.pump(a, lambda: a.index is not before)
+    assert [_vesten(a.index, n)['cls'] for n in (1, 2, 3)] == ['human', 'forward', 'forward']
+    assert 'forward' in a.project.edits_file.read_text(encoding='utf-8') and '2 later marked words' in a._carried_text()
+
+
+def test_a_correction_of_the_program_that_was_corrected_forward_is_confirmed_or_put_back(edit_app, monkeypatch):
+    a = edit_app
+    m = next(x for x in a.index.page_marks(1) if x['kind'] == 'auto' and x['cls'] == 'auto' and x['rule'] != 'abbrev_space')
+    was = gui_correction.forward.form(m)
+    w = g._open(a, 1)
+    for action in ('Put', 'Confirm'):
+        plan = gui_correction.forward._Plan(a.index)
+        plan.put(next(x for x in a.index.all_marks() if w.same_mark(x, m)), 'Anders')
+        a.commit_edits(plan.texts, plan.entries)
+        now = next(x for x in w._marks if w.same_mark(x, m))
+        assert now['cls'] == 'forward' and 'Anders' in gui_correction.describe_mark(now) and 'Anders' in _text(a, m)
+        d = _word_win(w, now)
+        assert d.var.get() == 'Anders' and _enabled(d.correct_btn)
+        next(i[1] for i in w.menu_for(now) if i and i[0].startswith(action))()
+        now = next(x for x in w._marks if w.same_mark(x, m))
+        assert (now['cls'], was in _text(a, m), 'Anders' in _text(a, m)) == (('auto', True, False) if action == 'Put' else ('human', was in _text(a, m), True))
+
+
 # ---------------------------------------------------------------- corrected Fraktur ligatures
 def test_a_corrected_ligature_is_amber_until_it_is_confirmed(edit_app):
     a = edit_app

@@ -181,7 +181,7 @@ class WordPanel(ttk.Frame):
                       width=3, fill=CLASS_COLORS[m['cls']])
 
     def _open_flag(self):
-        return (self.mark['kind'] == 'flag' or self.win.is_ligature(self.mark)) and self.mark['cls'] != 'human' and bool(self.shown)
+        return (self.mark['kind'] == 'flag' or self.mark['cls'] == 'forward' or self.win.is_ligature(self.mark)) and self.mark['cls'] != 'human' and bool(self.shown)
 
     def refresh(self):
         """The page was read again, or classes were switched: other marks, another status, or the mark is gone."""

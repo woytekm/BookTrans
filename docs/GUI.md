@@ -199,6 +199,13 @@ All three are shown read-only in the main window (stage A); the second is what s
   flag in `text_raw`); in the document this is the unit's `ocr_forward`. An entry is dropped when a human confirms the word or when
   the text no longer has it: the mark is then `human`. Only *Write* does this, not typing in the JSON, nor
   *Replace with* in the right-click menu (a decision for the next run).
+* **Three times in a row** (since 0.177, `forward.learned`): when a human gave the same word the same correction three times in a
+  row (book order), every later *marked* word spelled like it gets it: open flags and the program's own corrections (`auto`,
+  compared by the corrected word). Every kind of human correction counts, a confirmed forward one and *Replace with* included;
+  another correction, an accepted word or one put back ends the row. It is asked after each correction (only for the words just
+  decided) and by `MainWindow.reload` for the whole book, so it reaches pages of a later run. Words without a mark are not touched.
+  The entry for an automatic correction has the corrected word as `token` and the OCR word as `raw`; the mark has `now` = the
+  word in the text. Words put back are noted in `unit_edits.json` beside `units`: `"left": {"<sha1 of text_raw>": [offset]}`.
 * **Renumbered units** (`rekey`): on loading, edits get the present numbers of their units; a stale edit is kept under `<number>~stale`.
 * **Carried over** (since 0.72, `carry.py`): when the scans were read again, a stale edit or decision is placed on the new text word
   by word. The GUI keeps the texts the corrections were made against in `review/ocr_texts.json` (fingerprint of the OCR text ->
@@ -579,7 +586,7 @@ nothing is drawn for it); *OCR text* restores; *Apply* writes the texts into the
 | `gui_zoom.py` | no | `PageZoom`: zoom and move the picture of a page, with fingers, wheel or buttons |
 | `gui_touch.py` | no | macOS: pinch, double tap and exact scrolling of the touch pad for Tk 8.6 |
 | `gui_correction.py` | no | `CorrectionScreen` (*Correct words*): page image with marks, word panel, review JSON; `compose_marks` needs only PIL |
-| `forward.py` | yes | forward autocorrect: the later flags with the same OCR word get a human's correction |
+| `forward.py` | yes | forward autocorrect: the later marks with the same word get a human's correction |
 | `unit_edits.py` | no | the edit store: hash-tied edits, `apply_edits`, `validate_review` (also used by `ocrfix.py run --edits`) |
 | `gui_run.py` | no | `ProcessScreen` (Start/Stop, live log); `RunScreen`: Run pipeline, mode `ocrfix`: Apply to text (stage 5 only); `TranslateScreen`: Run translation; `RenderRunWindow`: Render book |
 | `render_session.py` | yes | the render preview: load, lay out, draw a page at any scale, block under a point, adjustments, book settings |
