@@ -274,7 +274,9 @@ it shows the selected scan. Search, *Copy JSON* and the explanation stand below 
 **Screens** (0.141, `gui_screen.Screen`): *Run pipeline, Apply to text, Translate, Settings, Glossary*, since 0.142 also *Correct words* and
 *Scan settings*, are frames in the main window
 (`MainWindow.screens`, `show_screen`), made when they are first shown; they keep their state until the project is closed. An icon only shows
-its screen; a program starts with the *Start* there. Only *Render* still opens windows (part 5 of `design/INTERFACE.md`).
+its screen; a program starts with the *Start* there. After a run that ended well a green *Finished* stands in the place of its
+buttons until another screen was shown (0.180, `ProcessScreen._set_finished`; `Screen.hidden` is called when a screen is left);
+after one that failed or was stopped *Start* is there at once. Only *Render* still opens windows (part 5 of `design/INTERFACE.md`).
 
 **The foot** (0.141, `gui_foot.py`): everything that reports is here. Row 1: the figures of the screen that is shown (`Screen.figures`, labels
 grey, values bright, warnings coloured, shares with a small bar; what does not fit is counted, "+3"). Row 2: the message of the screen (`status`,

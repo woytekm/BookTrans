@@ -37,6 +37,9 @@ class Screen(ttk.Frame):
     def shown(self):
         """Called each time the screen comes to be shown."""
 
+    def hidden(self):
+        """Called when another screen takes its place."""
+
     def save(self):
         """Cmd+S."""
 

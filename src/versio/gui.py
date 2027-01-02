@@ -357,6 +357,8 @@ class MainWindow(tk.Tk):
             return
         self.foot.close_panel()
         self._visit = None
+        if self.current != name and self.current in self.screens:
+            self.screens[self.current].hidden()
         for w in (self.body, self.welcome, *self.screens.values()):
             w.pack_forget()
         self.current = name

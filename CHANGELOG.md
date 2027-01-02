@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.180 — A finished run cannot be started again by accident
+
+- **When a run has finished, a green *Finished* takes the place of its buttons** (*Start*, *Start all stages*, *Stop*): on *Run pipeline*, *Apply to text*, *Translate* and in the window *Render book*. Until now *Start* was ready again at once.
+- **To run it again**, go to another screen and come back; *Render book* is closed and opened again. Pressing the icon of the same screen does not bring the buttons back. A run that ended while you were on another screen shows *Finished* when you come back.
+- A run that failed or that you stopped can be started again at once, as before.
+- Nothing has to be done again.
+
 ## 0.179 — A run no longer stops at a corrected last word
 
 - **The OCR correction (stage 5) stopped with an error** (*list index out of range*) after a page was read again, when you had corrected the last word of a text and the new text ends just before that word. This happened with a register that was read as running text before and now has one text per entry. Such a correction is set aside and listed, like others whose place is not certain.
