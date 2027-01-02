@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.179 — A run no longer stops at a corrected last word
+
+- **The OCR correction (stage 5) stopped with an error** (*list index out of range*) after a page was read again, when you had corrected the last word of a text and the new text ends just before that word. This happened with a register that was read as running text before and now has one text per entry. Such a correction is set aside and listed, like others whose place is not certain.
+- **To be done again**: a run that stopped with this error. Start it once more; finished pages are kept.
+
 ## 0.178 — Tables of contents in two columns, and lists that keep their form
 
 - **Lists in two columns are recognised and read column by column**, also when they follow the alphabet and their page numbers do not rise. Until now such a page was read as running text, with the rows of dots as rubbish between the names.
